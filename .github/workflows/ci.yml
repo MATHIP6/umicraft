@@ -25,6 +25,20 @@ jobs:
       - uses: taiki-e/install-action@cargo-deny
       - run: cargo deny check licenses bans
 
+  # The launcher ships for Windows (ADR-0099, ADR-0101): it must build, pass
+  # clippy and its tests there too, not only when a release is cut.
+  launcher-windows:
+    name: launcher on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p umicraft-launcher --all-targets -- -D warnings
+      - run: cargo test -p umicraft-launcher
+
   # Spec §3 rule 3: no Mojang assets in the repository or in the releases.
   # The assets are downloaded by the user at first run (spec AST-1) or read
   # from an existing official installation (spec AST-2); they must never be
