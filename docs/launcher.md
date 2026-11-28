@@ -87,6 +87,26 @@ previous one is launched (`LauncherState::launchable`) and the current one is
 installed again on the next successful update. An unreadable `launcher.toml` is
 replaced by a fresh state.
 
+## Assets and launch
+
+```text
+umicraft-launcher [--channel stable|beta|nightly] [--yes] [--no-launch] [-- <client arguments>]
+```
+
+After the update, `assets::ensure_assets` checks without network access whether
+the verified 1.8.8 client jar and every object of the 1.8 asset index are here,
+in the Umicraft cache or in an official `.minecraft` (`umicraft_assets::setup::
+objects_complete`). If anything is missing it runs the existing first-run setup
+(`run_setup`, Mojang endpoints, SHA-1 checked, resumable). The client does not
+download them itself, so this replaces `umicraft-client --setup-assets`. A
+failed setup is a warning: the client starts on its fallbacks and the next start
+retries.
+
+The client is then spawned with the arguments after `--`, from the Umicraft data
+directory (`LauncherDirs::client_working_dir`), and the launcher exits.
+`--channel` is remembered; `--yes` accepts a downgrade; `--no-launch` stops
+after the update and the assets.
+
 ## Publishing
 
 Workflows: `release.yml` (tags), `nightly.yml` (cron), both calling

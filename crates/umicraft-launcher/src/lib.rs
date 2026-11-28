@@ -25,6 +25,12 @@
 //! * [`dirs`]: the directory layout;
 //! * [`transport`]: the network seam, with the reqwest implementation.
 //!
+//! Then the launch:
+//!
+//! * [`assets`]: the Mojang asset setup, run when anything is missing;
+//! * [`launch`]: starting the installed client;
+//! * [`options`]: the launcher's command line.
+//!
 //! ```
 //! use umicraft_launcher::channel::Channel;
 //! use umicraft_launcher::decision::{decide, Installed, UpdateDecision};
@@ -37,6 +43,7 @@
 //! assert_eq!(decide(None, &manifest, &launcher), UpdateDecision::Install);
 //! ```
 
+pub mod assets;
 pub mod channel;
 pub mod decision;
 mod digest;
@@ -44,7 +51,9 @@ pub mod dirs;
 pub mod error;
 mod hex;
 pub mod install;
+pub mod launch;
 pub mod manifest;
+pub mod options;
 pub mod publish;
 pub mod signature;
 pub mod state;

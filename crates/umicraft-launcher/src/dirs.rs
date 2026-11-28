@@ -50,6 +50,13 @@ impl LauncherDirs {
         &self.root
     }
 
+    /// The directory the client runs from: the Umicraft data directory, the
+    /// parent of the launcher's, which no update touches.
+    #[must_use]
+    pub fn client_working_dir(&self) -> &Path {
+        self.root.parent().unwrap_or(&self.root)
+    }
+
     /// The state file.
     #[must_use]
     pub fn state_file(&self) -> PathBuf {

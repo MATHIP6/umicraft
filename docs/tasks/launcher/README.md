@@ -2,7 +2,7 @@
 
 > **Décision d'architecture :** [`docs/decisions/0099-launcher-update-channels.md`](../../decisions/0099-launcher-update-channels.md)
 > **Branche :** `feat/launcher`
-> **Statut :** plan validé (2026-11-28) ; phases 1 à 4 faites
+> **Statut :** plan validé (2026-11-28) ; phases 1 à 5 faites
 
 ## Objectif
 
@@ -37,7 +37,7 @@ existant d'`umicraft-assets`, puis lance le client.
    `.part`, sha256, extraction, bascule atomique de `launcher.toml`, conservation
    de la version précédente, mode hors-ligne. Tests avec un serveur HTTP local :
    signature invalide, mauvais hash, coupure, déjà à jour, hors-ligne, rollback.
-5. **Assets et lancement** (`assets.rs`, `launch.rs`) : `find_existing_jar` puis
+5. **[fait] Assets et lancement** (`assets.rs`, `launch.rs`) : `find_existing_jar` puis
    `run_setup` si besoin, puis lancement du client et fermeture du launcher.
 6. **GUI** (`app.rs`) : canal, versions, barre de progression, Jouer, notes de
    version, avertissement nightly. Worker tokio et `crossbeam-channel`.

@@ -49,6 +49,18 @@ impl Channel {
         }
     }
 
+    /// The channel named `name` (`stable`, `beta` or `nightly`).
+    ///
+    /// ```
+    /// use umicraft_launcher::channel::Channel;
+    /// assert_eq!(Channel::from_name("beta"), Some(Channel::Beta));
+    /// assert_eq!(Channel::from_name("alpha"), None);
+    /// ```
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|channel| channel.name() == name)
+    }
+
     /// The channel whose version form `version` has, or `None` for a pre-release
     /// of no channel (such as `-alpha.1`).
     ///

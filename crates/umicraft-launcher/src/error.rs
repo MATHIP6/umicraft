@@ -156,6 +156,19 @@ pub enum LauncherError {
     #[error("release archive has no {0}")]
     MissingClientBinary(&'static str),
 
+    /// The Mojang asset setup failed.
+    #[error("asset setup failed: {0}")]
+    Assets(#[from] umicraft_assets::AssetsError),
+
+    /// The client process could not be started.
+    #[error("cannot start {}: {source}", path.display())]
+    Launch {
+        /// The client executable.
+        path: PathBuf,
+        /// The underlying error.
+        source: std::io::Error,
+    },
+
     /// A file could not be read or written.
     #[error("{}: {source}", path.display())]
     Io {

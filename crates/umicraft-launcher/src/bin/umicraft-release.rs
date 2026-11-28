@@ -186,9 +186,7 @@ fn sign(manifest: &Path) -> Result<(), ToolError> {
 /// file the launcher is built with: a secret that does not match it fails here
 /// instead of on every player's machine.
 fn verify(manifest: &Path, channel: &str, public: &Path) -> Result<(), ToolError> {
-    let channel = Channel::ALL
-        .into_iter()
-        .find(|candidate| candidate.name() == channel)
+    let channel = Channel::from_name(channel)
         .ok_or_else(|| ToolError::Usage(format!("unknown channel {channel}")))?;
     let key = ReleaseKey::from_hex(&read_text(public)?)?;
     let signature = read_text(&signature_path(manifest))?;
