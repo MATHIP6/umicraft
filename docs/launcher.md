@@ -90,7 +90,7 @@ replaced by a fresh state.
 ## Assets and launch
 
 ```text
-umicraft-launcher [--channel stable|beta|nightly] [--yes] [--no-launch] [-- <client arguments>]
+umicraft-launcher [--channel stable|beta|nightly] [-- <client arguments>]
 ```
 
 After the update, `assets::ensure_assets` checks without network access whether
@@ -102,10 +102,35 @@ download them itself, so this replaces `umicraft-client --setup-assets`. A
 failed setup is a warning: the client starts on its fallbacks and the next start
 retries.
 
-The client is then spawned with the arguments after `--`, from the Umicraft data
-directory (`LauncherDirs::client_working_dir`), and the launcher exits.
-`--channel` is remembered; `--yes` accepts a downgrade; `--no-launch` stops
-after the update and the assets.
+On Play the client is spawned with the arguments after `--`, from the Umicraft
+data directory (`LauncherDirs::client_working_dir`), and the launcher closes.
+`--channel` preselects a channel and is remembered, like a choice in the window.
+
+## Window
+
+An `eframe` window (wgpu renderer, as the client) with the channel selector, the
+installed and available versions, a release-notes link, a warning on beta and
+nightly, one status line with a progress bar for the client download and the
+asset setup, the warnings met on the way, and Play. A downgrade (a channel whose
+release is older than the installed one) shows Install and Keep instead. A
+failure that leaves nothing to launch shows Retry.
+
+The parts:
+
+* `worker`: a thread with a tokio runtime runs one `Command` at a time
+  (`Prepare(channel)`, `ResolveDowngrade(accept)`, `Play`) and reports `Event`s
+  through `crossbeam-channel`; the download progress is a shared `Progress` the
+  window reads each frame. The network, the asset setup and the process spawn
+  are behind the `Backend` trait (`OfficialBackend` in the binary, a script in
+  the tests).
+* `view`: `LauncherView` folds the events into what is drawn and turns clicks
+  into commands; every transition is unit-tested without a display.
+* `app` (binary): the egui drawing, nothing else.
+
+`epaint`'s `default_fonts` is off: its fonts are under licences `deny.toml` does
+not allow. The window uses the brand font of the client pack (Inter SemiBold,
+SIL OFL 1.1, shipped as an asset like in the client), and a test checks that it
+has every glyph the window draws. A release build on Windows opens no console.
 
 ## Publishing
 

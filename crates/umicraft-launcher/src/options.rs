@@ -3,31 +3,27 @@
 //! The launcher's command line.
 //!
 //! ```text
-//! umicraft-launcher [--channel stable|beta|nightly] [--yes] [--no-launch] [-- <client arguments>]
+//! umicraft-launcher [--channel stable|beta|nightly] [-- <client arguments>]
 //! ```
 //!
 //! Everything after `--` goes to the client unchanged (for example `--name` or a
-//! server address).
+//! server address). The rest happens in the window: a downgrade is confirmed
+//! there and the client starts on Play.
 
 use std::ffi::OsString;
 
 use crate::channel::Channel;
 
 /// The usage text.
-pub const USAGE: &str = "usage: umicraft-launcher [--channel stable|beta|nightly] [--yes] [--no-launch] [-- <client arguments>]
-  --channel NAME  follow this channel from now on (default: the saved one, else stable)
-  --yes           accept a downgrade when the new channel's release is older
-  --no-launch     install and update, then exit without starting the client";
+pub const USAGE: &str =
+    "usage: umicraft-launcher [--channel stable|beta|nightly] [-- <client arguments>]
+  --channel NAME  follow this channel from now on (default: the saved one, else stable)";
 
 /// The parsed command line.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LaunchOptions {
     /// The channel to switch to, `None` to keep the saved one.
     pub channel: Option<Channel>,
-    /// Accept a downgrade without asking.
-    pub accept_downgrade: bool,
-    /// Update only, do not start the client.
-    pub no_launch: bool,
     /// Arguments passed through to the client.
     pub client_args: Vec<OsString>,
 }
@@ -66,8 +62,6 @@ impl LaunchOptions {
                         .ok_or_else(|| format!("unknown channel {name:?}"))?;
                     options.channel = Some(channel);
                 }
-                "--yes" => options.accept_downgrade = true,
-                "--no-launch" => options.no_launch = true,
                 _ => return Err(format!("unknown option {text:?}")),
             }
         }
@@ -84,27 +78,17 @@ mod tests {
     }
 
     #[test]
-    fn no_arguments_keep_the_saved_channel_and_launch() {
+    fn no_arguments_keep_the_saved_channel() {
         assert_eq!(parse(&[]), Ok(LaunchOptions::default()));
     }
 
     #[test]
     fn parses_every_option_and_passes_the_rest_through() {
-        let options = parse(&[
-            "--no-launch",
-            "--channel",
-            "nightly",
-            "--yes",
-            "--",
-            "--channel",
-            "x",
-        ]);
+        let options = parse(&["--channel", "nightly", "--", "--channel", "x"]);
         assert_eq!(
             options,
             Ok(LaunchOptions {
                 channel: Some(Channel::Nightly),
-                accept_downgrade: true,
-                no_launch: true,
                 client_args: vec!["--channel".into(), "x".into()],
             })
         );
@@ -115,5 +99,8 @@ mod tests {
         assert!(parse(&["--frobnicate"]).is_err());
         assert!(parse(&["--channel"]).is_err());
         assert!(parse(&["--channel", "alpha"]).is_err());
+        // The options of the text front end are gone with it.
+        assert!(parse(&["--yes"]).is_err());
+        assert!(parse(&["--no-launch"]).is_err());
     }
 }

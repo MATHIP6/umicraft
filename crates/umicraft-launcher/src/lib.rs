@@ -31,6 +31,12 @@
 //! * [`launch`]: starting the installed client;
 //! * [`options`]: the launcher's command line.
 //!
+//! And the window's side, without egui:
+//!
+//! * [`worker`]: the background thread that runs the update, the assets and the
+//!   launch, behind the [`worker::Backend`] seam;
+//! * [`view`]: what the window shows, folded from the worker's events.
+//!
 //! ```
 //! use umicraft_launcher::channel::Channel;
 //! use umicraft_launcher::decision::{decide, Installed, UpdateDecision};
@@ -59,5 +65,7 @@ pub mod signature;
 pub mod state;
 pub mod transport;
 pub mod update;
+pub mod view;
+pub mod worker;
 
 pub use error::{LauncherError, LauncherResult};

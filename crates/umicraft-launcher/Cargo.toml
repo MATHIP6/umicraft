@@ -8,6 +8,11 @@ license.workspace = true
 publish = false
 
 [dependencies]
+crossbeam-channel.workspace = true
+# No default features: `default_fonts` ships fonts under licences deny.toml does
+# not allow (ADR-0099); the window uses the project's brand font instead. wgpu
+# is the renderer the client already builds.
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "x11", "wayland", "links"] }
 ed25519-dalek = "3"
 getrandom = "0.3"
 reqwest.workspace = true

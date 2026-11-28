@@ -93,8 +93,9 @@ nothing, spawns `versions/<version>/umicraft-client`, and closes.
   user's machine from Mojang's endpoints, and releases contain only Umicraft
   binaries. The CI guard against Mojang assets also scans the release archives.
 * `epaint`'s `default_fonts` feature ships fonts under the OFL and the Ubuntu
-  Font Licence, which `deny.toml` does not allow; the launcher turns it off and
-  loads the project's original UI font.
+  Font Licence, which `deny.toml` does not allow for crates; the launcher turns
+  it off and loads the client pack's brand font (Inter SemiBold, SIL OFL 1.1),
+  the asset the client already ships with its licence text.
 * Owner steps before the first release: generate the key pair with
   `umicraft-release keygen`, store the private key as the secret, enable GitHub
   Pages on the `gh-pages` branch.
