@@ -2,7 +2,7 @@
 
 > **Décision d'architecture :** [`docs/decisions/0099-launcher-update-channels.md`](../../decisions/0099-launcher-update-channels.md)
 > **Branche :** `feat/launcher`
-> **Statut :** plan validé par le propriétaire (2026-11-28), implémentation à faire
+> **Statut :** plan validé (2026-11-28) ; phase 1 faite
 
 ## Objectif
 
@@ -24,7 +24,7 @@ existant d'`umicraft-assets`, puis lance le client.
 
 ## Phases (un ou plusieurs commits chacune)
 
-1. **Modèle de manifeste** (`manifest.rs`, `channel.rs`) : types serde,
+1. **[fait] Modèle de manifeste** (`manifest.rs`, `channel.rs`) : types serde,
    vérification de la signature, règles de version (plus récent, pas de retour en
    arrière dans un canal, canal attendu). Tests unitaires purs.
 2. **Outil de release** (`src/bin/umicraft-release.rs`) : `keygen`, `manifest`

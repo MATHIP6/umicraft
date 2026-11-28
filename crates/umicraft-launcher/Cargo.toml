@@ -1,0 +1,18 @@
+[package]
+name = "umicraft-launcher"
+description = "Launcher: installs the Umicraft client, updates it from signed stable, beta and nightly channels, and runs the first-run asset setup (ADR-0099)."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ed25519-dalek = "3"
+semver = { version = "1", features = ["serde"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
