@@ -30,6 +30,10 @@ use crate::http::HttpClient;
 use crate::manifest::AssetIndexDescriptor;
 use crate::progress::Progress;
 
+/// The SHA-1 of the 1.8 asset index document, the name an official installation
+/// and the Umicraft cache store it under.
+pub(crate) const OFFICIAL_INDEX_SHA1: &str = "f6ad102bcaa53b1a58358f16e376d548d44933ec";
+
 /// Builds the URL of the asset object with the given SHA-1.
 ///
 /// The official object store groups the objects by the first two hex
@@ -138,8 +142,8 @@ impl AssetIndex {
     /// wins.
     #[must_use]
     pub fn load_cached(cache: &crate::cache::AssetCache) -> Option<Self> {
-        const CANDIDATES: [&str; 2] = ["1.8.json", "f6ad102bcaa53b1a58358f16e376d548d44933ec.json"];
-        CANDIDATES.iter().find_map(|name| {
+        let candidates = ["1.8.json".to_owned(), format!("{OFFICIAL_INDEX_SHA1}.json")];
+        candidates.iter().find_map(|name| {
             let bytes = std::fs::read(cache.indexes_dir().join(name)).ok()?;
             Self::parse(&bytes).ok()
         })

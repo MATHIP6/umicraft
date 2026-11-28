@@ -103,7 +103,7 @@ pub use gui_atlas::{DynamicImage, GuiAtlas, GuiRegion, DYNAMIC_PREFIX};
 pub use pack_files::{FeatureFile, PackFiles};
 pub use progress::{Progress, ProgressSnapshot};
 pub use resource_pack::{PackMetadata, ResourcePack, ResourceStack};
-pub use setup::{find_existing_jar, run_setup, SetupStep, TARGET_VERSION};
+pub use setup::{find_existing_jar, objects_complete, run_setup, SetupStep, TARGET_VERSION};
 pub use skin::{
     convert_64x32_to_64x64, decode_png_bytes, parse_user_skin, procedural_bat_texture,
     procedural_blaze_texture, procedural_cave_spider_texture, procedural_chicken_texture,
