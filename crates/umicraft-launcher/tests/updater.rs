@@ -231,9 +231,18 @@ impl Fixture {
 
 fn assert_ready(outcome: &UpdateOutcome, expected: &Installed, expected_updated: bool) {
     match outcome {
-        UpdateOutcome::Ready { installed, updated } => {
+        UpdateOutcome::Ready {
+            installed,
+            updated,
+            release,
+        } => {
             assert_eq!(installed, expected);
             assert_eq!(*updated, expected_updated);
+            // The offered release is the channel's, even when it is not installed.
+            assert_eq!(release.channel, expected.channel);
+            if expected_updated {
+                assert_eq!(release.version, expected.version);
+            }
         }
         other => panic!("expected Ready, got {other:?}"),
     }

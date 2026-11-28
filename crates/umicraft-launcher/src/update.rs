@@ -88,6 +88,9 @@ pub enum UpdateOutcome {
         installed: Installed,
         /// Whether this run installed it.
         updated: bool,
+        /// The verified release the channel offers now (newer, equal, or older
+        /// than `installed` when the channel was replayed).
+        release: Box<ReleaseManifest>,
     },
     /// The update failed, but an installed version can still be launched.
     Offline {
@@ -192,6 +195,7 @@ impl<T: Transport> Updater<T> {
                 UpdateOutcome::Ready {
                     installed,
                     updated: false,
+                    release: Box::new(manifest),
                 }
             }
             (UpdateDecision::Downgrade, Some(installed)) => UpdateOutcome::NeedsDowngrade {
@@ -209,6 +213,7 @@ impl<T: Transport> Updater<T> {
                 Ok(installed) => UpdateOutcome::Ready {
                     installed,
                     updated: true,
+                    release: Box::new(manifest),
                 },
                 Err(reason) => fallback(reason),
             },
