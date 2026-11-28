@@ -20,8 +20,9 @@ use umicraft_assets::progress::ProgressSnapshot;
 use umicraft_assets::setup::SetupStep;
 use umicraft_launcher::channel::Channel;
 use umicraft_launcher::decision::Installed;
+use umicraft_launcher::i18n::Language;
 use umicraft_launcher::view::LauncherView;
-use umicraft_launcher::worker::{Command, Event, ReleaseInfo, RELEASES_URL};
+use umicraft_launcher::worker::{Command, Event, Failure, ReleaseInfo, Warning};
 
 use super::{assets, panel, screen, theme};
 
@@ -47,6 +48,11 @@ impl Scene {
             ui: screen::UiState::default(),
             commands: Vec::new(),
         }
+    }
+
+    fn in_language(mut self, language: Language) -> Self {
+        self.ui = screen::UiState::new(language);
+        self
     }
 
     fn with_progress(mut self, progress: ProgressSnapshot) -> Self {
@@ -119,7 +125,26 @@ fn states() -> Vec<(&'static str, Scene)> {
         ),
         (
             "3-assets-checking",
-            Scene::new(Channel::Stable, vec![release("0.3.0"), Event::Installed(stable())]),
+            Scene::new(
+                Channel::Stable,
+                vec![release("0.3.0"), Event::Installed(stable())],
+            ),
+        ),
+        (
+            "3-client-jar",
+            Scene::new(
+                Channel::Stable,
+                vec![
+                    release("0.3.0"),
+                    Event::Installed(stable()),
+                    Event::AssetsStep(SetupStep::DownloadingClientJar),
+                ],
+            )
+            .with_progress(ProgressSnapshot {
+                bytes_done: 2_100_000,
+                bytes_total: 5_500_000,
+                ..ProgressSnapshot::default()
+            }),
         ),
         (
             "3-assets-objects",
@@ -139,11 +164,16 @@ fn states() -> Vec<(&'static str, Scene)> {
         ),
         (
             "4-ready",
-            Scene::new(Channel::Stable, vec![release("0.3.0"), Event::Ready(stable())]),
+            Scene::new(
+                Channel::Stable,
+                vec![release("0.3.0"), Event::Ready(stable())],
+            ),
         ),
         ("5-launching", {
-            let mut scene =
-                Scene::new(Channel::Stable, vec![release("0.3.0"), Event::Ready(stable())]);
+            let mut scene = Scene::new(
+                Channel::Stable,
+                vec![release("0.3.0"), Event::Ready(stable())],
+            );
             let _ = scene.view.play();
             scene
         }),
@@ -164,16 +194,16 @@ fn states() -> Vec<(&'static str, Scene)> {
             "7-failed",
             Scene::new(
                 Channel::Beta,
-                vec![Event::Failed(format!("Cannot install Umicraft: {long_reason}"))],
+                vec![Event::Failed(Failure::CannotInstall(long_reason.into()))],
             ),
         ),
         (
             "7-launcher-too-old",
             Scene::new(
                 Channel::Stable,
-                vec![Event::Failed(format!(
-                    "This release needs launcher 0.2.0 or newer: download it from {RELEASES_URL}"
-                ))],
+                vec![Event::Failed(Failure::LauncherTooOld {
+                    required: Version::new(0, 2, 0),
+                })],
             ),
         ),
         (
@@ -182,13 +212,11 @@ fn states() -> Vec<(&'static str, Scene)> {
                 Channel::Nightly,
                 vec![
                     Event::Installed(installed(Channel::Nightly, NIGHTLY)),
-                    Event::Warning(format!("Update check failed: {long_reason}")),
-                    Event::Warning(format!(
-                        "Mojang assets incomplete ({long_reason}); the game starts without them"
-                    )),
-                    Event::Warning(format!(
-                        "This release needs launcher 0.2.0 or newer: download it from {RELEASES_URL}"
-                    )),
+                    Event::Warning(Warning::UpdateCheckFailed(long_reason.into())),
+                    Event::Warning(Warning::AssetsIncomplete(long_reason.into())),
+                    Event::Warning(Warning::LauncherTooOld {
+                        required: Version::new(0, 2, 0),
+                    }),
                     Event::Ready(installed(Channel::Nightly, NIGHTLY)),
                 ],
             ),
@@ -198,11 +226,34 @@ fn states() -> Vec<(&'static str, Scene)> {
 
 #[test]
 fn every_state_lays_out_with_its_glyphs_and_without_overlap() {
-    for (_, scene) in states() {
-        let mut harness = harness(scene, 1.0);
-        settle(&mut harness);
-        assert!(harness.state().commands.is_empty());
+    for language in Language::ALL {
+        for (_, scene) in states() {
+            let mut harness = harness(scene.in_language(language), 1.0);
+            settle(&mut harness);
+            assert!(harness.state().commands.is_empty());
+        }
     }
+}
+
+#[test]
+fn the_french_window_plays_and_opens_its_menu() {
+    let ready = Scene::new(
+        Channel::Beta,
+        vec![release("0.3.0"), Event::Ready(stable())],
+    )
+    .in_language(Language::French);
+    let mut harness = harness(ready, 1.0);
+    settle(&mut harness);
+    harness
+        .get_by_label(&Language::French.channel_selector(Channel::Beta))
+        .click();
+    settle(&mut harness);
+    assert!(harness.query_by_label("Bêta").is_some());
+    harness.key_press(Key::Escape);
+    settle(&mut harness);
+    harness.get_by_label("Jouer").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().commands, vec![Command::Play]);
 }
 
 #[test]
@@ -211,9 +262,10 @@ fn the_startup_error_lays_out() {
         .with_size(theme::WINDOW_SIZE)
         .with_context_setup(assets::install)
         .build_ui(|ui| {
-            window(ui, |ui| {
-                screen::startup_error(ui, "The launcher cannot start: no data directory")
-            });
+            for language in Language::ALL {
+                let message = language.startup_error("no data directory");
+                window(ui, |ui| screen::startup_error(ui, &message));
+            }
         });
     harness.run_steps(2);
 }
@@ -315,7 +367,10 @@ fn the_downgrade_buttons_answer() {
 
 #[test]
 fn retry_restarts_the_channel() {
-    let failed = Scene::new(Channel::Beta, vec![Event::Failed("offline".into())]);
+    let failed = Scene::new(
+        Channel::Beta,
+        vec![Event::Failed(Failure::CannotInstall("offline".into()))],
+    );
     let mut harness = harness(failed, 1.0);
     settle(&mut harness);
     harness.get_by_label("Retry").click();
@@ -347,9 +402,11 @@ fn a_url_in_a_message_becomes_a_link_without_its_punctuation() {
 #[test]
 fn the_status_line_follows_the_stage() {
     let ready = Scene::new(Channel::Stable, vec![Event::Ready(stable())]);
-    let status = screen::status(&ready.view, &ProgressSnapshot::default());
+    let status = screen::status(&ready.view, &ProgressSnapshot::default(), Language::English);
     assert_eq!(status.icon, Some(screen::StatusIcon::Check));
     assert_eq!(status.text, "Ready to play.");
+    let status = screen::status(&ready.view, &ProgressSnapshot::default(), Language::French);
+    assert_eq!(status.text, "Prêt à jouer.");
 
     let objects = Scene::new(
         Channel::Stable,
@@ -363,14 +420,23 @@ fn the_status_line_follows_the_stage() {
         objects_total: 3170,
         ..ProgressSnapshot::default()
     };
-    let status = screen::status(&objects.view, &progress);
+    let status = screen::status(&objects.view, &progress, Language::English);
     assert_eq!(status.icon, None);
     let (fraction, counter) = status.bar.unwrap_or_else(|| panic!("no bar"));
     assert!((fraction - 1234.0 / 3170.0).abs() < 1e-6);
     assert_eq!(counter, "1234 / 3170 files");
+    let status = screen::status(&objects.view, &progress, Language::French);
+    assert_eq!(
+        status.bar.map(|(_, counter)| counter),
+        Some("1234 / 3170 fichiers".to_owned())
+    );
 
     // No total yet: a spinner instead of an empty bar.
-    let status = screen::status(&objects.view, &ProgressSnapshot::default());
+    let status = screen::status(
+        &objects.view,
+        &ProgressSnapshot::default(),
+        Language::English,
+    );
     assert_eq!(status.icon, Some(screen::StatusIcon::Spinner));
 }
 
@@ -381,7 +447,12 @@ fn renders_every_state() {
     if let Some(dir) = &out {
         std::fs::create_dir_all(dir).unwrap_or_else(|e| panic!("{e}"));
     }
-    for scale in [1.0, 2.0] {
+    for (language, scale) in [
+        (Language::English, 1.0),
+        (Language::English, 2.0),
+        (Language::French, 1.0),
+        (Language::French, 2.0),
+    ] {
         let mut scenes = states();
         let beta = installed(Channel::Beta, "0.4.0-beta.2");
         let menu = Scene::new(
@@ -389,7 +460,12 @@ fn renders_every_state() {
             vec![release("0.4.0-beta.2"), Event::Ready(beta)],
         );
         scenes.push(("menu-open", menu));
+        let prefix = match language {
+            Language::English => "en",
+            Language::French => "fr",
+        };
         for (name, scene) in scenes {
+            let scene = scene.in_language(language);
             let mut harness = Harness::builder()
                 .with_size(theme::WINDOW_SIZE)
                 .with_pixels_per_point(scale)
@@ -406,14 +482,16 @@ fn renders_every_state() {
                 );
             harness.run_steps(4);
             if name == "menu-open" {
-                harness.get_by_label("Channel: Beta").click();
+                harness
+                    .get_by_label(&language.channel_selector(Channel::Beta))
+                    .click();
                 harness.run_steps(4);
             }
             let image = harness.render().unwrap_or_else(|e| panic!("{name}: {e}"));
             let expected = (theme::WINDOW_SIZE[0] * scale) as u32;
             assert_eq!(image.width(), expected, "{name}");
             if let Some(dir) = &out {
-                let path = dir.join(format!("{name}@{scale}x.png"));
+                let path = dir.join(format!("{prefix}-{name}@{scale}x.png"));
                 image
                     .save(&path)
                     .unwrap_or_else(|e| panic!("{}: {e}", path.display()));

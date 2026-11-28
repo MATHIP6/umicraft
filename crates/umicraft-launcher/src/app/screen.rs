@@ -14,6 +14,7 @@ use eframe::egui::{
 use umicraft_assets::progress::ProgressSnapshot;
 use umicraft_assets::setup::SetupStep;
 use umicraft_launcher::channel::Channel;
+use umicraft_launcher::i18n::{Language, Text};
 use umicraft_launcher::view::{LauncherView, Stage};
 use umicraft_launcher::worker::Command;
 
@@ -30,6 +31,8 @@ use super::widgets::{self, faded, layout, line, paint_centered, PlayLook, Span};
 /// What the window remembers between frames, besides the view.
 #[derive(Debug, Default)]
 pub struct UiState {
+    /// The language of every text.
+    language: Language,
     /// Whether the channel menu is open.
     menu_open: bool,
     /// The menu entry the arrow keys point at.
@@ -37,6 +40,16 @@ pub struct UiState {
     /// Whether the keyboard, not the pointer, moved last: focus rings show
     /// only then.
     keyboard: bool,
+}
+
+impl UiState {
+    /// The state of a new window in `language`.
+    pub fn new(language: Language) -> Self {
+        Self {
+            language,
+            ..Self::default()
+        }
+    }
 }
 
 /// Draws the window and returns the command a click produced.
@@ -59,9 +72,10 @@ pub fn draw(
     widgets::mark(ui, origin + min.to_vec2(), width, WATERMARK);
 
     let selector_clicked = header(ui, origin, view, state);
-    let block_bottom = versions(ui, origin, view, state.keyboard);
-    let footer = footer(ui, origin, view, progress, state.keyboard);
-    let choice = messages(ui, origin, view, block_bottom + 14.0, state.keyboard);
+    let lang = state.language;
+    let block_bottom = versions(ui, origin, view, lang, state.keyboard);
+    let footer = footer(ui, origin, view, progress, lang, state.keyboard);
+    let choice = messages(ui, origin, view, block_bottom + 14.0, lang, state.keyboard);
     let menu = if state.menu_open {
         channel_menu(ui, origin, view, state, selector_clicked)
     } else {
@@ -87,14 +101,6 @@ fn at(origin: Pos2, x: f32, y: f32) -> Pos2 {
     origin + Vec2::new(x, y)
 }
 
-fn channel_label(channel: Channel) -> &'static str {
-    match channel {
-        Channel::Stable => "Stable",
-        Channel::Beta => "Beta",
-        Channel::Nightly => "Nightly",
-    }
-}
-
 fn channel_dot(channel: Channel) -> egui::Color32 {
     match channel {
         Channel::Stable => STABLE_DOT,
@@ -103,29 +109,12 @@ fn channel_dot(channel: Channel) -> egui::Color32 {
     }
 }
 
-/// The short channel note under the versions (§4.3).
-fn channel_note(channel: Channel) -> Option<(&'static str, egui::Color32)> {
+/// The colour of the channel's note and description, `None` for stable.
+fn note_color(channel: Channel) -> Option<egui::Color32> {
     match channel {
         Channel::Stable => None,
-        Channel::Beta => Some((
-            "Beta builds preview the next release and may have bugs.",
-            BETA_NOTE,
-        )),
-        Channel::Nightly => Some((
-            "Nightly builds are untested and may not work.",
-            NIGHTLY_NOTE,
-        )),
-    }
-}
-
-/// The channel's description in the menu (§4.7).
-fn channel_description(channel: Channel) -> &'static str {
-    match channel {
-        Channel::Stable => "Released, tested versions. Recommended for everyone.",
-        Channel::Beta => "Beta builds preview the next release and may have bugs.",
-        Channel::Nightly => {
-            "Nightly builds are made from the latest code every night. They are untested and may not work."
-        }
+        Channel::Beta => Some(BETA_NOTE),
+        Channel::Nightly => Some(NIGHTLY_NOTE),
     }
 }
 
@@ -143,7 +132,7 @@ fn header(ui: &mut egui::Ui, origin: Pos2, view: &LauncherView, state: &mut UiSt
     let name_rect = paint_centered(ui, name, origin.x + 62.0, center_y);
     let version = line(
         ui,
-        &format!("launcher {}", env!("CARGO_PKG_VERSION")),
+        &state.language.launcher_version(env!("CARGO_PKG_VERSION")),
         theme::regular(11.0),
         TEXT_MUTED,
     );
@@ -157,14 +146,15 @@ fn header(ui: &mut egui::Ui, origin: Pos2, view: &LauncherView, state: &mut UiSt
     let enabled = !view.is_busy();
     let opacity = if enabled { 1.0 } else { DISABLED_OPACITY };
     let channel = view.channel();
-    let label = channel_label(channel);
+    let lang = state.language;
+    let label = lang.channel_name(channel);
     let probe = line(ui, label, theme::semibold(13.0), TEXT);
     let width = (12.0 + 7.0 + 8.0 + probe.size().x + 8.0 + 14.0 + 10.0).max(128.0);
     let rect = Rect::from_min_size(at(origin, RIGHT - width, 23.0), Vec2::new(width, 34.0));
     let (response, look) = widgets::secondary_surface(
         ui,
         rect,
-        &format!("Channel: {label}"),
+        &lang.channel_selector(channel),
         enabled,
         state.menu_open,
         state.keyboard,
@@ -191,7 +181,7 @@ fn header(ui: &mut egui::Ui, origin: Pos2, view: &LauncherView, state: &mut UiSt
     );
     let caption = line(
         ui,
-        "Channel",
+        lang.text(Text::Channel),
         theme::regular(12.0),
         faded(TEXT_MUTED, opacity),
     );
@@ -208,10 +198,16 @@ fn header(ui: &mut egui::Ui, origin: Pos2, view: &LauncherView, state: &mut UiSt
 
 /// The installed and available versions, the notes link and the channel note
 /// (§4.2, §4.3). Returns the bottom of the block.
-fn versions(ui: &mut egui::Ui, origin: Pos2, view: &LauncherView, keyboard: bool) -> f32 {
+fn versions(
+    ui: &mut egui::Ui,
+    origin: Pos2,
+    view: &LauncherView,
+    lang: Language,
+    keyboard: bool,
+) -> f32 {
     let rows = [origin.y + 80.0 + 11.0, origin.y + 108.0 + 11.0];
-    for (label, center_y) in ["Installed", "Available"].into_iter().zip(rows) {
-        let caption = line(ui, label, theme::regular(12.0), TEXT_MUTED);
+    for (label, center_y) in [Text::Installed, Text::Available].into_iter().zip(rows) {
+        let caption = line(ui, lang.text(label), theme::regular(12.0), TEXT_MUTED);
         paint_centered(ui, caption, origin.x + LEFT, center_y);
     }
 
@@ -226,13 +222,13 @@ fn versions(ui: &mut egui::Ui, origin: Pos2, view: &LauncherView, keyboard: bool
                 rows[0],
             );
         }
-        None => muted_value(ui, "none", value_x, rows[0]),
+        None => muted_value(ui, lang.text(Text::NoneInstalled), value_x, rows[0]),
     }
     match view.release() {
         Some(release) => {
             let left = widgets::external_link(
                 ui,
-                "Release notes",
+                lang.text(Text::ReleaseNotes),
                 &release.notes_url,
                 origin.x + RIGHT,
                 rows[1],
@@ -246,11 +242,16 @@ fn versions(ui: &mut egui::Ui, origin: Pos2, view: &LauncherView, keyboard: bool
                 rows[1],
             );
         }
-        None if view.stage() == &Stage::Updating => muted_value(ui, "checking…", value_x, rows[1]),
-        None => muted_value(ui, "unknown (offline)", value_x, rows[1]),
+        None if view.stage() == &Stage::Updating => {
+            muted_value(ui, lang.text(Text::CheckingRelease), value_x, rows[1]);
+        }
+        None => muted_value(ui, lang.text(Text::UnknownOffline), value_x, rows[1]),
     }
 
-    let Some((note, color)) = channel_note(view.channel()) else {
+    let (Some(note), Some(color)) = (
+        lang.channel_note(view.channel()),
+        note_color(view.channel()),
+    ) else {
         return origin.y + 130.0;
     };
     let center_y = origin.y + 148.0;
@@ -322,55 +323,46 @@ impl Status {
         }
     }
 
-    fn bytes(text: &str, progress: &ProgressSnapshot) -> Self {
-        let megabytes = |bytes: u64| bytes as f64 / 1_000_000.0;
-        let counter = format!(
-            "{:.1} / {:.1} MB",
-            megabytes(progress.bytes_done),
-            megabytes(progress.bytes_total)
-        );
+    fn bytes(text: &str, progress: &ProgressSnapshot, lang: Language) -> Self {
+        let counter = lang.megabytes(progress.bytes_done, progress.bytes_total);
         Self::download(text, progress.fraction(), counter)
     }
 }
 
 /// What the status line says in `view`'s stage.
-pub fn status(view: &LauncherView, progress: &ProgressSnapshot) -> Status {
+pub fn status(view: &LauncherView, progress: &ProgressSnapshot, lang: Language) -> Status {
     let waiting = |text: &str| Status::new(StatusIcon::Spinner, text);
+    let text = |text: Text| lang.text(text);
     match view.stage() {
         Stage::Updating if progress.bytes_total > 0 => {
-            Status::bytes("Downloading Umicraft", progress)
+            Status::bytes(text(Text::DownloadingUmicraft), progress, lang)
         }
-        Stage::Updating => waiting(&format!("Checking the {} channel…", view.channel().name())),
+        Stage::Updating => waiting(&lang.checking_channel(view.channel())),
         Stage::Assets(SetupStep::DownloadingClientJar) => {
-            let text = "Downloading the Minecraft 1.8.8 client";
+            let text = text(Text::DownloadingClientJar);
             if progress.bytes_total > 0 {
-                Status::bytes(text, progress)
+                Status::bytes(text, progress, lang)
             } else {
                 waiting(text)
             }
         }
         Stage::Assets(SetupStep::DownloadingObjects) => {
-            let text = "Downloading the Minecraft assets";
+            let text = text(Text::DownloadingAssets);
             if progress.objects_total > 0 {
                 let fraction = progress.objects_done as f64 / progress.objects_total as f64;
-                let counter = format!(
-                    "{} / {} files",
-                    progress.objects_done, progress.objects_total
-                );
+                let counter = lang.files(progress.objects_done, progress.objects_total);
                 Status::download(text, fraction, counter)
             } else {
                 waiting(text)
             }
         }
-        Stage::Assets(SetupStep::ResolvingManifest) => {
-            waiting("Finding the Minecraft 1.8.8 files…")
-        }
-        Stage::Assets(SetupStep::FetchingAssetIndex) => waiting("Downloading the asset index…"),
-        Stage::Assets(_) => waiting("Checking the Minecraft 1.8.8 assets…"),
-        Stage::Downgrade { .. } => Status::new(StatusIcon::Info, "Choose a version to continue."),
-        Stage::Ready => Status::new(StatusIcon::Check, "Ready to play."),
-        Stage::Launching | Stage::Launched => waiting("Starting Umicraft…"),
-        Stage::Failed(_) => Status::new(StatusIcon::Error, "Nothing to launch."),
+        Stage::Assets(SetupStep::ResolvingManifest) => waiting(text(Text::FindingFiles)),
+        Stage::Assets(SetupStep::FetchingAssetIndex) => waiting(text(Text::DownloadingIndex)),
+        Stage::Assets(_) => waiting(text(Text::CheckingAssets)),
+        Stage::Downgrade { .. } => Status::new(StatusIcon::Info, text(Text::ChooseVersion)),
+        Stage::Ready => Status::new(StatusIcon::Check, text(Text::ReadyToPlay)),
+        Stage::Launching | Stage::Launched => waiting(text(Text::Starting)),
+        Stage::Failed(_) => Status::new(StatusIcon::Error, text(Text::NothingToLaunch)),
     }
 }
 
@@ -380,6 +372,7 @@ fn footer(
     origin: Pos2,
     view: &mut LauncherView,
     progress: &ProgressSnapshot,
+    lang: Language,
     keyboard: bool,
 ) -> Option<Command> {
     let center_y = origin.y + 332.0;
@@ -390,7 +383,7 @@ fn footer(
         _ => PlayLook::Disabled,
     };
     let mut command = None;
-    if widgets::play_button(ui, play_rect, look, keyboard).clicked() {
+    if widgets::play_button(ui, play_rect, lang.text(Text::Play), look, keyboard).clicked() {
         command = view.play();
     }
 
@@ -398,18 +391,19 @@ fn footer(
     if matches!(view.stage(), Stage::Failed(_)) {
         let font = theme::semibold(15.0);
         let leading = Some((assets::RETRY, 15.0, 8.0));
-        let width = widgets::secondary_width(ui, "Retry", &font, &leading, 22.0);
+        let retry = lang.text(Text::Retry);
+        let width = widgets::secondary_width(ui, retry, &font, &leading, 22.0);
         let rect = Rect::from_min_size(
             Pos2::new(play_rect.min.x - 10.0 - width, play_rect.min.y),
             Vec2::new(width, 48.0),
         );
-        if widgets::secondary_button(ui, rect, "Retry", font, leading, keyboard).clicked() {
+        if widgets::secondary_button(ui, rect, retry, font, leading, keyboard).clicked() {
             command = view.select(view.channel());
         }
         status_right = rect.min.x - 20.0;
     }
 
-    let status = status(view, progress);
+    let status = status(view, progress, lang);
     let text_y = if status.bar.is_some() {
         center_y - 33.0 / 2.0 + 9.0
     } else {
@@ -462,8 +456,8 @@ enum Tone {
 }
 
 /// One block of the message zone, measured before it is placed.
-enum Message<'a> {
-    Notice(Tone, &'a str),
+enum Message {
+    Notice(Tone, String),
     Downgrade,
 }
 
@@ -474,15 +468,18 @@ fn messages(
     origin: Pos2,
     view: &mut LauncherView,
     top: f32,
+    lang: Language,
     keyboard: bool,
 ) -> Option<Command> {
-    let mut blocks: Vec<Message<'_>> = view
+    let mut blocks: Vec<Message> = view
         .warnings()
         .iter()
-        .map(|warning| Message::Notice(Tone::Warning, warning.as_str()))
+        .map(|warning| Message::Notice(Tone::Warning, lang.warning(warning)))
         .collect();
     match view.stage() {
-        Stage::Failed(reason) => blocks.push(Message::Notice(Tone::Error, reason)),
+        Stage::Failed(failure) => {
+            blocks.push(Message::Notice(Tone::Error, lang.failure(failure)));
+        }
         Stage::Downgrade { .. } => blocks.push(Message::Downgrade),
         _ => {}
     }
@@ -492,7 +489,7 @@ fn messages(
     let place = |rows: usize| {
         let heights = blocks.iter().map(|block| match block {
             Message::Notice(_, text) => notice_height(ui, text, rows),
-            Message::Downgrade => downgrade_height(ui, view),
+            Message::Downgrade => downgrade_height(ui, view, lang),
         });
         stack_up(heights.collect(), origin)
     };
@@ -508,7 +505,7 @@ fn messages(
     for (block, rect) in blocks.iter().zip(placed) {
         match block {
             Message::Notice(tone, text) => notice(ui, rect, *tone, text, rows),
-            Message::Downgrade => answer = downgrade(ui, rect, view, keyboard),
+            Message::Downgrade => answer = downgrade(ui, rect, view, lang, keyboard),
         }
     }
     answer.and_then(|accept| view.resolve_downgrade(accept))
@@ -609,7 +606,7 @@ fn notice(ui: &mut egui::Ui, rect: Rect, tone: Tone, text: &str, rows: usize) {
 }
 
 /// The downgrade text and the two button labels.
-fn downgrade_parts(view: &LauncherView) -> (String, String, String, String) {
+fn downgrade_parts(view: &LauncherView, lang: Language) -> (String, String, String, String) {
     let offered = match view.stage() {
         Stage::Downgrade { offered } => offered.to_string(),
         _ => String::new(),
@@ -625,32 +622,42 @@ fn downgrade_parts(view: &LauncherView) -> (String, String, String, String) {
     (
         offered.clone(),
         installed,
-        format!("Install {offered}"),
-        format!("Keep {short}"),
+        lang.install_button(&offered),
+        lang.keep_button(&short),
     )
 }
 
-fn downgrade_galley(ui: &egui::Ui, view: &LauncherView) -> std::sync::Arc<egui::Galley> {
-    let (offered, installed, _, _) = downgrade_parts(view);
+fn downgrade_galley(
+    ui: &egui::Ui,
+    view: &LauncherView,
+    lang: Language,
+) -> std::sync::Arc<egui::Galley> {
+    let (offered, installed, _, _) = downgrade_parts(view, lang);
     let regular = theme::regular(13.0);
     let strong = theme::semibold(13.0);
-    let head = format!("The {} channel offers ", view.channel().name());
+    let [head, between, tail] = lang.downgrade_sentence(view.channel());
     let spans = [
         Span::new(&head, regular.clone(), TEXT_CONTROL),
         Span::new(&offered, strong.clone(), TEXT),
-        Span::new(", older than the installed ", regular.clone(), TEXT_CONTROL),
+        Span::new(&between, regular.clone(), TEXT_CONTROL),
         Span::new(&installed, strong, TEXT),
-        Span::new(".", regular, TEXT_CONTROL),
+        Span::new(&tail, regular, TEXT_CONTROL),
     ];
     layout(ui, &spans, Some(19.0), RIGHT - LEFT - 28.0, usize::MAX)
 }
 
-fn downgrade_height(ui: &egui::Ui, view: &LauncherView) -> f32 {
-    12.0 + downgrade_galley(ui, view).size().y + 12.0 + 34.0 + 12.0
+fn downgrade_height(ui: &egui::Ui, view: &LauncherView, lang: Language) -> f32 {
+    12.0 + downgrade_galley(ui, view, lang).size().y + 12.0 + 34.0 + 12.0
 }
 
 /// The downgrade choice (§4.5); `Some(true)` installs the older release.
-fn downgrade(ui: &mut egui::Ui, rect: Rect, view: &LauncherView, keyboard: bool) -> Option<bool> {
+fn downgrade(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    view: &LauncherView,
+    lang: Language,
+    keyboard: bool,
+) -> Option<bool> {
     let painter = ui.painter();
     painter.rect_filled(rect, RADIUS_CONTROL, CHOICE_BG);
     painter.rect_stroke(
@@ -659,12 +666,12 @@ fn downgrade(ui: &mut egui::Ui, rect: Rect, view: &LauncherView, keyboard: bool)
         Stroke::new(1.0, CHOICE_BORDER),
         StrokeKind::Inside,
     );
-    let galley = downgrade_galley(ui, view);
+    let galley = downgrade_galley(ui, view, lang);
     let text_height = galley.size().y;
     ui.painter()
         .galley(rect.min + Vec2::new(14.0, 12.0), galley, TEXT_CONTROL);
 
-    let (_, _, install, keep) = downgrade_parts(view);
+    let (_, _, install, keep) = downgrade_parts(view, lang);
     let font = theme::semibold(13.0);
     let y = rect.min.y + 12.0 + text_height + 12.0;
     let mut x = rect.min.x + 14.0;
@@ -727,7 +734,8 @@ fn channel_menu(
                 let width = 330.0 - 2.0 * 6.0 - 2.0;
                 for (index, channel) in Channel::ALL.into_iter().enumerate() {
                     let highlighted = state.keyboard && index == state.menu_highlight;
-                    if menu_item(ui, width, channel, view.channel() == channel, highlighted) {
+                    let selected = view.channel() == channel;
+                    if menu_item(ui, width, state.language, channel, selected, highlighted) {
                         chosen = Some(channel);
                     }
                 }
@@ -745,17 +753,18 @@ fn channel_menu(
 fn menu_item(
     ui: &mut egui::Ui,
     width: f32,
+    lang: Language,
     channel: Channel,
     selected: bool,
     highlighted: bool,
 ) -> bool {
-    let note = channel_note(channel).map(|(_, color)| color);
+    let note = note_color(channel);
     let indent = 10.0 + 15.0 + note.map_or(0.0, |_| 12.0 + 6.0);
     let color = note.unwrap_or(TEXT_SECONDARY);
     let description = layout(
         ui,
         &[Span::new(
-            channel_description(channel),
+            lang.channel_description(channel),
             theme::regular(12.0),
             color,
         )],
@@ -763,16 +772,12 @@ fn menu_item(
         width - indent - 10.0,
         usize::MAX,
     );
-    let name = line(ui, channel_label(channel), theme::semibold(14.0), TEXT);
+    let label = lang.channel_name(channel);
+    let name = line(ui, label, theme::semibold(14.0), TEXT);
     let height = 9.0 + name.size().y + 4.0 + description.size().y + 10.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::Role::MenuItemRadio,
-            true,
-            selected,
-            channel_label(channel),
-        )
+        egui::WidgetInfo::selected(egui::Role::MenuItemRadio, true, selected, label)
     });
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     if selected || highlighted || response.hovered() {

@@ -11,6 +11,7 @@ mod app;
 
 use std::process::ExitCode;
 
+use umicraft_launcher::i18n::Language;
 use umicraft_launcher::options::{LaunchOptions, USAGE};
 use umicraft_launcher::worker::OfficialBackend;
 
@@ -38,11 +39,24 @@ fn main() -> ExitCode {
             match backend {
                 Ok(backend) => {
                     let channel = options.channel.unwrap_or_else(|| backend.saved_channel());
-                    Ok(Box::new(LauncherApp::new(&cc.egui_ctx, backend, channel)?))
+                    let language = Language::detect(
+                        options.language,
+                        &backend.client_options(),
+                        sys_locale::get_locale().as_deref(),
+                    );
+                    let app = LauncherApp::new(&cc.egui_ctx, backend, channel, language)?;
+                    Ok(Box::new(app))
                 }
-                Err(error) => Ok(Box::new(StartupError(format!(
-                    "The launcher cannot start: {error}"
-                )))),
+                Err(error) => {
+                    // Without a data directory there is no game setting to read.
+                    let language = Language::detect(
+                        options.language,
+                        std::path::Path::new(""),
+                        sys_locale::get_locale().as_deref(),
+                    );
+                    let message = language.startup_error(&error.to_string());
+                    Ok(Box::new(StartupError(message)))
+                }
             }
         }),
     );

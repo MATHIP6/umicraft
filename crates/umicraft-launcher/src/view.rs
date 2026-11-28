@@ -11,7 +11,7 @@ use umicraft_assets::setup::SetupStep;
 
 use crate::channel::Channel;
 use crate::decision::Installed;
-use crate::worker::{Command, Event, ReleaseInfo};
+use crate::worker::{Command, Event, Failure, ReleaseInfo, Warning};
 
 /// Where the launcher is in its sequence.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,7 +33,7 @@ pub enum Stage {
     /// The client started; the window closes.
     Launched,
     /// Nothing can be launched.
-    Failed(String),
+    Failed(Failure),
 }
 
 /// The state of the launcher window.
@@ -43,7 +43,7 @@ pub struct LauncherView {
     installed: Option<Installed>,
     release: Option<ReleaseInfo>,
     stage: Stage,
-    warnings: Vec<String>,
+    warnings: Vec<Warning>,
 }
 
 impl LauncherView {
@@ -87,7 +87,7 @@ impl LauncherView {
 
     /// The problems met since the channel was selected, oldest first.
     #[must_use]
-    pub fn warnings(&self) -> &[String] {
+    pub fn warnings(&self) -> &[Warning] {
         &self.warnings
     }
 
@@ -215,7 +215,7 @@ mod tests {
     fn switching_channel_restarts_and_keeps_the_installed_version_shown() {
         let (mut view, _) = LauncherView::start(Channel::Stable);
         let current = installed(Channel::Stable, "0.3.0");
-        view.apply(Event::Warning("offline".into()));
+        view.apply(Event::Warning(Warning::UpdateCheckFailed("offline".into())));
         view.apply(Event::Ready(current.clone()));
         assert!(!view.is_unstable());
 
@@ -261,7 +261,7 @@ mod tests {
     #[test]
     fn a_failure_can_be_retried_on_the_same_channel() {
         let (mut view, _) = LauncherView::start(Channel::Beta);
-        view.apply(Event::Failed("offline".into()));
+        view.apply(Event::Failed(Failure::CannotInstall("offline".into())));
         assert!(!view.can_play() && !view.is_busy());
         assert_eq!(view.play(), None);
         assert_eq!(

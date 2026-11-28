@@ -3,7 +3,7 @@
 //! The launcher's command line.
 //!
 //! ```text
-//! umicraft-launcher [--channel stable|beta|nightly] [-- <client arguments>]
+//! umicraft-launcher [--channel stable|beta|nightly] [--lang en|fr] [-- <client arguments>]
 //! ```
 //!
 //! Everything after `--` goes to the client unchanged (for example `--name` or a
@@ -13,17 +13,20 @@
 use std::ffi::OsString;
 
 use crate::channel::Channel;
+use crate::i18n::Language;
 
 /// The usage text.
-pub const USAGE: &str =
-    "usage: umicraft-launcher [--channel stable|beta|nightly] [-- <client arguments>]
-  --channel NAME  follow this channel from now on (default: the saved one, else stable)";
+pub const USAGE: &str = "usage: umicraft-launcher [--channel stable|beta|nightly] [--lang en|fr] [-- <client arguments>]
+  --channel NAME  follow this channel from now on (default: the saved one, else stable)
+  --lang CODE     the window's language (default: the game's, else the system's, else en)";
 
 /// The parsed command line.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LaunchOptions {
     /// The channel to switch to, `None` to keep the saved one.
     pub channel: Option<Channel>,
+    /// The window's language, `None` to detect it.
+    pub language: Option<Language>,
     /// Arguments passed through to the client.
     pub client_args: Vec<OsString>,
 }
@@ -62,6 +65,13 @@ impl LaunchOptions {
                         .ok_or_else(|| format!("unknown channel {name:?}"))?;
                     options.channel = Some(channel);
                 }
+                "--lang" => {
+                    let code = args.next().ok_or("--lang needs a value")?;
+                    let code = code.to_string_lossy();
+                    let language = Language::from_code(&code)
+                        .ok_or_else(|| format!("unknown language {code:?} (en or fr)"))?;
+                    options.language = Some(language);
+                }
                 _ => return Err(format!("unknown option {text:?}")),
             }
         }
@@ -84,11 +94,20 @@ mod tests {
 
     #[test]
     fn parses_every_option_and_passes_the_rest_through() {
-        let options = parse(&["--channel", "nightly", "--", "--channel", "x"]);
+        let options = parse(&[
+            "--channel",
+            "nightly",
+            "--lang",
+            "fr",
+            "--",
+            "--channel",
+            "x",
+        ]);
         assert_eq!(
             options,
             Ok(LaunchOptions {
                 channel: Some(Channel::Nightly),
+                language: Some(Language::French),
                 client_args: vec!["--channel".into(), "x".into()],
             })
         );
@@ -99,6 +118,8 @@ mod tests {
         assert!(parse(&["--frobnicate"]).is_err());
         assert!(parse(&["--channel"]).is_err());
         assert!(parse(&["--channel", "alpha"]).is_err());
+        assert!(parse(&["--lang"]).is_err());
+        assert!(parse(&["--lang", "de"]).is_err());
         // The options of the text front end are gone with it.
         assert!(parse(&["--yes"]).is_err());
         assert!(parse(&["--no-launch"]).is_err());

@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Frame, ViewportBuilder, ViewportCommand};
 use umicraft_launcher::channel::Channel;
+use umicraft_launcher::i18n::Language;
 use umicraft_launcher::view::{LauncherView, Stage};
 use umicraft_launcher::worker::{Backend, WorkerHandle};
 use umicraft_launcher::LauncherResult;
@@ -51,7 +52,8 @@ pub struct LauncherApp {
 }
 
 impl LauncherApp {
-    /// Starts the worker on `backend` and the update of `channel`.
+    /// Starts the worker on `backend` and the update of `channel`, in
+    /// `language`.
     ///
     /// # Errors
     ///
@@ -60,6 +62,7 @@ impl LauncherApp {
         ctx: &egui::Context,
         backend: B,
         channel: Channel,
+        language: Language,
     ) -> LauncherResult<Self> {
         let repaint = ctx.clone();
         let worker = WorkerHandle::spawn(backend, move || repaint.request_repaint())?;
@@ -68,7 +71,7 @@ impl LauncherApp {
         Ok(Self {
             view,
             worker,
-            state: screen::UiState::default(),
+            state: screen::UiState::new(language),
         })
     }
 }

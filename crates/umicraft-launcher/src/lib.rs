@@ -35,7 +35,8 @@
 //!
 //! * [`worker`]: the background thread that runs the update, the assets and the
 //!   launch, behind the [`worker::Backend`] seam;
-//! * [`view`]: what the window shows, folded from the worker's events.
+//! * [`view`]: what the window shows, folded from the worker's events;
+//! * [`i18n`]: the window's texts in English and French.
 //!
 //! ```
 //! use umicraft_launcher::channel::Channel;
@@ -56,6 +57,7 @@ mod digest;
 pub mod dirs;
 pub mod error;
 mod hex;
+pub mod i18n;
 pub mod install;
 pub mod launch;
 pub mod manifest;

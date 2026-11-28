@@ -56,7 +56,7 @@ pub enum Event {
     /// The asset setup entered this phase.
     AssetsStep(SetupStep),
     /// Something went wrong that does not stop the launch.
-    Warning(String),
+    Warning(Warning),
     /// The channel offers an older release than the installed one; the worker
     /// waits for [`Command::ResolveDowngrade`].
     DowngradeOffered {
@@ -67,10 +67,47 @@ pub enum Event {
     },
     /// Everything is in place: Play can start `installed`.
     Ready(Installed),
-    /// Nothing can be launched; the message says why.
-    Failed(String),
+    /// Nothing can be launched.
+    Failed(Failure),
     /// The client started; the launcher can close.
     Launched,
+}
+
+/// A problem that does not stop the launch. The window words it in its
+/// language ([`crate::i18n`]); the reasons are the library's error texts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Warning {
+    /// The update check failed; the installed version is launched.
+    UpdateCheckFailed(String),
+    /// The Mojang asset setup failed; the client starts on its fallbacks.
+    AssetsIncomplete(String),
+    /// Installing the older release of a confirmed downgrade failed.
+    InstallFailed {
+        /// The release that was not installed.
+        version: Version,
+        /// Why.
+        reason: String,
+    },
+    /// The channel's release needs a newer launcher; the installed version is
+    /// launched.
+    LauncherTooOld {
+        /// The launcher version the release needs.
+        required: Version,
+    },
+}
+
+/// Why nothing can be launched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// Nothing is installed and the install failed.
+    CannotInstall(String),
+    /// Nothing is installed and the release needs a newer launcher.
+    LauncherTooOld {
+        /// The launcher version the release needs.
+        required: Version,
+    },
+    /// The client process could not be started.
+    CannotLaunch(String),
 }
 
 /// The parts of a release the window shows.
@@ -150,6 +187,16 @@ impl OfficialBackend {
     #[must_use]
     pub fn saved_channel(&self) -> Channel {
         self.updater.state().channel
+    }
+
+    /// The client's `options.toml`, which holds the game's language.
+    #[must_use]
+    pub fn client_options(&self) -> std::path::PathBuf {
+        self.updater
+            .config()
+            .dirs
+            .client_working_dir()
+            .join("options.toml")
     }
 }
 
@@ -298,7 +345,9 @@ impl<B: Backend> Session<B> {
                 self.finish(installed).await;
             }
             UpdateOutcome::Offline { installed, reason } => {
-                self.emit(Event::Warning(format!("Update check failed: {reason}")));
+                self.emit(Event::Warning(Warning::UpdateCheckFailed(
+                    reason.to_string(),
+                )));
                 self.finish(installed).await;
             }
             UpdateOutcome::NeedsDowngrade {
@@ -315,20 +364,15 @@ impl<B: Backend> Session<B> {
             UpdateOutcome::LauncherTooOld {
                 installed,
                 required,
-            } => {
-                let message = format!(
-                    "This release needs launcher {required} or newer: download it from {RELEASES_URL}"
-                );
-                match installed {
-                    Some(installed) => {
-                        self.emit(Event::Warning(message));
-                        self.finish(installed).await;
-                    }
-                    None => self.emit(Event::Failed(message)),
+            } => match installed {
+                Some(installed) => {
+                    self.emit(Event::Warning(Warning::LauncherTooOld { required }));
+                    self.finish(installed).await;
                 }
-            }
+                None => self.emit(Event::Failed(Failure::LauncherTooOld { required })),
+            },
             UpdateOutcome::Unavailable(reason) => {
-                self.emit(Event::Failed(format!("Cannot install Umicraft: {reason}")));
+                self.emit(Event::Failed(Failure::CannotInstall(reason.to_string())));
             }
         }
     }
@@ -343,10 +387,10 @@ impl<B: Backend> Session<B> {
         match self.backend.install(&manifest, &self.progress).await {
             Ok(downgraded) => self.finish(downgraded).await,
             Err(reason) => {
-                self.emit(Event::Warning(format!(
-                    "Installing {} failed: {reason}",
-                    manifest.version
-                )));
+                self.emit(Event::Warning(Warning::InstallFailed {
+                    version: manifest.version.clone(),
+                    reason: reason.to_string(),
+                }));
                 self.finish(installed).await;
             }
         }
@@ -368,8 +412,8 @@ impl<B: Backend> Session<B> {
             .await;
         if let Err(reason) = outcome {
             // The client runs on its fallbacks without them; the next start retries.
-            self.emit(Event::Warning(format!(
-                "Mojang assets incomplete ({reason}); the game starts without them"
+            self.emit(Event::Warning(Warning::AssetsIncomplete(
+                reason.to_string(),
             )));
         }
         self.ready = Some(installed.clone());
@@ -382,7 +426,7 @@ impl<B: Backend> Session<B> {
         };
         match self.backend.launch(installed) {
             Ok(()) => self.emit(Event::Launched),
-            Err(reason) => self.emit(Event::Failed(reason.to_string())),
+            Err(reason) => self.emit(Event::Failed(Failure::CannotLaunch(reason.to_string()))),
         }
     }
 }
@@ -588,7 +632,7 @@ mod tests {
         worker.send(Command::Prepare(Channel::Stable));
         let events = events_until(&worker, is_ready_or_failed);
         assert!(
-            matches!(&events[0], Event::Warning(text) if text.contains(RELEASES_URL)),
+            matches!(&events[0], Event::Warning(Warning::LauncherTooOld { .. })),
             "{events:?}"
         );
         assert_eq!(events.last(), Some(&Event::Ready(current)));
@@ -596,7 +640,10 @@ mod tests {
         worker.send(Command::Prepare(Channel::Stable));
         let events = events_until(&worker, is_ready_or_failed);
         assert!(
-            matches!(events.as_slice(), [Event::Failed(text)] if text.contains("9.0.0")),
+            matches!(
+                events.as_slice(),
+                [Event::Failed(Failure::LauncherTooOld { required })] if required.major == 9
+            ),
             "{events:?}"
         );
     }
@@ -660,6 +707,9 @@ mod tests {
         worker.send(Command::Prepare(Channel::Stable));
         events_until(&worker, is_ready_or_failed);
         worker.send(Command::Play);
-        assert!(matches!(worker.next_event(), Some(Event::Failed(_))));
+        assert!(matches!(
+            worker.next_event(),
+            Some(Event::Failed(Failure::CannotLaunch(_)))
+        ));
     }
 }

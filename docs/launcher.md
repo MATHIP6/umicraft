@@ -90,7 +90,7 @@ replaced by a fresh state.
 ## Assets and launch
 
 ```text
-umicraft-launcher [--channel stable|beta|nightly] [-- <client arguments>]
+umicraft-launcher [--channel stable|beta|nightly] [--lang en|fr] [-- <client arguments>]
 ```
 
 After the update, `assets::ensure_assets` checks without network access whether
@@ -154,6 +154,16 @@ Departures from the design:
 * egui has no OpenType features, so digits are not tabular; the progress
   counter is right-aligned instead, as the design suggests.
 * Truncated texts are not written to a log: the launcher has none.
+
+Languages: English and French (`i18n`). The language is chosen at start:
+`--lang`, else the game's language in the client's `options.toml`
+(`[language] code`), so that the launcher and the game agree, else the system
+locale (`sys-locale`), else English. Fixed texts are a `Text` enum and the
+others methods of `Language`, so a missing translation does not compile. The
+worker sends typed `Warning` and `Failure` values, which the window words in
+its language; the technical reason inside them (a network or file error) stays
+in English. French uses a no-break space before `:` and `;`, a decimal comma
+and `Mo`.
 
 A release build on Windows opens no console.
 

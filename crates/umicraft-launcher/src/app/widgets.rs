@@ -160,9 +160,15 @@ pub enum PlayLook {
 }
 
 /// The Play button (design §4.6).
-pub fn play_button(ui: &mut egui::Ui, rect: Rect, look: PlayLook, keyboard: bool) -> Response {
+pub fn play_button(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    label: &str,
+    look: PlayLook,
+    keyboard: bool,
+) -> Response {
     let enabled = look == PlayLook::Enabled;
-    let response = button_response(ui, rect, "Play", enabled);
+    let response = button_response(ui, rect, label, enabled);
     let hover = hover_amount(ui, &response, enabled);
     let fill = match look {
         PlayLook::Launching => ACCENT_PRESSED,
@@ -183,7 +189,7 @@ pub fn play_button(ui: &mut egui::Ui, rect: Rect, look: PlayLook, keyboard: bool
     );
     painter.rect_filled(highlight, 0, faded(ACCENT_HIGHLIGHT, opacity));
 
-    let label = line(ui, "Play", theme::semibold(17.0), faded(WHITE, opacity));
+    let label = line(ui, label, theme::semibold(17.0), faded(WHITE, opacity));
     let content = 14.0 + 10.0 + label.size().x;
     let x = rect.center().x - content / 2.0;
     let icon_center = Pos2::new(x + 7.0, rect.center().y);
