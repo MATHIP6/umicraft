@@ -75,7 +75,7 @@ pub(crate) use skins::head_face;
 pub(crate) use skins::NoSkins;
 pub(crate) use skins::SkinLookup;
 pub(crate) use skull::{owner_skin_slot, skull_part, skull_texture};
-pub use textures::{load_or_fallback, procedural_dirt_texture, EntityTextures};
+pub use textures::{load_or_fallback, procedural_dirt_texture, EntityImages, EntityTextures};
 pub(crate) use transform::{body_matrix, part_frame, x_mirror};
 
 /// Meshes entity snapshots into batched vertex lists grouped by [`TextureSlot`].
