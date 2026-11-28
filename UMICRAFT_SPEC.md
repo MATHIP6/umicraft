@@ -686,6 +686,10 @@ requirement tables of §6 refer to the milestone numbers of the original plan.
 - Legal review checklist (§3) completed; license decided.
 - **Accept:** release checklist in `docs/release.md` fully ticked.
 
+### L1 — Launcher & update channels
+- A separate `umicraft-launcher` crate with a minimal egui window installs the client, updates it automatically from signed per-channel manifests (stable, beta, nightly) and runs the first-run asset setup before launching it (ADR-0099, plan in `docs/tasks/launcher/`).
+- **Accept:** a fresh machine installs and launches the latest build of the selected channel; a new release is picked up on the next start; a manifest with a bad signature, another channel or an older version is refused; offline, the installed version still launches.
+
 ### Post-1.0 ideas
 Wasm "safe mods"; more languages for mod templates; Bedrock-style data-driven UI; replay recording; additional protocol versions behind a protocol abstraction.
 
