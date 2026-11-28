@@ -12,7 +12,9 @@
 //! * [`channel`]: the three channels and which versions belong to each;
 //! * [`manifest`]: the per-channel release manifest and its validation;
 //! * [`signature`]: the ed25519 check of a manifest against the release key;
-//! * [`decision`]: whether a verified manifest is installed, skipped or refused.
+//! * [`decision`]: whether a verified manifest is installed, skipped or refused;
+//! * [`publish`]: the release side, used by the `umicraft-release` binary in CI
+//!   to generate the key pair, write a manifest and sign it.
 //!
 //! ```
 //! use umicraft_launcher::channel::Channel;
@@ -31,6 +33,7 @@ pub mod decision;
 pub mod error;
 mod hex;
 pub mod manifest;
+pub mod publish;
 pub mod signature;
 
 pub use error::{LauncherError, LauncherResult};

@@ -2,6 +2,8 @@
 
 //! The launcher's error type.
 
+use std::path::PathBuf;
+
 use thiserror::Error;
 
 use crate::channel::Channel;
@@ -57,4 +59,25 @@ pub enum LauncherError {
     /// The manifest bytes do not match the detached signature.
     #[error("release manifest signature does not verify")]
     BadSignature,
+
+    /// A release version has the pre-release form of no channel.
+    #[error("version {0} belongs to no release channel")]
+    NoChannel(semver::Version),
+
+    /// A release archive names a platform the launcher does not know.
+    #[error("unknown platform {0:?}")]
+    UnknownPlatform(String),
+
+    /// The operating system could not provide random bytes for a new key.
+    #[error("no system randomness for key generation: {0}")]
+    Randomness(getrandom::Error),
+
+    /// A file could not be read or written.
+    #[error("{}: {source}", path.display())]
+    Io {
+        /// The file involved.
+        path: PathBuf,
+        /// The underlying error.
+        source: std::io::Error,
+    },
 }

@@ -44,6 +44,22 @@ pub enum Platform {
 }
 
 impl Platform {
+    /// Every platform Umicraft publishes builds for.
+    pub const ALL: [Self; 2] = [Self::LinuxX86_64, Self::WindowsX86_64];
+
+    /// The platform of a manifest key, or `None` for a key this launcher does not
+    /// know.
+    ///
+    /// ```
+    /// use umicraft_launcher::manifest::Platform;
+    /// assert_eq!(Platform::from_key("linux-x86_64"), Some(Platform::LinuxX86_64));
+    /// assert_eq!(Platform::from_key("macos-aarch64"), None);
+    /// ```
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|platform| platform.key() == key)
+    }
+
     /// The key of this platform in the manifest's `platforms` map.
     ///
     /// ```
@@ -167,7 +183,8 @@ impl ReleaseManifest {
         self.platforms.get(platform.key())
     }
 
-    fn validate(&self, expected: Channel) -> LauncherResult<()> {
+    /// Checks the channel, the version form and the URLs.
+    pub(crate) fn validate(&self, expected: Channel) -> LauncherResult<()> {
         if self.channel != expected {
             return Err(LauncherError::WrongChannel {
                 expected,

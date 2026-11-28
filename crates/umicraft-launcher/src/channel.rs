@@ -49,6 +49,24 @@ impl Channel {
         }
     }
 
+    /// The channel whose version form `version` has, or `None` for a pre-release
+    /// of no channel (such as `-alpha.1`).
+    ///
+    /// The release CI derives the channel of a tag from it.
+    ///
+    /// ```
+    /// use semver::Version;
+    /// use umicraft_launcher::channel::Channel;
+    /// let nightly = Version::parse("0.4.0-nightly.20261128").unwrap();
+    /// assert_eq!(Channel::of(&nightly), Some(Channel::Nightly));
+    /// ```
+    #[must_use]
+    pub fn of(version: &Version) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|channel| channel.accepts(version))
+    }
+
     /// Whether `version` has the pre-release form of this channel.
     ///
     /// The part after `beta.` or `nightly.` must be a single numeric identifier
@@ -108,6 +126,13 @@ mod tests {
             let got = [&stable, &beta, &nightly].map(|v| channel.accepts(v));
             assert_eq!(got, expected, "{channel}");
         }
+    }
+
+    #[test]
+    fn of_finds_the_one_channel_of_a_version() {
+        assert_eq!(Channel::of(&version("0.3.0")), Some(Channel::Stable));
+        assert_eq!(Channel::of(&version("0.4.0-beta.3")), Some(Channel::Beta));
+        assert_eq!(Channel::of(&version("0.4.0-alpha.1")), None);
     }
 
     #[test]
