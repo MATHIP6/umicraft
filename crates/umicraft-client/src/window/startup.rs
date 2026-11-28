@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -63,6 +64,8 @@ pub(super) struct AsyncLoadedAssets {
     pub(super) files: GameFiles,
     pub(super) custom_animations: Vec<CustomAnimation>,
     pub(super) pictures: WorldPictures,
+    /// The title splash of this start, `None` keeps the title's own list.
+    pub(super) splash: Option<String>,
 }
 
 /// Reads the packs at `paths` once and builds from them both the terrain
@@ -181,10 +184,9 @@ pub(super) fn upload_glint_texture(
     }
 }
 
-/// The menu flow, with the splash of the user's `splashes.txt` when there is
-/// one (the title screen keeps its original list otherwise).
-fn new_menu(last_server: String) -> MenuFlow {
-    let seed = menu_seed();
+/// The menu flow. Its splash comes later with the assets (see
+/// [`splash_of_the_day`]); until then the title keeps its own list.
+fn new_menu(last_server: String, seed: u64) -> MenuFlow {
     let mut menu = MenuFlow::new(
         ServerBook::open_default(),
         start_pinger(),
@@ -192,41 +194,54 @@ fn new_menu(last_server: String) -> MenuFlow {
         seed,
     );
     menu.set_accounts(AccountsFlow::open_default());
-    let lines = crate::screens::splash::load_lines();
-    if let Some(splash) =
-        crate::screens::splash::choose(&lines, crate::screens::splash::today(), seed)
-    {
-        menu.set_splash(splash);
-    }
     menu
 }
 
-impl App {
-    pub(super) fn new(
-        args: Args,
-        options: Options,
-        options_path: Option<std::path::PathBuf>,
-        lang: Arc<Lang>,
-    ) -> Result<Self, ClientError> {
-        // Launch background thread to decode heavy assets without blocking the main event loop
+/// The splash line of the user's `splashes.txt` for this start: reads the jar,
+/// so it runs on the asset thread and not before the window opens.
+fn splash_of_the_day(seed: u64) -> Option<String> {
+    let lines = crate::screens::splash::load_lines();
+    crate::screens::splash::choose(&lines, crate::screens::splash::today(), seed)
+}
+
+/// The receivers and the signal of the asset thread, started before the
+/// window (see [`AssetLoader::spawn`]).
+pub(super) struct AssetLoader {
+    assets: Receiver<AsyncLoadedAssets>,
+    entities: Receiver<EntityImages>,
+    applied: Sender<()>,
+    seed: u64,
+}
+
+impl AssetLoader {
+    /// Starts the thread that decodes the packs and every picture without
+    /// blocking the event loop.
+    ///
+    /// Called first thing in `run`, ahead of the language, the event loop and
+    /// the app state (about 70 ms of main-thread work), because this thread is
+    /// the longest chain of the start-up: starting it earlier moves the title
+    /// screen earlier by as much (docs/perf-log.md, 2026-11-28).
+    pub(super) fn spawn(args: &Args, options: &Options) -> Self {
         let packs = pack_paths(
             &args.resource_packs,
-            &options,
+            options,
             packs_folder().as_deref(),
             None,
         );
         let features = PackFeatures::from_quality(&options.video.quality);
+        let seed = menu_seed();
         // The pack loader reads options that shape the loaded resources.
         crate::meshing::settings::store(&options.video);
-        let (asset_tx, asset_rx) = std::sync::mpsc::channel();
-        let (entity_tx, entity_rx) = std::sync::mpsc::channel();
-        let (applied_tx, applied_rx) = std::sync::mpsc::channel();
-        let loader_thread = std::thread::Builder::new()
+        let (asset_tx, assets) = std::sync::mpsc::channel();
+        let (entity_tx, entities) = std::sync::mpsc::channel();
+        let (applied, applied_rx) = std::sync::mpsc::channel();
+        let thread = std::thread::Builder::new()
             .name("AssetLoader".to_string())
             .spawn(move || {
                 let (terrain, files, custom_animations) = load_packs_and_terrain(&packs, features);
                 let font = ui_font::load_with(&files);
                 let pictures = WorldPictures::decode(&files);
+                let splash = splash_of_the_day(seed);
                 let entity_files = files.clone();
                 let _ = asset_tx.send(AsyncLoadedAssets {
                     font,
@@ -234,6 +249,7 @@ impl App {
                     files,
                     custom_animations,
                     pictures,
+                    splash,
                 });
                 // The title screen draws no entity: they are decoded once the
                 // window has applied its assets, so the two do not compete
@@ -242,10 +258,26 @@ impl App {
                     let _ = entity_tx.send(EntityImages::decode(entity_files));
                 }
             });
-        if let Err(error) = loader_thread {
+        if let Err(error) = thread {
             tracing::error!(%error, "Failed to spawn background asset loader thread");
         }
+        Self {
+            assets,
+            entities,
+            applied,
+            seed,
+        }
+    }
+}
 
+impl App {
+    pub(super) fn new(
+        args: Args,
+        options: Options,
+        options_path: Option<std::path::PathBuf>,
+        lang: Arc<Lang>,
+        loader: AssetLoader,
+    ) -> Result<Self, ClientError> {
         let font = LoadedFont {
             atlas: FontAtlas::fallback(),
             unicode: None,
@@ -293,7 +325,7 @@ impl App {
             },
             world: None,
             session: None,
-            menu: new_menu(last_server),
+            menu: new_menu(last_server, loader.seed),
             presses: PendingPresses {
                 select_slot: None,
                 hotbar_keys: [0; 9],
@@ -309,9 +341,9 @@ impl App {
             screen: Screen::Loading,
             assets: Assets {
                 font,
-                receiver: Some(asset_rx),
-                entity_receiver: Some(entity_rx),
-                assets_applied: Some(applied_tx),
+                receiver: Some(loader.assets),
+                entity_receiver: Some(loader.entities),
+                assets_applied: Some(loader.applied),
                 files: GameFiles::default(),
                 leaf_layers: Vec::new(),
                 ui_atlas: None,
@@ -457,6 +489,9 @@ impl App {
         upload_gui_atlas(renderer, Some(&gui_atlas));
         upload_glint_texture(renderer, terrain.glint_texture());
         self.assets.files = assets.files;
+        if let Some(splash) = assets.splash {
+            self.menu.set_splash(splash);
+        }
         let pictures = assets.pictures.install(renderer);
         self.assets.custom_sky = pictures.custom_sky;
         self.assets.world_colors = pictures.colors;
