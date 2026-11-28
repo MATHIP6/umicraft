@@ -2,7 +2,8 @@
 #
 # Called by release.yml (stable and beta tags) and nightly.yml. It:
 #   1. builds the client for every platform with UMICRAFT_BUILD_VERSION set;
-#   2. packages each build as a zip holding only the binary and the licenses,
+#   2. packages each build as a zip holding only the binary and the licenses
+#      (the code's, and the SIL OFL of the Inter font embedded in the client),
 #      and fails on any other file (spec §3 rule 3: no Mojang asset in releases);
 #   3. creates the GitHub release (or refreshes the rolling `nightly` release);
 #   4. writes, signs and verifies the channel manifest with umicraft-release;
@@ -79,6 +80,8 @@ jobs:
           name="umicraft-${UMICRAFT_BUILD_VERSION%%+*}-${{ matrix.platform }}.zip"
           mkdir stage
           cp "target/dist/${{ matrix.binary }}" LICENSE-MIT LICENSE-APACHE stage/
+          # The client embeds the Inter font; SIL OFL 1.1 requires its licence.
+          cp crates/umicraft-assets/client-pack/umicraft/font/OFL.txt stage/OFL-Inter.txt
           if [ "$RUNNER_OS" = "Windows" ]; then
             pwsh -NoProfile -Command "Compress-Archive -Path stage/* -DestinationPath '$name'"
           else
@@ -133,7 +136,7 @@ jobs:
               *-windows-x86_64.zip) binary=umicraft-client.exe ;;
               *) binary=umicraft-client ;;
             esac
-            expected="$(printf '%s\n' LICENSE-APACHE LICENSE-MIT "$binary" | sort)"
+            expected="$(printf '%s\n' LICENSE-APACHE LICENSE-MIT OFL-Inter.txt "$binary" | sort)"
             actual="$(unzip -Z1 "$archive" | sort)"
             if [ "$actual" != "$expected" ]; then
               echo "::error::$archive does not hold exactly the binary and the licenses"
