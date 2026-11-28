@@ -18,7 +18,6 @@ use umicraft_ui::FontAtlas;
 use umicraft_ui::{Rect, SlotItem, UiOutput};
 
 use super::menu_screens;
-use super::menu_screens::VERSION_LINE;
 use super::mods_menu;
 use super::{App, CARET_BLINK_MS};
 use crate::options::Action;
@@ -31,6 +30,7 @@ use crate::screens::inventory::draw::{draw_inventory_overlay, ScreenFacts};
 use crate::screens::menu_flow::{MenuContext, MenuFrame};
 use crate::screens::text::Done;
 use crate::screens::Screen;
+use crate::version::version_line;
 use crate::world_view::WorldView;
 
 /// The `HAT` bit of the skin parts (`EnumPlayerModelParts.HAT`).
@@ -440,7 +440,7 @@ impl App {
                     items: ItemView::new(self.assets.items.as_deref(), self.dials.frames()),
                     inventory_key: &inventory_key,
                     player_hash: java_string_hash(&self.args.name),
-                    version: VERSION_LINE,
+                    version: version_line(),
                     connect_stage: self
                         .world
                         .as_ref()
