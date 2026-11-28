@@ -1,8 +1,12 @@
 name: CI
 
 on:
+  # Branches only: a release tag runs these checks through release.yml, which
+  # calls this workflow before publishing (ADR-0099).
   push:
+    branches: ["**"]
   pull_request:
+  workflow_call:
 
 jobs:
   checks:

@@ -2,7 +2,7 @@
 
 > **Décision d'architecture :** [`docs/decisions/0099-launcher-update-channels.md`](../../decisions/0099-launcher-update-channels.md)
 > **Branche :** `feat/launcher`
-> **Statut :** plan validé (2026-11-28) ; phase 1 faite
+> **Statut :** plan validé (2026-11-28) ; phases 1 à 3 faites
 
 ## Objectif
 
@@ -27,10 +27,10 @@ existant d'`umicraft-assets`, puis lance le client.
 1. **[fait] Modèle de manifeste** (`manifest.rs`, `channel.rs`) : types serde,
    vérification de la signature, règles de version (plus récent, pas de retour en
    arrière dans un canal, canal attendu). Tests unitaires purs.
-2. **Outil de release** (`src/bin/umicraft-release.rs`) : `keygen`, `manifest`
+2. **[fait] Outil de release** (`src/bin/umicraft-release.rs`) : `keygen`, `manifest`
    (écrit le JSON depuis les archives), `sign`. Tests sur un aller-retour
    signer-vérifier.
-3. **CI** : `release.yml` (tags `v*` vers stable ou beta selon le suffixe) et
+3. **[fait] CI** : `release.yml` (tags `v*` vers stable ou beta selon le suffixe) et
    `nightly.yml` (cron, release `nightly` tournante), publication des manifestes
    sur `gh-pages`, garde-fou anti-assets Mojang sur les archives.
 4. **Mise à jour** (`update.rs`, `install.rs`, `state.rs`) : téléchargement en
