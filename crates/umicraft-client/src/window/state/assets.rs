@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use umicraft_render::Renderer;
 use umicraft_ui::FontAtlas;
 
 use crate::resources::game_files::GameFiles;
@@ -51,4 +52,20 @@ pub(in crate::window) struct Assets {
     pub(in crate::window) world_colors: crate::resources::custom_colors::WorldColors,
     /// The textures of filled maps, created with the entity textures.
     pub(in crate::window) map_textures: Option<MapTextures>,
+    /// The entity and map textures are still to be loaded: they wait for the
+    /// first frame after the assets are applied so the title is not held back.
+    pub(in crate::window) entity_textures_pending: bool,
+}
+
+impl Assets {
+    /// Builds the entity and map textures from the current game files and UI
+    /// font. Used once after startup and again by every resource reload.
+    pub(in crate::window) fn install_entity_textures(&mut self, renderer: &Renderer) {
+        self.entity_textures = Some(EntityTextures::load_with_font(
+            renderer,
+            self.ui_atlas.as_ref(),
+            self.files.clone(),
+        ));
+        self.map_textures = Some(MapTextures::load(renderer, &self.files));
+    }
 }
