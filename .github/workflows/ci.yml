@@ -61,6 +61,7 @@ jobs:
             "crates/umicraft-assets/client-pack/umicraft/font/hd/24.png MIT OR Apache-2.0, Umicraft project owner"
             "crates/umicraft-assets/client-pack/umicraft/font/hd/32.png MIT OR Apache-2.0, Umicraft project owner"
             "crates/umicraft-assets/client-pack/umicraft/textures/ui/settings.png MIT OR Apache-2.0, Umicraft contributors"
+            "crates/umicraft-launcher/assets/fonts/Inter-Regular.ttf OFL-1.1, The Inter Project Authors"
           )
 
           is_allowed() {
