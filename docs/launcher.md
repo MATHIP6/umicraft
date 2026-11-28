@@ -49,6 +49,44 @@ older launchers.
 | other channel, newer / older | install / downgrade after confirmation |
 | install needed but launcher older than `min_launcher` | keep the installed client, ask for a new launcher |
 
+## Install and update
+
+Layout, below the platform data directory (`umicraft_launcher::dirs`):
+
+```text
+<data dir>/umicraft/launcher/
+  launcher.toml            selected channel, current and previous install
+  downloads/<file>.part    archive being downloaded
+  versions/<version>/      one extracted client per kept version
+```
+
+`Updater::update` runs at every start:
+
+1. Fetch `<channel>.json` (at most 64 KiB) and `<channel>.json.sig` (at most
+   1 KiB) over HTTPS only, verify, then decide.
+2. Install: stream the archive into `downloads/*.part`, cut off as soon as it
+   passes the manifest size, then check size and SHA-256; any failure deletes the
+   `.part` file. Extract into `versions/<version>.extracting`, refuse entries that
+   escape it (zip slip, `ZipFile::enclosed_name`), require the client executable
+   (marked executable on Unix), then rename to `versions/<version>`.
+3. Record it as current in `launcher.toml` (written to a temporary file and
+   renamed); the old current becomes the previous one; every other version
+   directory and leftover download is deleted.
+
+| Outcome | When |
+|---|---|
+| `Ready` | installed and launchable, just updated or already up to date |
+| `Offline` | fetch, verification or install failed, an installed version remains |
+| `NeedsDowngrade` | the selected channel's release is older; `Updater::install` after confirmation |
+| `LauncherTooOld` | the release needs a newer launcher; the installed client, if any, remains |
+| `Unavailable` | nothing installed and nothing could be installed |
+
+The installed tree only changes by renames, so a crash or a cut connection never
+leaves a half install. When the current version's executable is missing, the
+previous one is launched (`LauncherState::launchable`) and the current one is
+installed again on the next successful update. An unreadable `launcher.toml` is
+replaced by a fresh state.
+
 ## Publishing
 
 Workflows: `release.yml` (tags), `nightly.yml` (cron), both calling

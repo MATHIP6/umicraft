@@ -74,6 +74,20 @@ impl Platform {
         }
     }
 
+    /// The file name of the client executable inside this platform's archive.
+    ///
+    /// ```
+    /// use umicraft_launcher::manifest::Platform;
+    /// assert_eq!(Platform::LinuxX86_64.client_binary(), "umicraft-client");
+    /// ```
+    #[must_use]
+    pub const fn client_binary(self) -> &'static str {
+        match self {
+            Self::LinuxX86_64 => "umicraft-client",
+            Self::WindowsX86_64 => "umicraft-client.exe",
+        }
+    }
+
     /// The platform this launcher was built for, or `None` when Umicraft does not
     /// publish builds for it (macOS, ARM: out of scope for v1).
     #[must_use]

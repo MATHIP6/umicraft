@@ -18,12 +18,12 @@ use std::path::Path;
 
 use ed25519_dalek::{Signer, SigningKey};
 use semver::Version;
-use sha2::{Digest, Sha256};
 
 use crate::channel::Channel;
+use crate::digest::ArchiveHasher;
 use crate::error::{LauncherError, LauncherResult};
 use crate::hex;
-use crate::manifest::{Platform, PlatformArchive, ReleaseManifest, Sha256Digest};
+use crate::manifest::{Platform, PlatformArchive, ReleaseManifest};
 
 /// The private release signing key.
 ///
@@ -85,22 +85,17 @@ pub fn archive_entry(path: &Path, url: String) -> LauncherResult<PlatformArchive
         source,
     };
     let mut file = File::open(path).map_err(io_error)?;
-    let mut hasher = Sha256::new();
+    let mut hasher = ArchiveHasher::default();
     let mut buffer = vec![0u8; 64 * 1024];
-    let mut size = 0u64;
     loop {
         let read = file.read(&mut buffer).map_err(io_error)?;
         if read == 0 {
             break;
         }
         hasher.update(&buffer[..read]);
-        size += read as u64;
     }
-    Ok(PlatformArchive {
-        url,
-        sha256: Sha256Digest(hasher.finalize().into()),
-        size,
-    })
+    let (sha256, size) = hasher.finish();
+    Ok(PlatformArchive { url, sha256, size })
 }
 
 /// Everything a release provides to [`build_manifest`].
@@ -170,6 +165,7 @@ pub fn manifest_bytes(manifest: &ReleaseManifest) -> LauncherResult<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::manifest::Sha256Digest;
     use crate::signature::ReleaseKey;
 
     fn secret() -> SigningSecret {

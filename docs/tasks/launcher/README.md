@@ -2,7 +2,7 @@
 
 > **Décision d'architecture :** [`docs/decisions/0099-launcher-update-channels.md`](../../decisions/0099-launcher-update-channels.md)
 > **Branche :** `feat/launcher`
-> **Statut :** plan validé (2026-11-28) ; phases 1 à 3 faites
+> **Statut :** plan validé (2026-11-28) ; phases 1 à 4 faites
 
 ## Objectif
 
@@ -33,7 +33,7 @@ existant d'`umicraft-assets`, puis lance le client.
 3. **[fait] CI** : `release.yml` (tags `v*` vers stable ou beta selon le suffixe) et
    `nightly.yml` (cron, release `nightly` tournante), publication des manifestes
    sur `gh-pages`, garde-fou anti-assets Mojang sur les archives.
-4. **Mise à jour** (`update.rs`, `install.rs`, `state.rs`) : téléchargement en
+4. **[fait] Mise à jour** (`update.rs`, `install.rs`, `state.rs`) : téléchargement en
    `.part`, sha256, extraction, bascule atomique de `launcher.toml`, conservation
    de la version précédente, mode hors-ligne. Tests avec un serveur HTTP local :
    signature invalide, mauvais hash, coupure, déjà à jour, hors-ligne, rollback.

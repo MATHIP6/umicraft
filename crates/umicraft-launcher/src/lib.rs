@@ -6,8 +6,9 @@
 //! release channels (stable, beta, nightly), runs the first-run Mojang asset setup
 //! of `umicraft-assets`, and starts the client.
 //!
-//! This crate is built in phases (`docs/tasks/launcher/README.md`). The current
-//! modules hold the trust model, which has no I/O:
+//! This crate is built in phases (`docs/tasks/launcher/README.md`).
+//!
+//! The trust model, without I/O:
 //!
 //! * [`channel`]: the three channels and which versions belong to each;
 //! * [`manifest`]: the per-channel release manifest and its validation;
@@ -15,6 +16,14 @@
 //! * [`decision`]: whether a verified manifest is installed, skipped or refused;
 //! * [`publish`]: the release side, used by the `umicraft-release` binary in CI
 //!   to generate the key pair, write a manifest and sign it.
+//!
+//! The update itself:
+//!
+//! * [`update`]: [`update::Updater`], the automatic update run at every start;
+//! * [`install`]: the verified download and the atomic extraction of an archive;
+//! * [`state`]: `launcher.toml`, the selected channel and the kept versions;
+//! * [`dirs`]: the directory layout;
+//! * [`transport`]: the network seam, with the reqwest implementation.
 //!
 //! ```
 //! use umicraft_launcher::channel::Channel;
@@ -30,10 +39,16 @@
 
 pub mod channel;
 pub mod decision;
+mod digest;
+pub mod dirs;
 pub mod error;
 mod hex;
+pub mod install;
 pub mod manifest;
 pub mod publish;
 pub mod signature;
+pub mod state;
+pub mod transport;
+pub mod update;
 
 pub use error::{LauncherError, LauncherResult};

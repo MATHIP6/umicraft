@@ -20,12 +20,13 @@
 use std::cmp::Ordering;
 
 use semver::Version;
+use serde::{Deserialize, Serialize};
 
 use crate::channel::Channel;
 use crate::manifest::ReleaseManifest;
 
-/// The client currently installed by the launcher.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A client version installed by the launcher.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Installed {
     /// The channel it was installed from.
     pub channel: Channel,

@@ -72,6 +72,90 @@ pub enum LauncherError {
     #[error("no system randomness for key generation: {0}")]
     Randomness(getrandom::Error),
 
+    /// The platform data directory is unknown (no `HOME`, `XDG_DATA_HOME` or
+    /// `APPDATA`).
+    #[error("no data directory for the launcher on this system")]
+    NoDataDir,
+
+    /// Umicraft publishes no build for the platform the launcher runs on.
+    #[error("Umicraft has no build for this platform")]
+    UnsupportedPlatform,
+
+    /// The release has no archive for this platform.
+    #[error("release {version} has no build for {platform}")]
+    NoArchiveForPlatform {
+        /// The release version.
+        version: semver::Version,
+        /// The platform key.
+        platform: &'static str,
+    },
+
+    /// The state file could not be decoded or encoded.
+    #[error("launcher state {}: {message}", path.display())]
+    State {
+        /// The state file.
+        path: PathBuf,
+        /// What went wrong.
+        message: String,
+    },
+
+    /// The HTTP request failed (connection, TLS, timeout or broken body).
+    #[error("download of {url} failed: {source}")]
+    Http {
+        /// The requested URL.
+        url: String,
+        /// The transport error.
+        source: reqwest::Error,
+    },
+
+    /// The server answered with a non-success status.
+    #[error("{url} answered HTTP {status}")]
+    HttpStatus {
+        /// The requested URL.
+        url: String,
+        /// The status code.
+        status: u16,
+    },
+
+    /// A response body is larger than allowed; the download was stopped.
+    #[error("{url} is larger than {limit} bytes")]
+    TooLarge {
+        /// The requested URL.
+        url: String,
+        /// The byte limit.
+        limit: u64,
+    },
+
+    /// A downloaded archive does not have the size the manifest announces.
+    #[error("{url}: expected {expected} bytes, received {actual}")]
+    SizeMismatch {
+        /// The archive URL.
+        url: String,
+        /// The size in the manifest.
+        expected: u64,
+        /// The size received.
+        actual: u64,
+    },
+
+    /// A downloaded archive does not have the SHA-256 the manifest announces.
+    #[error("{url}: SHA-256 does not match the manifest")]
+    HashMismatch {
+        /// The archive URL.
+        url: String,
+    },
+
+    /// The archive is not a readable zip.
+    #[error("unreadable release archive: {0}")]
+    Archive(#[from] zip::result::ZipError),
+
+    /// An archive entry would be written outside the version directory.
+    #[error("release archive entry {0:?} escapes its directory")]
+    UnsafeArchivePath(String),
+
+    /// The extracted archive has no client executable.
+    #[error("release archive has no {0}")]
+    MissingClientBinary(&'static str),
+
     /// A file could not be read or written.
     #[error("{}: {source}", path.display())]
     Io {
