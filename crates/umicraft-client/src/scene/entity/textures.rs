@@ -23,16 +23,16 @@ use umicraft_ui::FontAtlas;
 use super::armor::armor_texture;
 use super::banner_cache::BannerCache;
 use super::capes::{CapeSet, CapeSettings};
-use super::custom_models::CustomModels;
+use super::custom_models::{CemImage, CustomModels};
 use super::fire::{FireStrip, FireStrips};
 use super::hand::hand_vertices;
 use super::horse_coat::horse_coat;
 use super::mesh_entities_with;
 use super::mobs::skin_slot;
 use super::player::has_slim_arms;
-use super::random_entities::RandomEntities;
+use super::random_entities::{RandomEntities, RandomImage};
 use super::skins::{SkinKind, SkinLookup, SkinSet};
-use super::specs::texture_specs;
+use super::specs::{texture_specs, TextureSpec};
 use crate::scene::map::{map_arm_vertices, MapBatch};
 
 /// Loads the picture at `path` from the packs or the jar, or falls back to
@@ -120,6 +120,107 @@ pub struct EntityTextures {
     block_entities: RefCell<BlockEntityMeshes>,
 }
 
+/// One registry picture, read and decoded but not yet on the GPU.
+struct DecodedSpec {
+    slot: TextureSlot,
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+    /// The fire sprite index and its animation strip, for the fire slots.
+    fire_strip: Option<(usize, FireStrip)>,
+}
+
+/// Every entity picture of a set of game files, decoded and waiting for
+/// [`EntityTextures::from_images`].
+///
+/// Decoding the ~150 PNGs is most of the cost of the entity textures and needs
+/// no renderer, so the start-up does it on a worker thread and the window only
+/// uploads (docs/perf-log.md, 2026-11-28).
+pub struct EntityImages {
+    files: GameFiles,
+    specs: Vec<DecodedSpec>,
+    custom_models: CustomModels,
+    custom_images: Vec<CemImage>,
+    random_entities: RandomEntities,
+    random_images: Vec<RandomImage>,
+}
+
+impl EntityImages {
+    /// Reads and decodes the pictures of `files` (packs, then the jar), with
+    /// the procedural fallback for a missing one. The registry is split over
+    /// the available cores.
+    #[must_use]
+    pub fn decode(files: GameFiles) -> Self {
+        let specs = decode_specs(&files);
+        let (custom_models, custom_images) = CustomModels::load(&files);
+        let (random_entities, random_images) = RandomEntities::load(&files);
+        Self {
+            files,
+            specs,
+            custom_models,
+            custom_images,
+            random_entities,
+            random_images,
+        }
+    }
+}
+
+/// The threads that decode the registry. Using every core starved the render
+/// thread, which was applying the title screen's assets at the same time.
+const DECODE_THREADS: usize = 4;
+
+/// Decodes the whole registry, one slice of it per thread; the order of the
+/// registry is kept.
+fn decode_specs(files: &GameFiles) -> Vec<DecodedSpec> {
+    let specs = texture_specs();
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(DECODE_THREADS);
+    let slice = specs.len().div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = specs
+            .chunks(slice)
+            .map(|part| {
+                scope.spawn(move || {
+                    part.iter()
+                        .map(|spec| decode_spec(files, spec))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| {
+                worker
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    })
+}
+
+/// Decodes one registry picture and, for a fire slot, reads its animation.
+fn decode_spec(files: &GameFiles, spec: &TextureSpec) -> DecodedSpec {
+    let (rgba, width, height) = load_or_fallback(files, spec.jar_path, spec.fallback);
+    let fire_strip = match spec.slot {
+        TextureSlot::Fire(sprite) => {
+            let mcmeta = files.read(&format!("{}.mcmeta", spec.jar_path));
+            Some((
+                usize::from(sprite),
+                FireStrip::new(width, height, mcmeta.as_deref()),
+            ))
+        }
+        _ => None,
+    };
+    DecodedSpec {
+        slot: spec.slot,
+        rgba,
+        width,
+        height,
+        fire_strip,
+    }
+}
+
 impl EntityTextures {
     /// Loads all entity textures from the verified jar or procedural
     /// fallbacks, without resource packs (demos and tests).
@@ -132,32 +233,43 @@ impl EntityTextures {
     /// procedural fallbacks.
     #[must_use]
     pub fn from_files(renderer: &Renderer, files: GameFiles) -> Self {
+        Self::from_images(renderer, EntityImages::decode(files))
+    }
+
+    /// Uploads `images`, decoded earlier by [`EntityImages::decode`], to the
+    /// GPU. This is the part that must run on the render thread.
+    #[must_use]
+    pub fn from_images(renderer: &Renderer, images: EntityImages) -> Self {
+        let EntityImages {
+            files,
+            specs,
+            custom_models,
+            custom_images,
+            random_entities,
+            random_images,
+        } = images;
         let mut textures = HashMap::new();
         let mut fire_strips = FireStrips::default();
-        for spec in texture_specs() {
-            let (rgba, w, h) = load_or_fallback(&files, spec.jar_path, spec.fallback);
-            if let TextureSlot::Fire(sprite) = spec.slot {
-                let mcmeta = files.read(&format!("{}.mcmeta", spec.jar_path));
-                if let Some(strip) = fire_strips.0.get_mut(usize::from(sprite)) {
-                    *strip = FireStrip::new(w, h, mcmeta.as_deref());
+        for spec in specs {
+            if let Some((sprite, strip)) = spec.fire_strip {
+                if let Some(slot) = fire_strips.0.get_mut(sprite) {
+                    *slot = strip;
                 }
             }
             // The glowing layers and the guardian beam scroll their
             // coordinates past the edge.
             let texture = if spec.slot.repeats() {
-                renderer.create_repeating_entity_texture(&rgba, w, h)
+                renderer.create_repeating_entity_texture(&spec.rgba, spec.width, spec.height)
             } else {
-                renderer.create_entity_texture(&rgba, w, h)
+                renderer.create_entity_texture(&spec.rgba, spec.width, spec.height)
             };
             textures.insert(spec.slot, texture);
         }
-        let (custom_models, images) = CustomModels::load(&files);
-        for image in images {
+        for image in custom_images {
             let texture = renderer.create_entity_texture(&image.rgba, image.width, image.height);
             textures.insert(image.slot, texture);
         }
-        let (random_entities, images) = RandomEntities::load(&files);
-        for image in images {
+        for image in random_images {
             let texture = if image.repeats {
                 renderer.create_repeating_entity_texture(&image.rgba, image.width, image.height)
             } else {
@@ -186,21 +298,6 @@ impl EntityTextures {
             appearance: Cell::new(None),
             block_entities: RefCell::default(),
         }
-    }
-
-    /// [`Self::from_files`] plus the sign text texture of `font`, if there is
-    /// one.
-    #[must_use]
-    pub fn load_with_font(
-        renderer: &Renderer,
-        font: Option<&Arc<FontAtlas>>,
-        files: GameFiles,
-    ) -> Self {
-        let textures = Self::from_files(renderer, files);
-        if let Some(font) = font {
-            textures.sync_sign_font(renderer, font);
-        }
-        textures
     }
 
     /// Remakes the sign text texture when `font` is not the atlas it was made
@@ -669,5 +766,18 @@ mod tests {
         merge_block_entities(&mut meshed, block_entities);
         assert_eq!(meshed.additive[&TextureSlot::EndPortal].len(), 4);
         assert_eq!(meshed.solid[&TextureSlot::EndPortal].len(), 2);
+    }
+
+    #[test]
+    fn decoding_over_threads_keeps_the_registry_order_and_size() {
+        // Without packs or a jar every picture is its procedural fallback, so
+        // this needs no assets and no renderer.
+        let decoded = decode_specs(&GameFiles::default());
+        let expected: Vec<_> = texture_specs().iter().map(|spec| spec.slot).collect();
+        let slots: Vec<_> = decoded.iter().map(|spec| spec.slot).collect();
+        assert_eq!(slots, expected);
+        assert!(decoded
+            .iter()
+            .all(|spec| spec.rgba.len() == spec.width as usize * spec.height as usize * 4));
     }
 }

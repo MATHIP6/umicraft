@@ -260,27 +260,36 @@ fn load_lightmaps(files: &Files<'_>) -> DimensionLightmaps {
 }
 
 impl WorldColors {
-    /// Reads the colours of the packs in `files` and hands the lightmaps to
-    /// the renderer. The Custom Colors option off gives empty colours and the
-    /// vanilla lightmap. Called at start-up and on every resource reload.
+    /// Reads the colours of the packs in `files`. The Custom Colors option off
+    /// gives empty colours and the vanilla lightmap. Needs no renderer, so the
+    /// start-up reads it off the main thread; see [`Self::install`].
+    #[must_use]
+    pub fn read(files: &GameFiles) -> Self {
+        if !crate::meshing::settings::custom_colors_enabled() {
+            return Self::default();
+        }
+        let listed = files.packs().list_feature("colormap/");
+        let mut map: Files<'_> = listed
+            .iter()
+            .map(|(relative, file)| (relative.as_str(), file.bytes))
+            .collect();
+        let lightmaps = files.packs().list_feature("lightmap/");
+        map.extend(lightmaps.iter().map(|(r, f)| (r.as_str(), f.bytes)));
+        if let Some(file) = files.packs().feature("color.properties") {
+            map.insert("color.properties", file.bytes);
+        }
+        Self::load(&map)
+    }
+
+    /// Hands the lightmaps to the renderer and returns the colours.
+    pub fn install(self, renderer: &mut Renderer) -> Self {
+        renderer.set_custom_lightmaps(self.lightmaps.clone());
+        self
+    }
+
+    /// [`Self::read`] then [`Self::install`], for the resource reload.
     pub fn upload(renderer: &mut Renderer, files: &GameFiles) -> Self {
-        let colors = if crate::meshing::settings::custom_colors_enabled() {
-            let listed = files.packs().list_feature("colormap/");
-            let mut map: Files<'_> = listed
-                .iter()
-                .map(|(relative, file)| (relative.as_str(), file.bytes))
-                .collect();
-            let lightmaps = files.packs().list_feature("lightmap/");
-            map.extend(lightmaps.iter().map(|(r, f)| (r.as_str(), f.bytes)));
-            if let Some(file) = files.packs().feature("color.properties") {
-                map.insert("color.properties", file.bytes);
-            }
-            Self::load(&map)
-        } else {
-            Self::default()
-        };
-        renderer.set_custom_lightmaps(colors.lightmaps.clone());
-        colors
+        Self::read(files).install(renderer)
     }
 
     /// The sky and fog colours of this frame. `biome` is the biome at the

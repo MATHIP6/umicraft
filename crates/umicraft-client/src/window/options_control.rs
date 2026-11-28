@@ -28,8 +28,6 @@ use crate::resources::game_files::PackFeatures;
 use crate::resources::texture_animator::{AnimationFilter, TextureAnimator};
 use crate::resources::theme_font::FontChoice;
 use crate::resources::ui_font;
-use crate::scene::entity::EntityTextures;
-use crate::scene::map::MapTextures;
 use crate::screens::options::{Catalog, Outcome as OptionsOutcome, Page};
 use crate::screens::Screen;
 use umicraft_game::particles::{ParticleCategory, ParticleFilter};
@@ -276,12 +274,7 @@ impl App {
             animation_filter(&self.options.video.animations),
         )
         .with_custom(custom_animations);
-        self.assets.entity_textures = Some(EntityTextures::load_with_font(
-            renderer,
-            self.assets.ui_atlas.as_ref(),
-            self.assets.files.clone(),
-        ));
-        self.assets.map_textures = Some(MapTextures::load(renderer, &self.assets.files));
+        self.assets.install_entity_textures(renderer);
         if let Some(world) = self.world.as_mut() {
             world.reload_terrain(
                 &installed,

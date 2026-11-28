@@ -71,6 +71,7 @@ mod startup;
 #[cfg(test)]
 mod tests;
 mod ui_frame;
+mod world_pictures;
 
 /// The render distance `--view-distance` has when it is not given. Any other
 /// value on the command line overrides the saved option.
@@ -101,11 +102,15 @@ pub fn run(args: Args) -> Result<(), ClientError> {
         options.video.render_distance = args.view_distance;
         options.clamp();
     }
+    // Before anything else is built: the asset thread is the longest chain of
+    // the start-up, so every millisecond it starts earlier is one the title
+    // screen appears earlier.
+    let loader = startup::AssetLoader::spawn(&args, &options);
     let lang = Arc::new(language::load(&options.language.code));
     language::install(Arc::clone(&lang));
     let event_loop = EventLoop::new().map_err(|error| ClientError::Window(error.to_string()))?;
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut app = App::new(args, options, options_path, lang)?;
+    let mut app = App::new(args, options, options_path, lang, loader)?;
     event_loop
         .run_app(&mut app)
         .map_err(|error| ClientError::Window(error.to_string()))?;
