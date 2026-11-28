@@ -13,7 +13,7 @@ use crate::resources::sky::CustomSky;
 use crate::resources::texture_animator::TextureAnimator;
 use crate::resources::theme_font::FontChoice;
 use crate::resources::ui_font::LoadedFont;
-use crate::scene::entity::EntityTextures;
+use crate::scene::entity::{EntityImages, EntityTextures};
 use crate::scene::item_world::ItemLayers;
 use crate::scene::map::MapTextures;
 use crate::window::startup::AsyncLoadedAssets;
@@ -52,20 +52,34 @@ pub(in crate::window) struct Assets {
     pub(in crate::window) world_colors: crate::resources::custom_colors::WorldColors,
     /// The textures of filled maps, created with the entity textures.
     pub(in crate::window) map_textures: Option<MapTextures>,
-    /// The entity and map textures are still to be loaded: they wait for the
-    /// first frame after the assets are applied so the title is not held back.
-    pub(in crate::window) entity_textures_pending: bool,
+    /// Where the asset thread sends the decoded entity pictures, after the
+    /// assets of the title screen.
+    pub(in crate::window) entity_receiver: Option<std::sync::mpsc::Receiver<EntityImages>>,
+    /// Tells the asset thread the title screen's assets are applied, which
+    /// is its cue to decode the entity pictures.
+    pub(in crate::window) assets_applied: Option<std::sync::mpsc::Sender<()>>,
 }
 
 impl Assets {
-    /// Builds the entity and map textures from the current game files and UI
-    /// font. Used once after startup and again by every resource reload.
+    /// Decodes and uploads the entity and map textures from the current game
+    /// files and UI font, for the resource reload.
     pub(in crate::window) fn install_entity_textures(&mut self, renderer: &Renderer) {
-        self.entity_textures = Some(EntityTextures::load_with_font(
-            renderer,
-            self.ui_atlas.as_ref(),
-            self.files.clone(),
-        ));
+        let images = EntityImages::decode(self.files.clone());
+        self.install_entity_images(renderer, images);
+    }
+
+    /// Uploads entity pictures decoded off the render thread, and loads the
+    /// map textures.
+    pub(in crate::window) fn install_entity_images(
+        &mut self,
+        renderer: &Renderer,
+        images: EntityImages,
+    ) {
+        let textures = EntityTextures::from_images(renderer, images);
+        if let Some(font) = self.ui_atlas.as_ref() {
+            textures.sync_sign_font(renderer, font);
+        }
+        self.entity_textures = Some(textures);
         self.map_textures = Some(MapTextures::load(renderer, &self.files));
     }
 }

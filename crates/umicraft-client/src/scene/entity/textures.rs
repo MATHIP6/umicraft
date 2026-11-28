@@ -165,11 +165,17 @@ impl EntityImages {
     }
 }
 
+/// The threads that decode the registry. Using every core starved the render
+/// thread, which was applying the title screen's assets at the same time.
+const DECODE_THREADS: usize = 4;
+
 /// Decodes the whole registry, one slice of it per thread; the order of the
 /// registry is kept.
 fn decode_specs(files: &GameFiles) -> Vec<DecodedSpec> {
     let specs = texture_specs();
-    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(DECODE_THREADS);
     let slice = specs.len().div_ceil(threads).max(1);
     std::thread::scope(|scope| {
         let workers: Vec<_> = specs
@@ -292,21 +298,6 @@ impl EntityTextures {
             appearance: Cell::new(None),
             block_entities: RefCell::default(),
         }
-    }
-
-    /// [`Self::from_files`] plus the sign text texture of `font`, if there is
-    /// one.
-    #[must_use]
-    pub fn load_with_font(
-        renderer: &Renderer,
-        font: Option<&Arc<FontAtlas>>,
-        files: GameFiles,
-    ) -> Self {
-        let textures = Self::from_files(renderer, files);
-        if let Some(font) = font {
-            textures.sync_sign_font(renderer, font);
-        }
-        textures
     }
 
     /// Remakes the sign text texture when `font` is not the atlas it was made
@@ -775,5 +766,18 @@ mod tests {
         merge_block_entities(&mut meshed, block_entities);
         assert_eq!(meshed.additive[&TextureSlot::EndPortal].len(), 4);
         assert_eq!(meshed.solid[&TextureSlot::EndPortal].len(), 2);
+    }
+
+    #[test]
+    fn decoding_over_threads_keeps_the_registry_order_and_size() {
+        // Without packs or a jar every picture is its procedural fallback, so
+        // this needs no assets and no renderer.
+        let decoded = decode_specs(&GameFiles::default());
+        let expected: Vec<_> = texture_specs().iter().map(|spec| spec.slot).collect();
+        let slots: Vec<_> = decoded.iter().map(|spec| spec.slot).collect();
+        assert_eq!(slots, expected);
+        assert!(decoded
+            .iter()
+            .all(|spec| spec.rgba.len() == spec.width as usize * spec.height as usize * 4));
     }
 }

@@ -71,6 +71,7 @@ mod startup;
 #[cfg(test)]
 mod tests;
 mod ui_frame;
+mod world_pictures;
 
 /// The render distance `--view-distance` has when it is not given. Any other
 /// value on the command line overrides the saved option.

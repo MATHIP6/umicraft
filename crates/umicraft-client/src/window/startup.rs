@@ -11,12 +11,12 @@ use std::time::Instant;
 use umicraft_assets::PackFiles;
 use umicraft_core::lang::Lang;
 use umicraft_game::chat::{ChatInput, SentHistory};
-use umicraft_render::{Camera, HudState, Overlay, Renderer};
+use umicraft_render::{Camera, HudState, Overlay, Renderer, SkyImage, SkyTextures};
 use umicraft_ui::game_menu::GameMenu;
-use umicraft_ui::menus::PanoramaTextures;
 use umicraft_ui::{debug_screen::DebugScreen, FontAtlas, Rect, Ui};
 
 use super::server_pack_control;
+use super::world_pictures::WorldPictures;
 use super::{
     App, Assets, ChatUi, FrameClock, FrameScratch, InputTracking, OptionsMenu, PendingPresses,
 };
@@ -39,12 +39,12 @@ use crate::resources::custom_guis::CustomGuis;
 use crate::resources::custom_items::CustomItems;
 use crate::resources::entity_icons::EntityIcons;
 use crate::resources::game_files::{load_packs, GameFiles, PackFeatures};
-use crate::resources::panorama::load_panorama_faces;
 use crate::resources::sky::{load_border_texture, load_sky_textures, CustomSky};
 use crate::resources::terrain::TerrainTextures;
 use crate::resources::texture_animator::TextureAnimator;
 use crate::resources::theme_font::FontChoice;
 use crate::resources::ui_font::{self, LoadedFont};
+use crate::scene::entity::EntityImages;
 use crate::scene::item_world::{ItemLayers, WorldItems};
 use crate::screens::anvil_field::AnvilField;
 use crate::screens::creative::input::CreativeInput;
@@ -62,6 +62,7 @@ pub(super) struct AsyncLoadedAssets {
     pub(super) terrain: TerrainTextures,
     pub(super) files: GameFiles,
     pub(super) custom_animations: Vec<CustomAnimation>,
+    pub(super) pictures: WorldPictures,
 }
 
 /// Reads the packs at `paths` once and builds from them both the terrain
@@ -142,9 +143,23 @@ pub(super) fn upload_gui_atlas(
 
 /// Uploads the sun, moon and End sky pictures of the verified jar.
 pub(super) fn upload_sky_textures(renderer: &mut Renderer, files: &GameFiles) {
-    renderer.set_sky_textures(&load_sky_textures(files));
-    if let Some(forcefield) = load_border_texture(files) {
-        renderer.set_border_texture(&forcefield);
+    install_sky_textures(
+        renderer,
+        &load_sky_textures(files),
+        load_border_texture(files).as_ref(),
+    );
+}
+
+/// Hands already decoded sky pictures and the world border picture to the
+/// renderer.
+pub(super) fn install_sky_textures(
+    renderer: &mut Renderer,
+    textures: &SkyTextures,
+    border: Option<&SkyImage>,
+) {
+    renderer.set_sky_textures(textures);
+    if let Some(forcefield) = border {
+        renderer.set_border_texture(forcefield);
     }
 }
 
@@ -154,13 +169,6 @@ pub(super) fn upload_custom_sky(renderer: &mut Renderer, files: &GameFiles) -> C
     let (sky, images) = CustomSky::load(files);
     renderer.set_custom_sky_textures(&images);
     sky
-}
-
-/// Uploads the six title panorama faces of the verified jar; `None` keeps the
-/// dirt background (no jar, or a face that does not decode).
-pub(super) fn upload_panorama(renderer: &mut Renderer) -> Option<PanoramaTextures> {
-    let jar = crate::resources::official::find_verified_jar().ok();
-    renderer.upload_panorama(&load_panorama_faces(jar.as_ref())?)
 }
 
 /// Uploads the enchantment glint texture to the renderer, if available.
@@ -211,17 +219,28 @@ impl App {
         // The pack loader reads options that shape the loaded resources.
         crate::meshing::settings::store(&options.video);
         let (asset_tx, asset_rx) = std::sync::mpsc::channel();
+        let (entity_tx, entity_rx) = std::sync::mpsc::channel();
+        let (applied_tx, applied_rx) = std::sync::mpsc::channel();
         let loader_thread = std::thread::Builder::new()
             .name("AssetLoader".to_string())
             .spawn(move || {
                 let (terrain, files, custom_animations) = load_packs_and_terrain(&packs, features);
                 let font = ui_font::load_with(&files);
+                let pictures = WorldPictures::decode(&files);
+                let entity_files = files.clone();
                 let _ = asset_tx.send(AsyncLoadedAssets {
                     font,
                     terrain,
                     files,
                     custom_animations,
+                    pictures,
                 });
+                // The title screen draws no entity: they are decoded once the
+                // window has applied its assets, so the two do not compete
+                // for the cores. A closed signal means the window is gone.
+                if applied_rx.recv().is_ok() {
+                    let _ = entity_tx.send(EntityImages::decode(entity_files));
+                }
             });
         if let Err(error) = loader_thread {
             tracing::error!(%error, "Failed to spawn background asset loader thread");
@@ -291,6 +310,8 @@ impl App {
             assets: Assets {
                 font,
                 receiver: Some(asset_rx),
+                entity_receiver: Some(entity_rx),
+                assets_applied: Some(applied_tx),
                 files: GameFiles::default(),
                 leaf_layers: Vec::new(),
                 ui_atlas: None,
@@ -302,7 +323,6 @@ impl App {
                 texture_animator: TextureAnimator::default(),
                 entity_textures: None,
                 map_textures: None,
-                entity_textures_pending: false,
                 custom_sky: CustomSky::default(),
                 world_colors: Default::default(),
             },
@@ -365,9 +385,7 @@ impl App {
         if self.renderer.is_none() {
             return;
         }
-        // Before the receiver is read: the frame that applied the assets has
-        // drawn the title by now, so the load below no longer delays it.
-        self.load_deferred_textures();
+        self.poll_entity_images();
         let Some(rx) = self.assets.receiver.as_ref() else {
             return;
         };
@@ -387,15 +405,26 @@ impl App {
         }
     }
 
-    /// Loads the entity and map textures once the frame that applied the
-    /// assets is on screen. They cost about 340 ms of PNG decoding and the
-    /// title screen does not draw any, so holding it back for them kept the
-    /// loading screen up for nothing (docs/perf-log.md, 2026-11-28).
-    fn load_deferred_textures(&mut self) {
-        if self.assets.entity_textures_pending {
-            self.assets.entity_textures_pending = false;
-            if let Some(renderer) = self.renderer.as_ref() {
-                self.assets.install_entity_textures(renderer);
+    /// Uploads the entity pictures once the asset thread has decoded them,
+    /// which is after the assets of the title screen were applied.
+    fn poll_entity_images(&mut self) {
+        if self.assets.receiver.is_some() {
+            return;
+        }
+        let Some(rx) = self.assets.entity_receiver.as_ref() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(images) => {
+                self.assets.entity_receiver = None;
+                if let Some(renderer) = self.renderer.as_ref() {
+                    self.assets.install_entity_images(renderer, images);
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                tracing::warn!("Entity texture decoding stopped; entities will not be drawn");
+                self.assets.entity_receiver = None;
             }
         }
     }
@@ -428,11 +457,10 @@ impl App {
         upload_gui_atlas(renderer, Some(&gui_atlas));
         upload_glint_texture(renderer, terrain.glint_texture());
         self.assets.files = assets.files;
-        upload_sky_textures(renderer, &self.assets.files);
-        self.assets.custom_sky = upload_custom_sky(renderer, &self.assets.files);
-        self.assets.world_colors =
-            crate::resources::custom_colors::WorldColors::upload(renderer, &self.assets.files);
-        self.panorama = upload_panorama(renderer);
+        let pictures = assets.pictures.install(renderer);
+        self.assets.custom_sky = pictures.custom_sky;
+        self.assets.world_colors = pictures.colors;
+        self.panorama = pictures.panorama;
         self.assets.gui_atlas = Some(gui_atlas);
         self.server_icons_revision = u64::MAX;
         self.assets.items = terrain.items();
@@ -451,9 +479,9 @@ impl App {
             }
         }
 
-        // The title screen needs none of the entity pictures: they load once
-        // its first frame is on screen (see `load_deferred_textures`).
-        self.assets.entity_textures_pending = true;
+        if let Some(applied) = self.assets.assets_applied.take() {
+            let _ = applied.send(());
+        }
 
         if self.screen == Screen::Loading {
             if self.args.server().is_some() {
