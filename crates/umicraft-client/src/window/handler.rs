@@ -21,6 +21,10 @@ use crate::resources::game_files::GameFiles;
 use crate::resources::ui_font::{self};
 use crate::screens::Screen;
 
+/// The window title: the product name and the crate version, so that a tester can
+/// tell a stable from a beta or nightly build at a glance (ADR-0099).
+const WINDOW_TITLE: &str = concat!("Umicraft ", env!("CARGO_PKG_VERSION"));
+
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.renderer.is_some() {
@@ -32,7 +36,7 @@ impl ApplicationHandler for App {
             .fullscreen
             .then_some(Fullscreen::Borderless(None));
         let attributes = Window::default_attributes()
-            .with_title("Umicraft M3")
+            .with_title(WINDOW_TITLE)
             .with_fullscreen(fullscreen_mode)
             .with_inner_size(LogicalSize::new(
                 f64::from(self.args.width),
@@ -283,5 +287,20 @@ impl ApplicationHandler for App {
         } else {
             event_loop.set_control_flow(ControlFlow::WaitUntil(self.clock.next_frame));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WINDOW_TITLE;
+
+    /// Regression: the title used to be the stale milestone label "Umicraft M3".
+    #[test]
+    fn window_title_is_product_name_and_version() {
+        assert_eq!(
+            WINDOW_TITLE,
+            format!("Umicraft {}", env!("CARGO_PKG_VERSION"))
+        );
+        assert!(!WINDOW_TITLE.contains("M3"));
     }
 }
