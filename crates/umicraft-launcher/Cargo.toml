@@ -13,6 +13,8 @@ crossbeam-channel.workspace = true
 # not allow (ADR-0099); the window uses the project's brand font instead. wgpu
 # is the renderer the client already builds.
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "x11", "wayland", "links"] }
+# The SVG loader for the logo and the icons (resvg).
+egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
 ed25519-dalek = "3"
 getrandom = "0.3"
 reqwest.workspace = true
@@ -25,6 +27,11 @@ tokio.workspace = true
 toml.workspace = true
 umicraft-assets.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+# Renders the window off screen to check every state (tests/window.rs).
+egui_kittest = { version = "0.37", features = ["wgpu"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [[bin]]
 name = "umicraft-launcher"

@@ -11,7 +11,6 @@ mod app;
 
 use std::process::ExitCode;
 
-use eframe::egui::{IconData, ViewportBuilder};
 use umicraft_launcher::options::{LaunchOptions, USAGE};
 use umicraft_launcher::worker::OfficialBackend;
 
@@ -27,31 +26,23 @@ fn main() -> ExitCode {
     };
     let backend = OfficialBackend::new(options.client_args);
 
-    let title = format!("Umicraft launcher {}", env!("CARGO_PKG_VERSION"));
     let native = eframe::NativeOptions {
-        viewport: ViewportBuilder::default()
-            .with_title(title)
-            .with_inner_size([460.0, 300.0])
-            .with_resizable(false)
-            // No icon rather than egui's own.
-            .with_icon(IconData::default()),
+        viewport: app::viewport(),
         ..eframe::NativeOptions::default()
     };
     let result = eframe::run_native(
         "umicraft-launcher",
         native,
         Box::new(move |cc| -> Result<Box<dyn eframe::App>, _> {
+            app::setup(&cc.egui_ctx);
             match backend {
                 Ok(backend) => {
                     let channel = options.channel.unwrap_or_else(|| backend.saved_channel());
-                    Ok(Box::new(LauncherApp::new(cc, backend, channel)?))
+                    Ok(Box::new(LauncherApp::new(&cc.egui_ctx, backend, channel)?))
                 }
-                Err(error) => {
-                    app::install_brand_font(&cc.egui_ctx);
-                    Ok(Box::new(StartupError(format!(
-                        "The launcher cannot start: {error}"
-                    ))))
-                }
+                Err(error) => Ok(Box::new(StartupError(format!(
+                    "The launcher cannot start: {error}"
+                )))),
             }
         }),
     );

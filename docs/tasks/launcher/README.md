@@ -42,6 +42,9 @@ existant d'`umicraft-assets`, puis lance le client.
 6. **[fait] GUI** (`app.rs`, `view.rs`, `worker.rs`) : canal, versions, barre de progression, Jouer, notes de
    version, avertissement nightly. Worker tokio et `crossbeam-channel`.
    `default_fonts` d'epaint désactivé, police UI originale du projet.
+6b. **[fait] Design** (`src/app/`) : la fenêtre au design de
+   [`design-implementation.md`](design-implementation.md), avec le logo, les
+   icônes SVG (`egui_extras`), Inter Regular, et des tests `egui_kittest`.
 7. **Docs** : `docs/launcher.md`, `docs/sources.md`, spec §9 et §12.
 
 ## Étapes manuelles du propriétaire

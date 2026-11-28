@@ -108,12 +108,13 @@ data directory (`LauncherDirs::client_working_dir`), and the launcher closes.
 
 ## Window
 
-An `eframe` window (wgpu renderer, as the client) with the channel selector, the
-installed and available versions, a release-notes link, a warning on beta and
-nightly, one status line with a progress bar for the client download and the
-asset setup, the warnings met on the way, and Play. A downgrade (a channel whose
-release is older than the installed one) shows Install and Keep instead. A
-failure that leaves nothing to launch shows Retry.
+A fixed 600 x 380 `eframe` window (wgpu renderer, as the client) drawn to the
+launcher design, `docs/tasks/launcher/design-implementation.md`: the logo and
+the channel selector, the installed and available versions with a
+release-notes link, a note on beta and nightly, a pile of warning and error
+boxes, and a footer with the status line, a progress bar, Retry and Play. A
+downgrade shows its Install and Keep choice in the pile; the channel menu
+describes each channel.
 
 The parts:
 
@@ -125,12 +126,36 @@ The parts:
   the tests).
 * `view`: `LauncherView` folds the events into what is drawn and turns clicks
   into commands; every transition is unit-tested without a display.
-* `app` (binary): the egui drawing, nothing else.
+* `app` (binary): `theme` holds every colour and size of the design, `assets`
+  the embedded fonts and SVGs, `widgets` the hand-drawn controls, `screen` the
+  layout at the design's fixed coordinates.
 
-`epaint`'s `default_fonts` is off: its fonts are under licences `deny.toml` does
-not allow. The window uses the brand font of the client pack (Inter SemiBold,
-SIL OFL 1.1, shipped as an asset like in the client), and a test checks that it
-has every glyph the window draws. A release build on Windows opens no console.
+Fonts and images (`crates/umicraft-launcher/assets/SOURCES.md`): `epaint`'s
+`default_fonts` is off, as its fonts are under licences `deny.toml` does not
+allow. The window uses Inter Regular (added for the launcher) and Inter
+SemiBold (the client pack's), both SIL OFL 1.1, and the owner's logo and the
+design's icons as SVG, rasterized by `egui_extras` (resvg) at the screen's
+scale.
+
+Tests (`src/app/tests.rs`) drive the window off screen with `egui_kittest`:
+every state is laid out (the harness fails on a missing glyph), and clicks and
+keys give the right commands. `renders_every_state` draws each state with wgpu
+at 100 % and 200 %; it needs a GPU and is ignored by default:
+
+```text
+UMICRAFT_LAUNCHER_SCREENS=/tmp/screens cargo test -p umicraft-launcher --bin umicraft-launcher -- --ignored
+```
+
+Departures from the design:
+
+* Three two-line messages under the nightly note need 166 points where the
+  design leaves 124. When the pile would climb over the versions, each message
+  keeps one line, cut with `…`, its whole text on hover.
+* egui has no OpenType features, so digits are not tabular; the progress
+  counter is right-aligned instead, as the design suggests.
+* Truncated texts are not written to a log: the launcher has none.
+
+A release build on Windows opens no console.
 
 ## Publishing
 
