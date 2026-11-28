@@ -1,0 +1,50 @@
+# ADR-0101: Launcher version and distribution
+
+Status: accepted (2026-11-28)
+Deciders: project owner
+Related: ADR-0099 (launcher and channels), ADR-0100 (languages)
+
+## Context
+
+The launcher was built but published nowhere: the release workflows packaged
+only the client. Its version was the workspace's, so every client release
+would have changed it, and `min_launcher` (a release "needs launcher X or
+newer") would have compared two numbers that move together. The owner chose to
+keep the launcher in this repository: it shares `umicraft-assets` and the
+manifest format with the client's release tooling.
+
+## Decision
+
+* **Own version.** `crates/umicraft-launcher/Cargo.toml` sets its version
+  (`0.1.0`) instead of `version.workspace = true`. It changes only when the
+  launcher does.
+* **Own tags.** `launcher-vX.Y.Z` (X.Y.Z equal to that version) starts
+  `launcher-release.yml`: `ci.yml`, then a dist build on Linux and Windows, then
+  a release `launcher-vX.Y.Z` with versioned archives and `SHA256SUMS`.
+* **Fixed download links.** The rolling release `launcher` holds the same
+  archives under fixed names (`umicraft-launcher-<platform>.zip`), so the README
+  and the launcher's "needs a newer launcher" message link to it once and for
+  all. GitHub's `releases/latest` is not used: in a repository that also
+  publishes the client, "latest" is the client's stable release.
+* **Licences in every archive.** The launcher and the client embed the Inter
+  font; SIL OFL 1.1 requires its licence with it. Both archives now hold
+  `OFL-Inter.txt` beside `LICENSE-MIT` and `LICENSE-APACHE`, and the workflows
+  fail on any other file.
+* **Windows in CI.** `ci.yml` runs clippy and the launcher's tests on
+  `windows-latest` on every push.
+* **No signature for the launcher itself.** It is downloaded by hand over
+  HTTPS from GitHub, like any release; `SHA256SUMS` lets a user check it. The
+  ed25519 manifests remain the trust path for what the launcher installs.
+
+## Alternatives
+
+* A separate repository: independent versions, but `umicraft-assets` and the
+  manifest format would need publishing and syncing across repositories.
+* Bundling the launcher in the client's archives: it would not be the first
+  thing a player downloads, and it would ride the client's version again.
+
+## Consequences
+
+* Releasing the launcher is: bump its version, push `launcher-vX.Y.Z`.
+* Raising `UMICRAFT_MIN_LAUNCHER` is meaningful: it names a launcher release.
+* Windows builds are still unsigned: SmartScreen warns on first start.

@@ -181,8 +181,9 @@ runs `ci.yml` first; `ci.yml` itself runs on branch pushes and pull requests onl
 
 Rules the workflows enforce:
 
-* An archive holds exactly `umicraft-client[.exe]`, `LICENSE-MIT` and
-  `LICENSE-APACHE`; anything else fails the publication (spec §3 rule 3).
+* An archive holds exactly `umicraft-client[.exe]`, `LICENSE-MIT`,
+  `LICENSE-APACHE` and `OFL-Inter.txt` (the licence of the Inter font the
+  client embeds); anything else fails the publication (spec §3 rule 3).
 * The client is built with `UMICRAFT_BUILD_VERSION` set to the full release
   version, shown in the window title and on the title screen.
 * The manifest is verified against `crates/umicraft-launcher/release-key.pub`
@@ -199,6 +200,27 @@ Rules the workflows enforce:
 Nightly files carry the version in their name, are uploaded before the
 manifest moves, and the previous ones are deleted only afterwards, so a launcher
 never reads a manifest whose archive is gone.
+
+### Launcher releases (ADR-0101)
+
+The launcher has its own version (`crates/umicraft-launcher/Cargo.toml`), apart
+from the workspace's. To release it, bump that version, then push the tag
+`launcher-vX.Y.Z`. `launcher-release.yml` runs `ci.yml`, builds the launcher on
+Linux and Windows, and publishes:
+
+* the release `launcher-vX.Y.Z`, with `umicraft-launcher-X.Y.Z-<platform>.zip`
+  and `SHA256SUMS`;
+* the rolling release `launcher` (its tag is moved to the commit), with the
+  same archives under fixed names, so these links always serve the latest
+  launcher:
+  `https://github.com/MATHIP6/umicraft/releases/download/launcher/umicraft-launcher-linux-x86_64.zip`
+  and `…/umicraft-launcher-windows-x86_64.zip`.
+
+Each archive holds exactly the binary, `LICENSE-MIT`, `LICENSE-APACHE` and
+`OFL-Inter.txt`. Neither release takes GitHub's "latest" badge, which stays on
+the client's stable releases. The launcher's "needs a newer launcher" message
+links to the `launcher` release page. `ci.yml` also runs clippy and the
+launcher's tests on Windows on every push.
 
 ### Owner setup (once)
 

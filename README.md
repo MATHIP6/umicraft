@@ -79,7 +79,21 @@ See the roadmap for the full list.
 
 ## Getting started
 
-### Prerequisites
+### With the launcher (players)
+
+Download the launcher for your system, unzip it and run `umicraft-launcher`:
+
+- Linux x86_64: [umicraft-launcher-linux-x86_64.zip](https://github.com/MATHIP6/umicraft/releases/download/launcher/umicraft-launcher-linux-x86_64.zip)
+- Windows x86_64: [umicraft-launcher-windows-x86_64.zip](https://github.com/MATHIP6/umicraft/releases/download/launcher/umicraft-launcher-windows-x86_64.zip)
+
+The launcher installs Umicraft, keeps it up to date on the channel you choose
+(stable, beta or nightly), downloads the official 1.8.8 assets from Mojang on
+your machine the first time, and starts the game. See
+[`docs/launcher.md`](docs/launcher.md).
+
+### From source (developers)
+
+#### Prerequisites
 
 - A current stable Rust toolchain (edition 2021).
 - A working wgpu backend: Vulkan on Linux, Metal on macOS, DX12 on Windows.
@@ -87,7 +101,7 @@ See the roadmap for the full list.
   screenshot path.
 - An offline-mode 1.8.x server to connect to.
 
-### Download the official assets (first run)
+#### Download the official assets (first run)
 
 Umicraft ships no Mojang asset. Before the first launch, download and verify
 the official 1.8.8 client jar and assets once (SHA-1 checked, resumable):
@@ -102,7 +116,7 @@ first and this step is not needed. Without assets the client falls back to
 original procedural textures and font. No Mojang asset is stored in this
 repository or in a release.
 
-### Run the graphical client
+#### Run the graphical client
 
 ```sh
 cargo run --release -p umicraft-client
@@ -127,7 +141,7 @@ start. Always use `--release`: a debug build is several times slower.
 | `T` | Open the chat |
 | `Esc` | Release the mouse, or quit when the mouse is not captured |
 
-### Other modes
+#### Other modes
 
 ```sh
 # Render one offscreen frame to a PNG (no window needed)

@@ -1,0 +1,155 @@
+# Launcher releases (ADR-0101).
+#
+# Pushing a tag launcher-vX.Y.Z, where X.Y.Z is the version in
+# crates/umicraft-launcher/Cargo.toml, builds the launcher for Linux and
+# Windows and publishes it twice:
+#   * the release launcher-vX.Y.Z, kept as history;
+#   * the rolling release `launcher`, whose files keep fixed names, so that
+#     https://github.com/<repo>/releases/download/launcher/umicraft-launcher-<platform>.zip
+#     always serves the latest launcher.
+# Neither is marked "latest": that badge stays on the client's stable releases.
+#
+# The launcher is not a channel: no manifest, no signature key. Its archives
+# come with a SHA256SUMS file.
+
+name: Launcher release
+
+on:
+  push:
+    tags: ["launcher-v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-launcher
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#launcher-v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag $GITHUB_REF_NAME is not launcher-vX.Y.Z"
+            exit 1
+          fi
+          crate="$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' crates/umicraft-launcher/Cargo.toml)"
+          if [ "$version" != "$crate" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the launcher version $crate"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: [prepare, checks]
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+            binary: umicraft-launcher
+          - os: windows-latest
+            platform: windows-x86_64
+            binary: umicraft-launcher.exe
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: launcher-dist-${{ matrix.platform }}
+      - run: cargo build --profile dist -p umicraft-launcher --bin umicraft-launcher
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The binary, the code licences, and the licence of the Inter font
+          # embedded in it (SIL OFL 1.1 requires it next to the font).
+          mkdir stage
+          cp "target/dist/${{ matrix.binary }}" LICENSE-MIT LICENSE-APACHE stage/
+          cp crates/umicraft-launcher/assets/fonts/OFL.txt stage/OFL-Inter.txt
+          versioned="umicraft-launcher-$VERSION-${{ matrix.platform }}.zip"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            pwsh -NoProfile -Command "Compress-Archive -Path stage/* -DestinationPath '$versioned'"
+          else
+            (cd stage && zip -9 "../$versioned" ./*)
+          fi
+          cp "$versioned" "umicraft-launcher-${{ matrix.platform }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-${{ matrix.platform }}
+          path: umicraft-launcher-*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ github.ref_name }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      # Spec §3 rule 3: the binary and the licences, nothing else.
+      - name: Check the archive contents
+        run: |
+          set -euo pipefail
+          for archive in dist/*.zip; do
+            case "$archive" in
+              *-windows-x86_64.zip) binary=umicraft-launcher.exe ;;
+              *-linux-x86_64.zip) binary=umicraft-launcher ;;
+              *) echo "::error::unknown archive $archive"; exit 1 ;;
+            esac
+            expected="$(printf '%s\n' LICENSE-APACHE LICENSE-MIT OFL-Inter.txt "$binary" | sort)"
+            actual="$(unzip -Z1 "$archive" | sort)"
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::$archive does not hold exactly the binary and the licences"
+              diff <(echo "$expected") <(echo "$actual") || true
+              exit 1
+            fi
+          done
+
+      - name: Create the versioned release
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum umicraft-launcher-"$VERSION"-*.zip > SHA256SUMS
+          gh release create "$TAG" umicraft-launcher-"$VERSION"-*.zip SHA256SUMS \
+            --repo "$REPO" --verify-tag --latest=false \
+            --title "Umicraft launcher $VERSION" \
+            --notes "The Umicraft launcher $VERSION. The latest launcher is always at https://github.com/$REPO/releases/tag/launcher."
+
+      - name: Refresh the rolling launcher release
+        run: |
+          set -euo pipefail
+          git tag -f launcher "$GITHUB_SHA"
+          git push -f origin refs/tags/launcher
+          if ! gh release view launcher --repo "$REPO" > /dev/null 2>&1; then
+            gh release create launcher --repo "$REPO" --latest=false \
+              --title "Umicraft launcher (latest)" \
+              --notes "The latest Umicraft launcher. Download the archive for your system, unzip it and run umicraft-launcher."
+          fi
+          cd dist
+          sha256sum umicraft-launcher-linux-x86_64.zip umicraft-launcher-windows-x86_64.zip > SHA256SUMS
+          gh release upload launcher umicraft-launcher-linux-x86_64.zip \
+            umicraft-launcher-windows-x86_64.zip SHA256SUMS --repo "$REPO" --clobber
+          gh release edit launcher --repo "$REPO" --title "Umicraft launcher $VERSION (latest)"

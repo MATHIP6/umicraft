@@ -30,8 +30,9 @@ use crate::manifest::ReleaseManifest;
 use crate::transport::HttpTransport;
 use crate::update::{UpdateOutcome, Updater, UpdaterConfig};
 
-/// Where to get a newer launcher when a release requires one.
-pub const RELEASES_URL: &str = "https://github.com/MATHIP6/umicraft/releases";
+/// Where to get a newer launcher when a release requires one: the rolling
+/// `launcher` release, which always holds the latest launcher (ADR-0101).
+pub const LAUNCHER_URL: &str = "https://github.com/MATHIP6/umicraft/releases/tag/launcher";
 
 /// What the window asks the worker to do.
 #[derive(Debug, Clone, PartialEq, Eq)]

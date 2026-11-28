@@ -1,7 +1,10 @@
 [package]
 name = "umicraft-launcher"
 description = "Launcher: installs the Umicraft client, updates it from signed stable, beta and nightly channels, and runs the first-run asset setup (ADR-0099)."
-version.workspace = true
+# Its own version, apart from the client's: launcher releases are tagged
+# launcher-vX.Y.Z (ADR-0101), and min_launcher in the channel manifests
+# compares against it.
+version = "0.1.0"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true

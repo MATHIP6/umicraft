@@ -16,7 +16,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::channel::Channel;
-use crate::worker::{Failure, Warning, RELEASES_URL};
+use crate::worker::{Failure, Warning, LAUNCHER_URL};
 
 /// A no-break space: French puts one before `:` and `;`.
 const NBSP: char = '\u{a0}';
@@ -275,10 +275,10 @@ impl Language {
     fn launcher_too_old(self, required: &semver::Version) -> String {
         match self {
             Self::English => format!(
-                "This release needs launcher {required} or newer: download it from {RELEASES_URL}"
+                "This release needs launcher {required} or newer: download it from {LAUNCHER_URL}"
             ),
             Self::French => format!(
-                "Cette version demande le launcher {required} ou plus récent{NBSP}: téléchargez-le sur {RELEASES_URL}"
+                "Cette version demande le launcher {required} ou plus récent{NBSP}: téléchargez-le sur {LAUNCHER_URL}"
             ),
         }
     }
@@ -479,7 +479,7 @@ mod tests {
                 required: semver::Version::new(0, 2, 0),
             });
             assert!(
-                too_old.contains("0.2.0") && too_old.ends_with(RELEASES_URL),
+                too_old.contains("0.2.0") && too_old.ends_with(LAUNCHER_URL),
                 "{too_old}"
             );
         }
