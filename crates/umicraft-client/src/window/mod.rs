@@ -23,6 +23,7 @@ use winit::window::Window;
 use crate::args::Args;
 use crate::audio_bridge::AudioBridge;
 use crate::debug::cpu_split::CpuSplit;
+use crate::debug::spike_ring::SpikeRing;
 use crate::discord::Presence;
 use crate::error::ClientError;
 use crate::game::Session;
@@ -128,6 +129,8 @@ struct App {
     frame: FrameScratch,
     /// Where the CPU time of a frame goes, for F3.
     cpu: CpuSplit,
+    /// The slow frames, kept when `UMICRAFT_SPIKES` is set (perf 3, P3-0c).
+    spikes: Option<SpikeRing>,
     /// The zoom of the Zoom mod.
     zoom: Zoom,
     /// Whether the window has the focus; without it the frame rate is capped low.

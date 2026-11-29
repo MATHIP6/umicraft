@@ -23,6 +23,12 @@ use crate::screens::Screen;
 use crate::version::version_line;
 
 impl ApplicationHandler for App {
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(spikes) = self.spikes.as_ref() {
+            tracing::info!(target: "umicraft::spikes", "{}", spikes.report());
+        }
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.renderer.is_some() {
             return;

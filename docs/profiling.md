@@ -92,7 +92,20 @@ Envoie une rafale de 289 chunks à travers le vrai `WorldView` et le `MeshPool` 
 cargo run --release -p umicraft-client -- --bench-scene --bench-stream
 ```
 
-### 4.3 Micro-benchmarks Criterion (Opérations Critiques)
+### 4.3 Vol avec streaming (`--bench-flight`) et comparaison A/B (`--bench-ab`)
+Vole 192 blocs à 16 blocs/s au-dessus du monde de `--bench-scene`, à la distance `--view-distance`. Les colonnes entrent et sortent de la vue comme un serveur les enverrait (les plus proches d'abord) et passent par le vrai `WorldView` et le `MeshPool`. Le rapport donne le frametime (moyenne, p50 à p99.9, 1 % et 0.1 % lows), le temps CPU de `sync` et de `render`, le temps GPU, les draws par frame et le temps de chargement de la vue de départ (perf 3, P3-0a) :
+```powershell
+cargo run --release -p umicraft-client -- --bench-flight --view-distance 32
+```
+`--bench-ab SWITCH` ajoute après le vol une comparaison d'un réglage du renderer, en blocs de 4 s dans l'ordre B A A B (8 paires, 2 s ignorées après chaque bascule). La différence B − A est appariée, avec son intervalle de confiance à 95 %, donc la dérive de la machine s'annule (P3-0b). Réglage disponible : `cave-culling`.
+```powershell
+cargo run --release -p umicraft-client -- --bench-ab cave-culling --view-distance 16
+```
+
+### 4.4 Anneau des frames lentes (`UMICRAFT_SPIKES`)
+En jeu, `UMICRAFT_SPIKES=20` garde les 256 dernières frames de plus de 20 ms avec leurs étapes CPU (world, hud, scene, render), le temps attendu (GPU, écran, limiteur) et le nombre de meshes uploadés, et les écrit dans le log à la fermeture (cible `umicraft::spikes`, la plus lente d'abord). Sans la variable, rien n'est enregistré (P3-0c).
+
+### 4.5 Micro-benchmarks Criterion (Opérations Critiques)
 Les suites Criterion couvrent les chemins critiques isolés (monde, maillage, particules, protocole réseau et chemins chauds du client) :
 ```powershell
 # 1. Décodage de sections, accès blocs et CoW des colonnes (umicraft-world)

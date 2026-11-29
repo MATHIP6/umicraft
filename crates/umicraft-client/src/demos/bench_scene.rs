@@ -235,7 +235,7 @@ fn block_at(x: i32, y: i32, z: i32, surface: i32) -> BlockState {
 
 /// Generates the column at `pos`, with the terrain of the position relative
 /// to `origin` (so every origin sees the same world).
-fn generate_column(pos: ChunkPos, origin: ChunkPos) -> ChunkColumn {
+pub(super) fn generate_column(pos: ChunkPos, origin: ChunkPos) -> ChunkColumn {
     let mut column = ChunkColumn::new(pos);
     column.fill_biomes(PLAINS);
     let base_x = (pos.x - origin.x) * 16;
@@ -392,7 +392,7 @@ fn mesh_world(world: &World, mesher: &TerrainMesher) -> Vec<(ChunkPos, Mesh, f32
 /// Unlike static chunk slicing, dynamic index claiming prevents threads that
 /// draw light outer chunks from sitting idle while another thread is stuck on
 /// a cluster of dense cave/water chunks.
-fn parallel_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(super) fn parallel_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use umicraft_core::CachePadded;
 
@@ -924,6 +924,9 @@ pub fn run(args: &Args) -> Result<(), ClientError> {
     umicraft_core::profiling::set_enabled(true);
     if args.bench_stream {
         return run_stream(args);
+    }
+    if args.bench_flight {
+        return super::bench_flight::run(args);
     }
     let scenario = args
         .bench_scenario

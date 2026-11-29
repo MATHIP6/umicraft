@@ -25,6 +25,7 @@ use crate::accounts::AccountsFlow;
 use crate::args::Args;
 use crate::audio_bridge::AudioBridge;
 use crate::debug::cpu_split::CpuSplit;
+use crate::debug::spike_ring::SpikeRing;
 use crate::error::ClientError;
 use crate::hud::cache::HudCache;
 use crate::hud::dials::DialAnimator;
@@ -382,6 +383,7 @@ impl App {
                 tab_hearts: (Default::default(), Instant::now()),
             },
             cpu: CpuSplit::default(),
+            spikes: SpikeRing::from_env(),
             zoom: Zoom::default(),
             focused: true,
             hud_cache: HudCache::default(),

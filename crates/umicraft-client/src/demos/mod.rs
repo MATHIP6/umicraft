@@ -4,6 +4,7 @@
 //! `--entity-demo`, `--hud-demo`, `--ui-demo`), the benchmark scene and the
 //! parity scenario `e1`.
 
+pub mod bench_flight;
 pub mod bench_scene;
 pub mod block_demo;
 pub(crate) mod caption;

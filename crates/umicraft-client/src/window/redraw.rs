@@ -229,6 +229,9 @@ impl App {
         let now = Instant::now();
         self.cpu.start(now);
         let elapsed = self.clock.tick(now, self.show_overlay);
+        if let Some(spikes) = self.spikes.as_mut() {
+            spikes.frame_started(elapsed * 1000.0);
+        }
         if let Some(world) = self.world.as_mut() {
             world.note_frame(Duration::from_secs_f32(elapsed));
         }
@@ -349,6 +352,10 @@ impl App {
         };
         self.cpu.lap(Stage::Render);
         self.cpu.finish();
+        if let Some(spikes) = self.spikes.as_mut() {
+            let uploads = self.world.as_ref().map_or(0, WorldView::meshes_uploaded);
+            spikes.frame_ended(self.cpu.frame_micros(), uploads);
+        }
         let present_us = renderer.presentation_time_us();
         let captured = renderer.take_capture();
         self.record_input_latency(present_us);

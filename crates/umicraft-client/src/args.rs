@@ -136,6 +136,12 @@ options:
   --bench-workers N   mesh workers of --bench-stream (default 0: automatic)
   --bench-stream      with --bench-scene: load the world as one burst of chunks
                       through the real mesh pool and report the frames meanwhile
+  --bench-flight      fly 192 blocks at 16 blocks/s over the --bench-scene world at
+                      --view-distance, chunks streamed in and out through the real
+                      mesh pool, and report frame times, lows, GPU time and draws
+  --bench-ab SWITCH   with --bench-flight: then compare SWITCH off and on in
+                      alternating blocks (B A A B) at the end of the flight;
+                      SWITCH: cave-culling
   --entity-demo       mesh and report the M8 acceptance entities (Steve, Alex,
                       Zombie, Cow, Item); no server or GPU unless --screenshot is given
   --mob NAME          render a single mob by name (e.g. creeper, zombie, cow, or 'list')
@@ -276,8 +282,13 @@ pub struct Args {
     /// Whether the benchmark loads its world as a burst of chunks through the
     /// real meshing pipeline and measures the frames meanwhile (F2-4).
     pub bench_stream: bool,
-    /// Mesh workers of `--bench-stream`; `0` is automatic.
+    /// Mesh workers of `--bench-stream` and `--bench-flight`; `0` is automatic.
     pub bench_workers: u8,
+    /// Whether the benchmark flies over the scene with chunks streamed in and
+    /// out (perf 3, P3-0a).
+    pub bench_flight: bool,
+    /// The renderer switch `--bench-ab` compares after the flight (P3-0b).
+    pub bench_ab: Option<crate::demos::bench_flight::BenchSwitch>,
     /// Whether the server-less M8 entity acceptance run is requested.
     pub entity_demo: bool,
     /// Specific mob name to view or screenshot in entity demo (e.g. "creeper", "cow").
@@ -380,6 +391,8 @@ impl Args {
         let mut bench_no_cave_culling = false;
         let mut bench_stream = false;
         let mut bench_workers = 0_u8;
+        let mut bench_flight = false;
+        let mut bench_ab = None;
         let mut entity_demo = false;
         let mut mob = None;
         let mut dump_mobs = None;
@@ -497,6 +510,25 @@ impl Args {
                 "--bench-stream" => {
                     bench_stream = true;
                     index += 1;
+                }
+                "--bench-flight" => {
+                    bench_flight = true;
+                    bench_scene = true;
+                    index += 1;
+                }
+                "--bench-ab" => {
+                    let value = words.get(index + 1).ok_or_else(help)?;
+                    let switch =
+                        crate::demos::bench_flight::BenchSwitch::parse(value).ok_or_else(|| {
+                            format!(
+                                "--bench-ab takes one of: {}, got {value}\n{USAGE}",
+                                crate::demos::bench_flight::BenchSwitch::NAMES
+                            )
+                        })?;
+                    bench_ab = Some(switch);
+                    bench_flight = true;
+                    bench_scene = true;
+                    index += 2;
                 }
                 "--bench-no-cave-culling" => {
                     bench_no_cave_culling = true;
@@ -679,6 +711,8 @@ impl Args {
             bench_no_cave_culling,
             bench_stream,
             bench_workers,
+            bench_flight,
+            bench_ab,
             entity_demo,
             mob,
             dump_mobs,
@@ -1096,6 +1130,23 @@ mod tests {
             Some(std::path::PathBuf::from("target/mobs"))
         );
         assert_eq!(args.mode(), Mode::EntityDemo);
+    }
+
+    #[test]
+    fn parses_the_bench_flight_and_its_ab_switch() {
+        let args = Args::parse(&words(&["--bench-flight", "--view-distance", "16"]))
+            .expect("the flight needs no server");
+        assert!(args.bench_flight && args.bench_scene);
+        assert_eq!((args.mode(), args.bench_ab), (Mode::BenchScene, None));
+
+        let args = Args::parse(&words(&["--bench-ab", "cave-culling"])).expect("a known switch");
+        assert!(args.bench_flight);
+        assert_eq!(
+            args.bench_ab,
+            Some(crate::demos::bench_flight::BenchSwitch::CaveCulling)
+        );
+        assert!(Args::parse(&words(&["--bench-ab", "warp-drive"])).is_err());
+        assert!(Args::parse(&words(&["--bench-ab"])).is_err());
     }
 
     #[test]
