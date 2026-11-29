@@ -27,16 +27,18 @@ use umicraft_launcher::LauncherResult;
 /// How often a busy window redraws to move the progress bar.
 const PROGRESS_REFRESH: Duration = Duration::from_millis(100);
 
-/// The native window: fixed size, system title bar, no icon rather than
-/// egui's.
+/// The native window: fixed size, system title bar, the Umicraft icon.
 pub fn viewport() -> ViewportBuilder {
     ViewportBuilder::default()
         .with_title("Umicraft launcher")
+        // The Wayland app id: desktop environments match it to the
+        // `.desktop` file's name for the icon and the window grouping.
+        .with_app_id("umicraft-launcher")
         .with_inner_size(theme::WINDOW_SIZE)
         .with_min_inner_size(theme::WINDOW_SIZE)
         .with_max_inner_size(theme::WINDOW_SIZE)
         .with_resizable(false)
-        .with_icon(egui::IconData::default())
+        .with_icon(assets::window_icon())
 }
 
 /// Installs the fonts and the image loaders on a new window's context.

@@ -33,6 +33,10 @@ toml.workspace = true
 umicraft-assets.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
+[build-dependencies]
+# Embeds the icon and the version details in the Windows executable.
+winresource = { version = "0.1", default-features = false }
+
 [dev-dependencies]
 # Renders the window off screen to check every state (tests/window.rs).
 egui_kittest = { version = "0.37", features = ["wgpu"] }

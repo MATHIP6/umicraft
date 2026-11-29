@@ -27,6 +27,10 @@ pub const EXTERNAL: ImageSource<'static> = include_image!("../../assets/icons/ex
 pub const PLAY: ImageSource<'static> = include_image!("../../assets/icons/play.svg");
 pub const RETRY: ImageSource<'static> = include_image!("../../assets/icons/retry.svg");
 
+/// The application icon, 256 px (`assets/app-icon.svg` rasterized). The
+/// executable's icon is `assets/app-icon.ico`, linked by `build.rs`.
+const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/app-icon.png");
+
 const INTER_REGULAR: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
 
 /// Installs the fonts and the SVG loader. `epaint`'s own fonts stay out
@@ -55,4 +59,23 @@ pub fn install(ctx: &egui::Context) {
         .families
         .insert(FontFamily::Name(SEMIBOLD.into()), vec![semibold]);
     ctx.set_fonts(fonts);
+}
+
+/// The window's icon (title bar, taskbar, Alt-Tab).
+///
+/// The PNG is embedded and checked by a test; should it ever fail to decode,
+/// the window has no icon rather than no window.
+pub fn window_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(APP_ICON_PNG).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_icon_decodes_at_256_px() {
+        let icon = eframe::icon_data::from_png_bytes(APP_ICON_PNG).expect("embedded PNG");
+        assert_eq!((icon.width, icon.height), (256, 256));
+    }
 }
