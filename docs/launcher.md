@@ -234,7 +234,17 @@ options) in place. To build it by hand on Windows:
 `ISCC /DVersion=X.Y.Z /DStageDir=<folder with the zip's files> crates\umicraft-launcher\windows\umicraft-launcher.iss`.
 
 Each archive holds exactly the binary, `LICENSE-MIT`, `LICENSE-APACHE` and
-`OFL-Inter.txt`. Neither release takes GitHub's "latest" badge, which stays on
+`OFL-Inter.txt`, plus, in the Linux one, `install.sh` with the menu entry
+`io.github.MATHIP6.Umicraft.desktop` and its icon (PNG and SVG).
+
+`install.sh` (`crates/umicraft-launcher/linux/`) installs for the current user,
+without root: the program into `$XDG_DATA_HOME/umicraft-launcher/`, a link
+`~/.local/bin/umicraft-launcher`, the menu entry (its `Exec` rewritten to the
+absolute path, quoted by the desktop entry specification) and the icon into
+`$XDG_DATA_HOME/icons/hicolor/`. Running it again updates in place;
+`--uninstall` removes all that and leaves `$XDG_DATA_HOME/umicraft`.
+`ci.yml` runs shellcheck on it and `linux/test-install.sh`, which installs,
+updates and uninstalls in a throwaway home directory. Neither release takes GitHub's "latest" badge, which stays on
 the client's stable releases. The launcher's "needs a newer launcher" message
 links to the `launcher` release page. `ci.yml` also runs clippy and the
 launcher's tests on Windows on every push.

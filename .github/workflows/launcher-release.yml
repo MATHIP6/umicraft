@@ -80,10 +80,18 @@ jobs:
         run: |
           set -euo pipefail
           # The binary, the code licences, and the licence of the Inter font
-          # embedded in it (SIL OFL 1.1 requires it next to the font).
+          # embedded in it (SIL OFL 1.1 requires it next to the font). On
+          # Linux, also install.sh with the menu entry and the icon it installs.
           mkdir stage
           cp "target/dist/${{ matrix.binary }}" LICENSE-MIT LICENSE-APACHE stage/
           cp crates/umicraft-launcher/assets/fonts/OFL.txt stage/OFL-Inter.txt
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            app_id=io.github.MATHIP6.Umicraft
+            cp crates/umicraft-launcher/linux/install.sh "crates/umicraft-launcher/linux/$app_id.desktop" stage/
+            cp crates/umicraft-launcher/assets/app-icon.png "stage/$app_id.png"
+            cp crates/umicraft-launcher/assets/app-icon.svg "stage/$app_id.svg"
+            chmod 755 stage/install.sh stage/umicraft-launcher
+          fi
           versioned="umicraft-launcher-$VERSION-${{ matrix.platform }}.zip"
           if [ "$RUNNER_OS" = "Windows" ]; then
             pwsh -NoProfile -Command "Compress-Archive -Path stage/* -DestinationPath '$versioned'"
@@ -129,20 +137,23 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # Spec §3 rule 3: the binary and the licences, nothing else.
+      # Spec §3 rule 3: the binary, the licences and, on Linux, the install
+      # script with its menu entry and icon; nothing else.
       - name: Check the archive contents
         run: |
           set -euo pipefail
           for archive in dist/*.zip; do
             case "$archive" in
-              *-windows-x86_64.zip) binary=umicraft-launcher.exe ;;
-              *-linux-x86_64.zip) binary=umicraft-launcher ;;
+              *-windows-x86_64.zip) files=(umicraft-launcher.exe) ;;
+              *-linux-x86_64.zip)
+                files=(umicraft-launcher install.sh io.github.MATHIP6.Umicraft.desktop
+                  io.github.MATHIP6.Umicraft.png io.github.MATHIP6.Umicraft.svg) ;;
               *) echo "::error::unknown archive $archive"; exit 1 ;;
             esac
-            expected="$(printf '%s\n' LICENSE-APACHE LICENSE-MIT OFL-Inter.txt "$binary" | sort)"
+            expected="$(printf '%s\n' LICENSE-APACHE LICENSE-MIT OFL-Inter.txt "${files[@]}" | sort)"
             actual="$(unzip -Z1 "$archive" | sort)"
             if [ "$actual" != "$expected" ]; then
-              echo "::error::$archive does not hold exactly the binary and the licences"
+              echo "::error::$archive does not hold exactly the expected files"
               diff <(echo "$expected") <(echo "$actual") || true
               exit 1
             fi
@@ -170,7 +181,7 @@ jobs:
           if ! gh release view launcher --repo "$REPO" > /dev/null 2>&1; then
             gh release create launcher --repo "$REPO" --latest=false \
               --title "Umicraft launcher (latest)" \
-              --notes "The latest Umicraft launcher. On Windows, run umicraft-launcher-windows-x86_64-setup.exe; otherwise download the archive for your system, unzip it and run umicraft-launcher."
+              --notes "The latest Umicraft launcher. On Windows, run umicraft-launcher-windows-x86_64-setup.exe. On Linux, unzip umicraft-launcher-linux-x86_64.zip and run ./install.sh."
           fi
           cd dist
           fixed=(umicraft-launcher-linux-x86_64.zip umicraft-launcher-windows-x86_64.zip

@@ -41,6 +41,13 @@ manifest format with the client's release tooling.
   install (no administrator rights, no UAC prompt), Start menu shortcut,
   optional desktop shortcut, uninstaller, English and French. The uninstaller
   keeps the data folder, so a reinstall does not download the assets again.
+* **Linux install script.** The Linux archive also holds `install.sh`, the
+  menu entry and the icon. The script installs for the current user under the
+  XDG directories, without root, updates in place when run again, and
+  uninstalls with `--uninstall`, keeping the game data. The application id
+  `io.github.MATHIP6.Umicraft` names the menu entry and the icons, and is the
+  window's Wayland app id and X11 class, so the desktop shows the icon on the
+  running window. It is the id Flathub would require.
 * **Windows in CI.** `ci.yml` runs clippy and the launcher's tests on
   `windows-latest` on every push.
 * **No signature for the launcher itself.** It is downloaded by hand over

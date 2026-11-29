@@ -89,7 +89,10 @@ See the roadmap for the full list.
   [umicraft-launcher-windows-x86_64.zip](https://github.com/MATHIP6/umicraft/releases/download/launcher/umicraft-launcher-windows-x86_64.zip).
 - Linux x86_64: download
   [umicraft-launcher-linux-x86_64.zip](https://github.com/MATHIP6/umicraft/releases/download/launcher/umicraft-launcher-linux-x86_64.zip),
-  unzip it and run `umicraft-launcher`.
+  unzip it and run `./install.sh`. It installs the launcher for your user,
+  without root, with an "Umicraft" entry in your applications menu; run it
+  again to update, or `./install.sh --uninstall` to remove it. You can also
+  skip the script and run `./umicraft-launcher` from the unzipped folder.
 
 The launcher installs Umicraft, keeps it up to date on the channel you choose
 (stable, beta or nightly), downloads the official 1.8.8 assets from Mojang on

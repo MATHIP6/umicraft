@@ -39,6 +39,18 @@ jobs:
       - run: cargo clippy -p umicraft-launcher --all-targets -- -D warnings
       - run: cargo test -p umicraft-launcher
 
+  # The Linux archive's install script (ADR-0101): lint it, and install,
+  # update and uninstall in a throwaway home directory.
+  launcher-linux-install:
+    name: launcher install script
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y desktop-file-utils
+      - run: shellcheck crates/umicraft-launcher/linux/install.sh crates/umicraft-launcher/linux/test-install.sh
+      - run: desktop-file-validate crates/umicraft-launcher/linux/io.github.MATHIP6.Umicraft.desktop
+      - run: crates/umicraft-launcher/linux/test-install.sh
+
   # Spec §3 rule 3: no Mojang assets in the repository or in the releases.
   # The assets are downloaded by the user at first run (spec AST-1) or read
   # from an existing official installation (spec AST-2); they must never be
