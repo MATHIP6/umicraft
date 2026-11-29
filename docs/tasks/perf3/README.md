@@ -80,7 +80,7 @@ Each step is a small commit with a test, and a measurement in `docs/perf-log.md`
 
 | Step | Content |
 |---|---|
-| P3-1a (H9) | mimalloc as the global allocator (licence check in `deny.toml`). Counting moves to per-thread slots so turning it on does not serialise mesh workers. Criterion on `mesh/*` and bench-stream. |
+| P3-1a (H9) (**measured, not kept** on Linux: no gain, see perf-log; Windows still to measure) | mimalloc as the global allocator (licence check in `deny.toml`). Counting moves to per-thread slots so turning it on does not serialise mesh workers. Criterion on `mesh/*` and bench-stream. |
 | P3-1b (H7) | Submit thread: hand the finished encoder to a thread that submits and presents; any later queue use waits for the pending submit, so order is kept. Measure CPU ms per frame. |
 | P3-1c (H8) | One staging belt (`wgpu::util::StagingBelt`) for per-frame writes; large one-off textures staged in bands. |
 | P3-1d (H5) | Cave graph on a worker over dense arrays around the camera; the frame uses the last result, new sections patched in. Lift the 24-chunk cap once it no longer costs the render thread. Regression test: same visible set as today on the cave fixture. |
