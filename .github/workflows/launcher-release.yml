@@ -9,7 +9,10 @@
 #     always serves the latest launcher.
 # Neither is marked "latest": that badge stays on the client's stable releases.
 #
-# The launcher is not a channel: no manifest, no signature key. Its archives
+# Windows also gets an installer (windows/umicraft-launcher.iss, Inno Setup):
+# a per-user install with Start menu shortcut and uninstaller.
+#
+# The launcher is not a channel: no manifest, no signature key. Its files
 # come with a SHA256SUMS file.
 
 name: Launcher release
@@ -88,10 +91,27 @@ jobs:
             (cd stage && zip -9 "../$versioned" ./*)
           fi
           cp "$versioned" "umicraft-launcher-${{ matrix.platform }}.zip"
+      # The same files as the zip archive, behind an installer. Inno Setup is
+      # not on the runner image: Chocolatey is.
+      - name: Installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $iscc /Q "/DVersion=$env:VERSION" "/DStageDir=$PWD\stage" "/DOutputDir=$PWD" `
+            crates\umicraft-launcher\windows\umicraft-launcher.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "umicraft-launcher-$env:VERSION-windows-x86_64-setup.exe" `
+            umicraft-launcher-windows-x86_64-setup.exe
       - uses: actions/upload-artifact@v4
         with:
           name: launcher-${{ matrix.platform }}
-          path: umicraft-launcher-*.zip
+          path: |
+            umicraft-launcher-*.zip
+            umicraft-launcher-*-setup.exe
           if-no-files-found: error
 
   publish:
@@ -127,13 +147,17 @@ jobs:
               exit 1
             fi
           done
+          for setup in "umicraft-launcher-$VERSION-windows-x86_64-setup.exe" \
+            umicraft-launcher-windows-x86_64-setup.exe; do
+            [ -s "dist/$setup" ] || { echo "::error::dist/$setup is missing"; exit 1; }
+          done
 
       - name: Create the versioned release
         run: |
           set -euo pipefail
           cd dist
-          sha256sum umicraft-launcher-"$VERSION"-*.zip > SHA256SUMS
-          gh release create "$TAG" umicraft-launcher-"$VERSION"-*.zip SHA256SUMS \
+          sha256sum umicraft-launcher-"$VERSION"-* > SHA256SUMS
+          gh release create "$TAG" umicraft-launcher-"$VERSION"-* SHA256SUMS \
             --repo "$REPO" --verify-tag --latest=false \
             --title "Umicraft launcher $VERSION" \
             --notes "The Umicraft launcher $VERSION. The latest launcher is always at https://github.com/$REPO/releases/tag/launcher."
@@ -146,10 +170,11 @@ jobs:
           if ! gh release view launcher --repo "$REPO" > /dev/null 2>&1; then
             gh release create launcher --repo "$REPO" --latest=false \
               --title "Umicraft launcher (latest)" \
-              --notes "The latest Umicraft launcher. Download the archive for your system, unzip it and run umicraft-launcher."
+              --notes "The latest Umicraft launcher. On Windows, run umicraft-launcher-windows-x86_64-setup.exe; otherwise download the archive for your system, unzip it and run umicraft-launcher."
           fi
           cd dist
-          sha256sum umicraft-launcher-linux-x86_64.zip umicraft-launcher-windows-x86_64.zip > SHA256SUMS
-          gh release upload launcher umicraft-launcher-linux-x86_64.zip \
-            umicraft-launcher-windows-x86_64.zip SHA256SUMS --repo "$REPO" --clobber
+          fixed=(umicraft-launcher-linux-x86_64.zip umicraft-launcher-windows-x86_64.zip
+            umicraft-launcher-windows-x86_64-setup.exe)
+          sha256sum "${fixed[@]}" > SHA256SUMS
+          gh release upload launcher "${fixed[@]}" SHA256SUMS --repo "$REPO" --clobber
           gh release edit launcher --repo "$REPO" --title "Umicraft launcher $VERSION (latest)"

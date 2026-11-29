@@ -30,6 +30,17 @@ manifest format with the client's release tooling.
   font; SIL OFL 1.1 requires its licence with it. Both archives now hold
   `OFL-Inter.txt` beside `LICENSE-MIT` and `LICENSE-APACHE`, and the workflows
   fail on any other file.
+* **Icon.** `assets/app-icon.svg`: the logo, white, on a rounded tile of the
+  launcher's accent colour (`#7C3AED`), so that it reads on light and dark
+  taskbars. It is rasterized to `app-icon.png` (256 px, the window icon) and
+  `app-icon.ico` (16 to 256 px), which `build.rs` links into the Windows
+  executable with `winresource` (MIT), with the version details.
+* **Windows installer.** Inno Setup 6 builds
+  `umicraft-launcher-X.Y.Z-windows-x86_64-setup.exe` from
+  `windows/umicraft-launcher.iss`, published beside the zip archives. Per-user
+  install (no administrator rights, no UAC prompt), Start menu shortcut,
+  optional desktop shortcut, uninstaller, English and French. The uninstaller
+  keeps the data folder, so a reinstall does not download the assets again.
 * **Windows in CI.** `ci.yml` runs clippy and the launcher's tests on
   `windows-latest` on every push.
 * **No signature for the launcher itself.** It is downloaded by hand over
@@ -37,6 +48,12 @@ manifest format with the client's release tooling.
   ed25519 manifests remain the trust path for what the launcher installs.
 
 ## Alternatives
+
+* An MSI (WiX, `cargo-wix`): what companies deploy with group policies, but
+  per-user MSI installs are awkward and WiX needs more to maintain. Inno Setup
+  is free for any use and builds one `.exe` from a short script.
+* No installer, only the zip: the player has to choose a folder and make the
+  shortcut themselves.
 
 * A separate repository: independent versions, but `umicraft-assets` and the
   manifest format would need publishing and syncing across repositories.
@@ -47,4 +64,5 @@ manifest format with the client's release tooling.
 
 * Releasing the launcher is: bump its version, push `launcher-vX.Y.Z`.
 * Raising `UMICRAFT_MIN_LAUNCHER` is meaningful: it names a launcher release.
-* Windows builds are still unsigned: SmartScreen warns on first start.
+* Windows builds and the installer are still unsigned: SmartScreen warns on
+  first start until a code-signing certificate signs both.

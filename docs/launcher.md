@@ -165,7 +165,10 @@ its language; the technical reason inside them (a network or file error) stays
 in English. French uses a no-break space before `:` and `;`, a decimal comma
 and `Mo`.
 
-A release build on Windows opens no console.
+A release build on Windows opens no console. The window's icon is
+`assets/app-icon.png`; on Windows, `build.rs` also links `assets/app-icon.ico`
+and the version details into `umicraft-launcher.exe`, where Explorer, the Start
+menu and shortcuts read them. On Wayland the app id is `umicraft-launcher`.
 
 ## Publishing
 
@@ -208,13 +211,24 @@ from the workspace's. To release it, bump that version, then push the tag
 `launcher-vX.Y.Z`. `launcher-release.yml` runs `ci.yml`, builds the launcher on
 Linux and Windows, and publishes:
 
-* the release `launcher-vX.Y.Z`, with `umicraft-launcher-X.Y.Z-<platform>.zip`
-  and `SHA256SUMS`;
+* the release `launcher-vX.Y.Z`, with `umicraft-launcher-X.Y.Z-<platform>.zip`,
+  the Windows installer `umicraft-launcher-X.Y.Z-windows-x86_64-setup.exe` and
+  `SHA256SUMS`;
 * the rolling release `launcher` (its tag is moved to the commit), with the
-  same archives under fixed names, so these links always serve the latest
+  same files under fixed names, so these links always serve the latest
   launcher:
-  `https://github.com/MATHIP6/umicraft/releases/download/launcher/umicraft-launcher-linux-x86_64.zip`
-  and `…/umicraft-launcher-windows-x86_64.zip`.
+  `https://github.com/MATHIP6/umicraft/releases/download/launcher/umicraft-launcher-windows-x86_64-setup.exe`,
+  `…/umicraft-launcher-linux-x86_64.zip` and `…/umicraft-launcher-windows-x86_64.zip`.
+
+The Windows installer is built with Inno Setup 6 (installed on the runner with
+Chocolatey) from `crates/umicraft-launcher/windows/umicraft-launcher.iss`. It
+installs for the current user, without administrator rights, into
+`%LOCALAPPDATA%\Programs\Umicraft launcher`, adds a Start menu shortcut, an
+optional desktop shortcut and an uninstaller, and speaks English or French.
+Installing a newer version over an older one upgrades it (same `AppId`; never
+change it). The uninstaller leaves `%APPDATA%\umicraft` (clients, assets,
+options) in place. To build it by hand on Windows:
+`ISCC /DVersion=X.Y.Z /DStageDir=<folder with the zip's files> crates\umicraft-launcher\windows\umicraft-launcher.iss`.
 
 Each archive holds exactly the binary, `LICENSE-MIT`, `LICENSE-APACHE` and
 `OFL-Inter.txt`. Neither release takes GitHub's "latest" badge, which stays on

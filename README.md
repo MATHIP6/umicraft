@@ -81,10 +81,15 @@ See the roadmap for the full list.
 
 ### With the launcher (players)
 
-Download the launcher for your system, unzip it and run `umicraft-launcher`:
-
-- Linux x86_64: [umicraft-launcher-linux-x86_64.zip](https://github.com/MATHIP6/umicraft/releases/download/launcher/umicraft-launcher-linux-x86_64.zip)
-- Windows x86_64: [umicraft-launcher-windows-x86_64.zip](https://github.com/MATHIP6/umicraft/releases/download/launcher/umicraft-launcher-windows-x86_64.zip)
+- Windows x86_64: download and run
+  [umicraft-launcher-windows-x86_64-setup.exe](https://github.com/MATHIP6/umicraft/releases/download/launcher/umicraft-launcher-windows-x86_64-setup.exe).
+  It installs for your user only, without administrator rights. The installer
+  is not signed yet: Windows SmartScreen asks for a confirmation ("More info",
+  then "Run anyway"). Without installing:
+  [umicraft-launcher-windows-x86_64.zip](https://github.com/MATHIP6/umicraft/releases/download/launcher/umicraft-launcher-windows-x86_64.zip).
+- Linux x86_64: download
+  [umicraft-launcher-linux-x86_64.zip](https://github.com/MATHIP6/umicraft/releases/download/launcher/umicraft-launcher-linux-x86_64.zip),
+  unzip it and run `umicraft-launcher`.
 
 The launcher installs Umicraft, keeps it up to date on the channel you choose
 (stable, beta or nightly), downloads the official 1.8.8 assets from Mojang on
