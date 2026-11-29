@@ -210,12 +210,15 @@ never reads a manifest whose archive is gone.
 ### Launcher releases (ADR-0101)
 
 The launcher has its own version (`crates/umicraft-launcher/Cargo.toml`), apart
-from the workspace's. To release it, bump that version, then push the tag
-`launcher-vX.Y.Z`. `launcher-release.yml` runs `ci.yml`, builds the launcher on
+from the workspace's. To release it, bump that version, add a
+`<release version="X.Y.Z" date="…"/>` to
+`crates/umicraft-launcher/linux/io.github.MATHIP6.Umicraft.metainfo.xml` (the
+Flatpak build fails without it), then push the tag `launcher-vX.Y.Z`. `launcher-release.yml` runs `ci.yml`, builds the launcher on
 Linux and Windows, and publishes:
 
 * the release `launcher-vX.Y.Z`, with `umicraft-launcher-X.Y.Z-<platform>.zip`,
-  the Windows installer `umicraft-launcher-X.Y.Z-windows-x86_64-setup.exe` and
+  the Windows installer `umicraft-launcher-X.Y.Z-windows-x86_64-setup.exe`, the
+  Flatpak bundle `umicraft-launcher-X.Y.Z-linux-x86_64.flatpak` and
   `SHA256SUMS`;
 * the rolling release `launcher` (its tag is moved to the commit), with the
   same files under fixed names, so these links always serve the latest
@@ -244,7 +247,20 @@ absolute path, quoted by the desktop entry specification) and the icon into
 `$XDG_DATA_HOME/icons/hicolor/`. Running it again updates in place;
 `--uninstall` removes all that and leaves `$XDG_DATA_HOME/umicraft`.
 `ci.yml` runs shellcheck on it and `linux/test-install.sh`, which installs,
-updates and uninstalls in a throwaway home directory. Neither release takes GitHub's "latest" badge, which stays on
+updates and uninstalls in a throwaway home directory.
+
+The Flatpak bundle is built by `crates/umicraft-launcher/linux/flatpak/build.sh
+<version> <output dir>` (also by hand, with `flatpak` and `flatpak-builder`): it
+takes `git archive HEAD`, vendors the crates (`cargo vendor`, as the Flatpak
+build has no network), builds the manifest `io.github.MATHIP6.Umicraft.yml` on
+the freedesktop 26.08 runtime and exports a bundle whose runtime repository is
+Flathub, so `flatpak install` fetches the runtime by itself. Only the launcher
+is in it: the client it installs lives in `~/.var/app/io.github.MATHIP6.Umicraft/`
+and runs in the same sandbox (network, Wayland/X11, GPU, PulseAudio, and
+`~/.minecraft` read-only for an official installation's assets). A bundle is
+not a repository: `flatpak update` does not update it, installing the newer
+file does. Flathub would give updates; the manifest is ready for it, apart from
+`cargo-sources.json`, which Flathub requires instead of `cargo vendor`. Neither release takes GitHub's "latest" badge, which stays on
 the client's stable releases. The launcher's "needs a newer launcher" message
 links to the `launcher` release page. `ci.yml` also runs clippy and the
 launcher's tests on Windows on every push.

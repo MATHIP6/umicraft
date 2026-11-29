@@ -9,6 +9,8 @@
 #     always serves the latest launcher.
 # Neither is marked "latest": that badge stays on the client's stable releases.
 #
+# Linux also gets a Flatpak bundle (linux/flatpak/build.sh), installed with
+# `flatpak install`; it fetches its runtime from Flathub.
 # Windows also gets an installer (windows/umicraft-launcher.iss, Inno Setup):
 # a per-user install with Start menu shortcut and uninstaller.
 #
@@ -122,8 +124,28 @@ jobs:
             umicraft-launcher-*-setup.exe
           if-no-files-found: error
 
+  flatpak:
+    needs: [prepare, checks]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      # The host's cargo vendors the crates; the build itself uses the SDK's.
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder
+      - run: crates/umicraft-launcher/linux/flatpak/build.sh "$VERSION" flatpak-out
+      - run: |
+          cp "flatpak-out/umicraft-launcher-$VERSION-linux-x86_64.flatpak" .
+          cp "umicraft-launcher-$VERSION-linux-x86_64.flatpak" umicraft-launcher-linux-x86_64.flatpak
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-flatpak
+          path: umicraft-launcher-*.flatpak
+          if-no-files-found: error
+
   publish:
-    needs: [prepare, build]
+    needs: [prepare, build, flatpak]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -159,7 +181,9 @@ jobs:
             fi
           done
           for setup in "umicraft-launcher-$VERSION-windows-x86_64-setup.exe" \
-            umicraft-launcher-windows-x86_64-setup.exe; do
+            umicraft-launcher-windows-x86_64-setup.exe \
+            "umicraft-launcher-$VERSION-linux-x86_64.flatpak" \
+            umicraft-launcher-linux-x86_64.flatpak; do
             [ -s "dist/$setup" ] || { echo "::error::dist/$setup is missing"; exit 1; }
           done
 
@@ -181,11 +205,11 @@ jobs:
           if ! gh release view launcher --repo "$REPO" > /dev/null 2>&1; then
             gh release create launcher --repo "$REPO" --latest=false \
               --title "Umicraft launcher (latest)" \
-              --notes "The latest Umicraft launcher. On Windows, run umicraft-launcher-windows-x86_64-setup.exe. On Linux, unzip umicraft-launcher-linux-x86_64.zip and run ./install.sh."
+              --notes "The latest Umicraft launcher. On Windows, run umicraft-launcher-windows-x86_64-setup.exe. On Linux, unzip umicraft-launcher-linux-x86_64.zip and run ./install.sh, or run flatpak install umicraft-launcher-linux-x86_64.flatpak."
           fi
           cd dist
           fixed=(umicraft-launcher-linux-x86_64.zip umicraft-launcher-windows-x86_64.zip
-            umicraft-launcher-windows-x86_64-setup.exe)
+            umicraft-launcher-windows-x86_64-setup.exe umicraft-launcher-linux-x86_64.flatpak)
           sha256sum "${fixed[@]}" > SHA256SUMS
           gh release upload launcher "${fixed[@]}" SHA256SUMS --repo "$REPO" --clobber
           gh release edit launcher --repo "$REPO" --title "Umicraft launcher $VERSION (latest)"

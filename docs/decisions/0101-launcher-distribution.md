@@ -48,6 +48,12 @@ manifest format with the client's release tooling.
   `io.github.MATHIP6.Umicraft` names the menu entry and the icons, and is the
   window's Wayland app id and X11 class, so the desktop shows the icon on the
   running window. It is the id Flathub would require.
+* **Flatpak bundle, no repository yet.** `linux/flatpak/build.sh` builds a
+  `.flatpak` bundle of the launcher (freedesktop 26.08 runtime, vendored
+  crates) published with each launcher release. A bundle has no automatic
+  updates; hosting an OSTree repository (GPG key, pruning, size limits of
+  GitHub Pages) is not worth it while Flathub remains possible, and the owner
+  chose the bundle for now.
 * **Windows in CI.** `ci.yml` runs clippy and the launcher's tests on
   `windows-latest` on every push.
 * **No signature for the launcher itself.** It is downloaded by hand over
@@ -56,6 +62,9 @@ manifest format with the client's release tooling.
 
 ## Alternatives
 
+* Flathub: updates and discoverability, but a public submission and review;
+  the owner keeps it for later.
+* Our own Flatpak repository on GitHub Pages: see the decision above.
 * An MSI (WiX, `cargo-wix`): what companies deploy with group policies, but
   per-user MSI installs are awkward and WiX needs more to maintain. Inno Setup
   is free for any use and builds one `.exe` from a short script.
@@ -69,7 +78,8 @@ manifest format with the client's release tooling.
 
 ## Consequences
 
-* Releasing the launcher is: bump its version, push `launcher-vX.Y.Z`.
+* Releasing the launcher is: bump its version, add its `<release>` to the
+  metainfo file, push `launcher-vX.Y.Z`.
 * Raising `UMICRAFT_MIN_LAUNCHER` is meaningful: it names a launcher release.
 * Windows builds and the installer are still unsigned: SmartScreen warns on
   first start until a code-signing certificate signs both.

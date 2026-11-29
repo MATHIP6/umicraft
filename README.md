@@ -93,6 +93,10 @@ See the roadmap for the full list.
   without root, with an "Umicraft" entry in your applications menu; run it
   again to update, or `./install.sh --uninstall` to remove it. You can also
   skip the script and run `./umicraft-launcher` from the unzipped folder.
+- Linux x86_64, Flatpak: download
+  [umicraft-launcher-linux-x86_64.flatpak](https://github.com/MATHIP6/umicraft/releases/download/launcher/umicraft-launcher-linux-x86_64.flatpak)
+  and run `flatpak install --user umicraft-launcher-linux-x86_64.flatpak`. It
+  is not updated by `flatpak update`: install the new file to update.
 
 The launcher installs Umicraft, keeps it up to date on the channel you choose
 (stable, beta or nightly), downloads the official 1.8.8 assets from Mojang on

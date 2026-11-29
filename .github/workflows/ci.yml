@@ -39,16 +39,18 @@ jobs:
       - run: cargo clippy -p umicraft-launcher --all-targets -- -D warnings
       - run: cargo test -p umicraft-launcher
 
-  # The Linux archive's install script (ADR-0101): lint it, and install,
-  # update and uninstall in a throwaway home directory.
+  # The Linux packaging (ADR-0101): lint the scripts, validate the menu entry
+  # and the AppStream file, and install, update and uninstall with install.sh
+  # in a throwaway home directory. The Flatpak itself is built at release.
   launcher-linux-install:
     name: launcher install script
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y desktop-file-utils
-      - run: shellcheck crates/umicraft-launcher/linux/install.sh crates/umicraft-launcher/linux/test-install.sh
+      - run: sudo apt-get update && sudo apt-get install -y desktop-file-utils appstream
+      - run: shellcheck crates/umicraft-launcher/linux/install.sh crates/umicraft-launcher/linux/test-install.sh crates/umicraft-launcher/linux/flatpak/build.sh
       - run: desktop-file-validate crates/umicraft-launcher/linux/io.github.MATHIP6.Umicraft.desktop
+      - run: appstreamcli validate --no-net crates/umicraft-launcher/linux/io.github.MATHIP6.Umicraft.metainfo.xml
       - run: crates/umicraft-launcher/linux/test-install.sh
 
   # Spec §3 rule 3: no Mojang assets in the repository or in the releases.

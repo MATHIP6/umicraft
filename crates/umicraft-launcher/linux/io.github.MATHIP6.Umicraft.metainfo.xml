@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- The AppStream description of the launcher, installed by the Flatpak
+     (linux/flatpak/). Add a <release> for each launcher version: the Flatpak
+     build fails without one for the version it builds. -->
+<component type="desktop-application">
+  <id>io.github.MATHIP6.Umicraft</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Umicraft</name>
+  <summary>Launcher of an independent client for Minecraft 1.8 servers</summary>
+  <summary xml:lang="fr">Launcher d'un client indépendant pour les serveurs Minecraft 1.8</summary>
+  <developer id="io.github.mathip6">
+    <name>Umicraft</name>
+  </developer>
+  <description>
+    <p>
+      Umicraft is an independent Rust client for Minecraft: Java Edition 1.8
+      servers. It is not affiliated with Mojang Studios or Microsoft, and it is
+      a work in progress.
+    </p>
+    <p>
+      The launcher installs Umicraft, keeps it up to date on the channel you
+      choose (stable, beta or nightly), downloads the official 1.8.8 assets
+      from Mojang on your machine the first time, and starts the game.
+    </p>
+    <p xml:lang="fr">
+      Umicraft est un client indépendant, écrit en Rust, pour les serveurs
+      Minecraft: Java Edition 1.8. Il n'est pas affilié à Mojang Studios ni à
+      Microsoft, et il est en cours de développement.
+    </p>
+    <p xml:lang="fr">
+      Le launcher installe Umicraft, le tient à jour sur le canal choisi
+      (stable, bêta ou nightly), télécharge la première fois les ressources
+      officielles 1.8.8 depuis Mojang sur votre machine, et lance le jeu.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.MATHIP6.Umicraft.desktop</launchable>
+  <url type="homepage">https://github.com/MATHIP6/umicraft</url>
+  <url type="bugtracker">https://github.com/MATHIP6/umicraft/issues</url>
+  <categories>
+    <category>Game</category>
+  </categories>
+  <content_rating type="oars-1.1">
+    <content_attribute id="violence-fantasy">mild</content_attribute>
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-11-28"/>
+  </releases>
+</component>
