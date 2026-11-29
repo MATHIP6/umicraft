@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Umicraft
+GenericName=Game launcher
+GenericName[fr]=Lanceur de jeu
+Comment=Install, update and start Umicraft, a client for Minecraft 1.8 servers
+Comment[fr]=Installe, met à jour et lance Umicraft, un client pour les serveurs Minecraft 1.8
+Exec=umicraft-launcher
+Icon=io.github.MATHIP6.Umicraft
+Terminal=false
+Categories=Game;
+Keywords=minecraft;launcher;
+StartupNotify=true
+StartupWMClass=io.github.MATHIP6.Umicraft

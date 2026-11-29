@@ -168,7 +168,10 @@ and `Mo`.
 A release build on Windows opens no console. The window's icon is
 `assets/app-icon.png`; on Windows, `build.rs` also links `assets/app-icon.ico`
 and the version details into `umicraft-launcher.exe`, where Explorer, the Start
-menu and shortcuts read them. On Wayland the app id is `umicraft-launcher`.
+menu and shortcuts read them. The application id `io.github.MATHIP6.Umicraft`
+is the Wayland app id, the X11 WM_CLASS, the name of
+`linux/io.github.MATHIP6.Umicraft.desktop` and of the installed icons, and the
+Flatpak id: the desktop finds the icon of a running window by it.
 
 ## Publishing
 

@@ -31,9 +31,10 @@ const PROGRESS_REFRESH: Duration = Duration::from_millis(100);
 pub fn viewport() -> ViewportBuilder {
     ViewportBuilder::default()
         .with_title("Umicraft launcher")
-        // The Wayland app id: desktop environments match it to the
-        // `.desktop` file's name for the icon and the window grouping.
-        .with_app_id("umicraft-launcher")
+        // The Wayland app id and the X11 WM_CLASS: desktop environments match
+        // them to `linux/io.github.MATHIP6.Umicraft.desktop` (its name and its
+        // StartupWMClass) for the taskbar icon. Also the Flatpak id.
+        .with_app_id("io.github.MATHIP6.Umicraft")
         .with_inner_size(theme::WINDOW_SIZE)
         .with_min_inner_size(theme::WINDOW_SIZE)
         .with_max_inner_size(theme::WINDOW_SIZE)
