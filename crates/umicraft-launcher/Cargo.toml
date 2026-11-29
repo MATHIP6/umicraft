@@ -4,7 +4,7 @@ description = "Launcher: installs the Umicraft client, updates it from signed st
 # Its own version, apart from the client's: launcher releases are tagged
 # launcher-vX.Y.Z (ADR-0101), and min_launcher in the channel manifests
 # compares against it.
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
