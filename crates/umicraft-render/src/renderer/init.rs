@@ -13,13 +13,13 @@ use super::pipelines::{
     TerrainPipelineState, TERRAIN_WGSL,
 };
 use super::resources;
-use super::submit;
 use super::surface::{
     create_depth, create_offscreen, present_mode, request_adapter, request_device,
     FRAME_LATENCY_UNCONSTRAINED,
 };
 use super::textures::{create_font_bind_group, create_terrain_bind_group};
 use super::Renderer;
+use super::{submit, uploads};
 use super::{DEFAULT_MIPMAP_LEVELS, OVERLAY_MIN_BYTES};
 use crate::adapter::AdapterSummary;
 use crate::batch_buffer::BatchBuffer;
@@ -394,6 +394,7 @@ impl Renderer {
         let world_glint = WorldGlint::new(&device, &terrain_layout, format);
 
         let gpu_timer = GpuTimer::new(&device, &queue);
+        let uploads = std::sync::Mutex::new(uploads::Uploads::new(&device));
         Ok(Self {
             adapter,
             gpu_timer,
@@ -426,6 +427,7 @@ impl Renderer {
             cave_graph: CaveGraph::default(),
             cave_culling: true,
             cave_changed: Vec::new(),
+            uploads,
             chunks_version: 0,
             visible_key: None,
             visible_layers: LayerSet::default(),

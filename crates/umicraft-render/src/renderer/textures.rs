@@ -442,19 +442,20 @@ impl Renderer {
         let Some((texture, width, height)) = &self.official_blocks else {
             return false;
         };
-        let expected = u64::from(*width) * u64::from(*height) * 4;
+        let (width, height) = (*width, *height);
+        let expected = u64::from(width) * u64::from(height) * 4;
         if layer >= texture.depth_or_array_layers() || pixels.len() as u64 != expected {
             return false;
         }
         // An animation frame replaces the whole mip chain of the layer, as
-        // `TextureAtlasSprite.updateAnimation` uploads every level.
-        let levels = texture.mip_level_count() - 1;
-        for (index, mip) in mipmap::generate_chain(pixels, *width, *height, levels)
-            .iter()
-            .enumerate()
-        {
-            let level = index as u32 + 1;
-            self.queue.write_texture(
+        // `TextureAtlasSprite.updateAnimation` uploads every level. The copies
+        // are staged for the next frame encoder (P3-1c).
+        let mips = mipmap::generate_chain(pixels, width, height, texture.mip_level_count() - 1);
+        let chain = std::iter::once(pixels).chain(mips.iter().map(Vec::as_slice));
+        let mut uploads = self.uploads();
+        for (level, data) in (0..).zip(chain) {
+            let (level_width, level_height) = ((width >> level).max(1), (height >> level).max(1));
+            uploads.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture,
                     mip_level: level,
@@ -465,42 +466,16 @@ impl Renderer {
                     },
                     aspect: wgpu::TextureAspect::All,
                 },
-                mip,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some((width >> level).max(1) * 4),
-                    rows_per_image: Some((height >> level).max(1)),
-                },
+                data,
+                level_width * 4,
+                level_height,
                 wgpu::Extent3d {
-                    width: (width >> level).max(1),
-                    height: (height >> level).max(1),
+                    width: level_width,
+                    height: level_height,
                     depth_or_array_layers: 1,
                 },
             );
         }
-        self.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: 0,
-                    y: 0,
-                    z: layer,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
-            pixels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 4),
-                rows_per_image: Some(*height),
-            },
-            wgpu::Extent3d {
-                width: *width,
-                height: *height,
-                depth_or_array_layers: 1,
-            },
-        );
         true
     }
 

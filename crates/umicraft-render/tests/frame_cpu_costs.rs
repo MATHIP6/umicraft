@@ -118,6 +118,26 @@ fn per_frame_cpu_costs() {
             .expect("render");
     });
 
+    // One tick of block animations (perf 3, P3-1c): nine 16x16 layers with
+    // their mip chains, as `TextureAnimator` writes them, then a frame that
+    // records their copies (alone they would only pile up in the belt).
+    let (side, layer_count) = (16, 256);
+    renderer
+        .set_block_atlas(
+            side,
+            side,
+            layer_count,
+            &vec![128; (side * side * 4 * layer_count) as usize],
+        )
+        .expect("block atlas");
+    let frame_pixels = vec![200; (side * side * 4) as usize];
+    let render_and_tick = micros(|| {
+        for layer in 0..9 {
+            renderer.write_block_layer(layer, &frame_pixels);
+        }
+        renderer.render(&camera, &overlay).expect("render");
+    });
+
     // The tessellation alone, which a cache would save while the list is the
     // same as the last frame's.
     let mut pass = umicraft_render::UiPass::new(WIDTH, HEIGHT);
@@ -137,4 +157,5 @@ fn per_frame_cpu_costs() {
     println!("set_nametags (8 tags)                  {nametags:8.1} us");
     println!("render, no UI list                     {plain:8.1} us");
     println!("render_with_ui (180 commands)          {with_ui:8.1} us");
+    println!("render + one animation tick            {render_and_tick:8.1} us");
 }

@@ -249,11 +249,8 @@ impl Renderer {
                 let view = frame
                     .texture
                     .create_view(&wgpu::TextureViewDescriptor::default());
-                let mut encoder =
-                    self.device
-                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                            label: Some("frame encoder"),
-                        });
+                // Holds the copies staged since the last frame, before the passes.
+                let mut encoder = self.uploads().frame_encoder();
                 self.begin_gpu_timing();
                 self.draw(&view, overlay, &mut encoder, sky_state);
                 let encode_us = encode_start.elapsed().as_micros().min(u128::from(u32::MAX)) as u32;
@@ -323,11 +320,7 @@ impl Renderer {
         let Some(target) = self.offscreen.as_ref() else {
             return Err(RenderError::NotOffscreen);
         };
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("offscreen encoder"),
-            });
+        let mut encoder = self.uploads().frame_encoder();
         self.draw(&target.view, overlay, &mut encoder, sky_state);
         self.resolve_gpu_timing(&mut encoder);
         self.queue.submit_later(Job {
