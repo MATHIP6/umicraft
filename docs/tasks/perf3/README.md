@@ -1,6 +1,6 @@
 # Perf 3 — Terrain at high render distance (lessons from Horizon)
 
-Status: **phase 0 done except P3-0d** (2026-11-29); baselines in `docs/perf-log.md`. Follows F2
+Status: **phase 0 done except P3-0d** (2026-11-29); **phase 1 done** (2026-11-30: P3-1b, P3-1c, P3-1d kept, P3-1a not kept); numbers in `docs/perf-log.md`. Follows F2
 (`docs/tasks/f2/README.md`) and perf 2 (`docs/tasks/perf2/README.md`).
 An ADR is due before phase 2 starts (it reverses the "not done" of F2-4c and F2-3c).
 
