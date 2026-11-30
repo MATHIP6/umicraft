@@ -17,6 +17,11 @@
 //! alternating A/B run comes from Horizon's public benchmark documentation
 //! (`docs/sources.md`); the code is our own.
 //!
+//! Each frame waits for the GPU before the next starts, so a frame's time is
+//! its CPU and GPU work added. With `--bench-pipelined` a frame waits only for
+//! the GPU work of the frame before it, as a swapchain with a latency of one
+//! does: the frame time is then the larger of the two, as in a game.
+//!
 //! The A/B run holds the camera at the end of the flight, turning slowly, and
 //! times blocks of frames in the order B A A B, repeated, with the first
 //! seconds after each switch left out. Each pair holds one block of each arm
@@ -213,6 +218,9 @@ struct Bench {
     camera: Camera,
     overlay: Overlay,
     reach: i32,
+    /// Overlap a frame's CPU work with the previous frame's GPU work, as a
+    /// game does, instead of waiting for the GPU after every frame.
+    pipelined: bool,
 }
 
 impl Bench {
@@ -260,7 +268,11 @@ impl Bench {
         let render_start = Instant::now();
         self.renderer.render(&self.camera, &self.overlay)?;
         let render_ms = render_start.elapsed().as_secs_f32() * 1000.0;
-        self.renderer.wait_idle();
+        if self.pipelined {
+            self.renderer.wait_previous_frame();
+        } else {
+            self.renderer.wait_idle();
+        }
         let draws = self.renderer.draw_calls();
         Ok(FrameSample {
             frame_ms: begin.elapsed().as_secs_f32() * 1000.0,
@@ -365,6 +377,7 @@ pub fn run(args: &Args) -> Result<(), ClientError> {
         camera,
         overlay: Overlay::new(args.width, args.height),
         reach,
+        pipelined: args.bench_pipelined,
     };
 
     let settle = bench.settle()?;
@@ -386,10 +399,26 @@ pub fn run(args: &Args) -> Result<(), ClientError> {
     let mut text = String::new();
     let _ = writeln!(
         text,
-        "bench flight: view distance {reach}, {}x{}, origin {}, {FLIGHT_BLOCKS} blocks at {FLIGHT_SPEED} blocks/s, {workers} mesh workers",
-        args.width, args.height, args.bench_origin,
+        "bench flight: view distance {reach}, {}x{}, origin {}, {FLIGHT_BLOCKS} blocks at {FLIGHT_SPEED} blocks/s, {workers} mesh workers, {}",
+        args.width,
+        args.height,
+        args.bench_origin,
+        if args.bench_pipelined {
+            "pipelined (one frame in flight)"
+        } else {
+            "serial (GPU waited every frame)"
+        },
     );
-    let _ = writeln!(text, "adapter: {}", bench.renderer.adapter().name);
+    let _ = writeln!(
+        text,
+        "adapter: {}, submit thread {}",
+        bench.renderer.adapter().name,
+        if bench.renderer.submit_threaded() {
+            "on"
+        } else {
+            "off"
+        }
+    );
     let _ = writeln!(
         text,
         "world: {} columns generated in {gen_ms:.0} ms, start view meshed in {:.0} ms",

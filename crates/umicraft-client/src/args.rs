@@ -142,6 +142,9 @@ options:
   --bench-ab SWITCH   with --bench-flight: then compare SWITCH off and on in
                       alternating blocks (B A A B) at the end of the flight;
                       SWITCH: cave-culling
+  --bench-pipelined   with --bench-flight: overlap each frame's CPU work with the
+                      previous frame's GPU work, as a game does, instead of
+                      waiting for the GPU after every frame
   --entity-demo       mesh and report the M8 acceptance entities (Steve, Alex,
                       Zombie, Cow, Item); no server or GPU unless --screenshot is given
   --mob NAME          render a single mob by name (e.g. creeper, zombie, cow, or 'list')
@@ -289,6 +292,9 @@ pub struct Args {
     pub bench_flight: bool,
     /// The renderer switch `--bench-ab` compares after the flight (P3-0b).
     pub bench_ab: Option<crate::demos::bench_flight::BenchSwitch>,
+    /// Whether `--bench-flight` keeps one frame in flight on the GPU instead
+    /// of waiting for it after every frame.
+    pub bench_pipelined: bool,
     /// Whether the server-less M8 entity acceptance run is requested.
     pub entity_demo: bool,
     /// Specific mob name to view or screenshot in entity demo (e.g. "creeper", "cow").
@@ -393,6 +399,7 @@ impl Args {
         let mut bench_workers = 0_u8;
         let mut bench_flight = false;
         let mut bench_ab = None;
+        let mut bench_pipelined = false;
         let mut entity_demo = false;
         let mut mob = None;
         let mut dump_mobs = None;
@@ -529,6 +536,12 @@ impl Args {
                     bench_flight = true;
                     bench_scene = true;
                     index += 2;
+                }
+                "--bench-pipelined" => {
+                    bench_pipelined = true;
+                    bench_flight = true;
+                    bench_scene = true;
+                    index += 1;
                 }
                 "--bench-no-cave-culling" => {
                     bench_no_cave_culling = true;
@@ -713,6 +726,7 @@ impl Args {
             bench_workers,
             bench_flight,
             bench_ab,
+            bench_pipelined,
             entity_demo,
             mob,
             dump_mobs,
@@ -1146,6 +1160,8 @@ mod tests {
             Some(crate::demos::bench_flight::BenchSwitch::CaveCulling)
         );
         assert!(Args::parse(&words(&["--bench-ab", "warp-drive"])).is_err());
+        let args = Args::parse(&words(&["--bench-pipelined"])).expect("pipelined flight");
+        assert!(args.bench_pipelined && args.bench_flight);
         assert!(Args::parse(&words(&["--bench-ab"])).is_err());
     }
 

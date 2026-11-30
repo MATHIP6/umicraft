@@ -37,6 +37,14 @@ impl Renderer {
         self.weather.vertex_count()
     }
 
+    /// Whether frames are submitted and presented on the submit thread
+    /// (perf 3, P3-1b); `false` with `UMICRAFT_SUBMIT_THREAD=0` or when the
+    /// thread could not start or has stopped.
+    #[must_use]
+    pub fn submit_threaded(&self) -> bool {
+        self.queue.is_threaded()
+    }
+
     /// Returns the presentation duration of the last rendered frame in microseconds.
     #[must_use]
     pub fn presentation_time_us(&self) -> u32 {

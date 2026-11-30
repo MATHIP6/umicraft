@@ -66,6 +66,7 @@ mod readback;
 mod resources;
 mod scene;
 mod stats;
+mod submit;
 mod surface;
 mod terrain;
 #[cfg(test)]
@@ -205,7 +206,8 @@ pub struct Renderer {
     /// The last captured frame, waiting for [`Renderer::take_capture`].
     captured: Option<Result<Image, RenderError>>,
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    /// The queue; frames are submitted and presented on its thread (P3-1b).
+    queue: submit::SubmitQueue,
     width: u32,
     height: u32,
     depth_view: wgpu::TextureView,
@@ -422,4 +424,18 @@ pub struct Renderer {
     last_present_us: std::cell::Cell<u32>,
     /// Frame pacing and swapchain diagnostics tracker.
     frame_pacing: FramePacingTracker,
+    /// The frame in flight resolved GPU timestamps: map them once it lands.
+    timer_awaits_submit: bool,
+    /// The render thread's part of the frame in flight's pacing record.
+    pending_present: Option<PendingPresent>,
+    /// The GPU submission of the last frame that landed.
+    previous_submission: Option<wgpu::SubmissionIndex>,
+}
+
+/// What the render thread measured of a frame handed to the submit thread;
+/// the rest comes back in its [`submit::Landing`].
+#[derive(Debug, Clone, Copy)]
+struct PendingPresent {
+    acquire_us: u32,
+    encode_us: u32,
 }

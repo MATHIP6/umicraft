@@ -5,8 +5,9 @@
 
 use umicraft_ui::DrawList;
 
-use super::Renderer;
+use super::submit::Job;
 use super::{CameraUniform, HAND_FOG_FREE, OVERLAY_MIN_BYTES};
+use super::{PendingPresent, Renderer};
 use crate::camera::Camera;
 use crate::dynamic_lights;
 use crate::error::RenderError;
@@ -223,6 +224,8 @@ impl Renderer {
         sky_state: &SkyState,
     ) -> Result<(), RenderError> {
         umicraft_core::profile_scope!("render_window");
+        // The previous frame is presented before this one takes a texture.
+        self.land();
         let acquire_start = std::time::Instant::now();
         let frame = {
             let surface = self
@@ -254,33 +257,36 @@ impl Renderer {
                 self.begin_gpu_timing();
                 self.draw(&view, overlay, &mut encoder, sky_state);
                 let encode_us = encode_start.elapsed().as_micros().min(u128::from(u32::MAX)) as u32;
-
-                let submit_start = std::time::Instant::now();
-                self.submit_timed(encoder);
-                let submit_us = submit_start.elapsed().as_micros().min(u128::from(u32::MAX)) as u32;
-
-                self.capture_frame(&frame.texture);
-                if let Some(window) = &self.window {
-                    window.pre_present_notify();
-                }
-                let present_start = std::time::Instant::now();
-                self.queue.present(frame);
-                let present_now = std::time::Instant::now();
-                let present_us = present_now
-                    .saturating_duration_since(present_start)
-                    .as_micros()
-                    .min(u128::from(u32::MAX)) as u32;
-                self.last_present_us.set(present_us);
-
-                self.frame_pacing.record_present(
-                    present_now,
+                self.resolve_gpu_timing(&mut encoder);
+                self.pending_present = Some(PendingPresent {
                     acquire_us,
                     encode_us,
-                    submit_us,
-                    present_us,
-                );
+                });
+                let window = self.window.clone();
+                if self.capture_requested && self.can_capture() {
+                    // The copy must follow the frame's commands and precede its present.
+                    self.queue.submit_later(Job {
+                        encoder: Some(encoder),
+                        frame: None,
+                        window: None,
+                    });
+                    self.capture_frame(&frame.texture);
+                    self.queue.submit_later(Job {
+                        encoder: None,
+                        frame: Some(frame),
+                        window,
+                    });
+                } else {
+                    self.queue.submit_later(Job {
+                        encoder: Some(encoder),
+                        frame: Some(frame),
+                        window,
+                    });
+                }
                 if suboptimal {
                     self.frame_pacing.suboptimal_count += 1;
+                    // Reconfigure once the texture is presented and gone.
+                    self.queue.wait();
                     self.reconfigure_surface()?;
                 }
                 Ok(())
@@ -312,6 +318,7 @@ impl Renderer {
         overlay: &Overlay,
         sky_state: &SkyState,
     ) -> Result<(), RenderError> {
+        self.land();
         self.begin_gpu_timing();
         let Some(target) = self.offscreen.as_ref() else {
             return Err(RenderError::NotOffscreen);
@@ -322,8 +329,12 @@ impl Renderer {
                 label: Some("offscreen encoder"),
             });
         self.draw(&target.view, overlay, &mut encoder, sky_state);
-        self.submit_timed(encoder);
-        self.last_present_us.set(0);
+        self.resolve_gpu_timing(&mut encoder);
+        self.queue.submit_later(Job {
+            encoder: Some(encoder),
+            frame: None,
+            window: None,
+        });
         Ok(())
     }
 
@@ -333,14 +344,40 @@ impl Renderer {
         }
     }
 
-    /// Submits the frame and collects the finished GPU timings.
-    fn submit_timed(&mut self, mut encoder: wgpu::CommandEncoder) {
+    /// Writes the frame's GPU timestamps into its readback slot; the slot is
+    /// mapped once the frame lands ([`Renderer::land`]).
+    fn resolve_gpu_timing(&mut self, encoder: &mut wgpu::CommandEncoder) {
         if let Some(timer) = self.gpu_timer.as_mut() {
-            timer.resolve(&mut encoder);
+            timer.resolve(encoder);
+            self.timer_awaits_submit = true;
         }
-        self.queue.submit(Some(encoder.finish()));
-        if let Some(timer) = self.gpu_timer.as_mut() {
-            timer.after_submit(&self.device);
+    }
+
+    /// Waits for the frame in flight and collects what it left: its GPU
+    /// timestamps (mapped now that their copy is submitted) and its pacing
+    /// record.
+    fn land(&mut self) {
+        let landing = self.queue.take_landing();
+        if std::mem::take(&mut self.timer_awaits_submit) {
+            if let Some(timer) = self.gpu_timer.as_mut() {
+                timer.after_submit(&self.device);
+            }
+        }
+        let Some(landing) = landing else {
+            return;
+        };
+        self.last_present_us.set(landing.present_us);
+        if landing.submission.is_some() {
+            self.previous_submission = landing.submission;
+        }
+        if let Some(pending) = self.pending_present.take() {
+            self.frame_pacing.record_present(
+                landing.done_at,
+                pending.acquire_us,
+                pending.encode_us,
+                landing.submit_us,
+                landing.present_us,
+            );
         }
     }
 
@@ -350,9 +387,24 @@ impl Renderer {
         }
     }
 
+    /// Blocks until the GPU finished the frame before the one just rendered,
+    /// as a swapchain with a frame latency of one does: the CPU work of a
+    /// frame overlaps the GPU work of the previous one. For benchmarks that
+    /// measure frames as a game draws them (`--bench-pipelined`).
+    pub fn wait_previous_frame(&self) {
+        if let Some(index) = self.previous_submission.clone() {
+            // A failed poll means the device is lost; the next draw reports it.
+            let _ = self.device.poll(wgpu::PollType::Wait {
+                submission_index: Some(index),
+                timeout: None,
+            });
+        }
+    }
+
     /// Blocks until the GPU finished every submitted frame, for benchmarks
     /// that time a whole frame.
     pub fn wait_idle(&self) {
+        self.queue.wait();
         // A failed poll means the device is lost; the next draw reports it.
         let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
     }

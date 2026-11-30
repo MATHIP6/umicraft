@@ -13,6 +13,7 @@ use super::pipelines::{
     TerrainPipelineState, TERRAIN_WGSL,
 };
 use super::resources;
+use super::submit;
 use super::surface::{
     create_depth, create_offscreen, present_mode, request_adapter, request_device,
     FRAME_LATENCY_UNCONSTRAINED,
@@ -403,7 +404,7 @@ impl Renderer {
             capture_requested: false,
             captured: None,
             device,
-            queue,
+            queue: submit::SubmitQueue::new(queue, submit::SubmitQueue::threaded_from_env()),
             width,
             height,
             depth_view,
@@ -516,6 +517,9 @@ impl Renderer {
             last_draw_calls: std::cell::Cell::new(DrawCallStats::default()),
             last_present_us: std::cell::Cell::new(0),
             frame_pacing: FramePacingTracker::new(),
+            timer_awaits_submit: false,
+            pending_present: None,
+            previous_submission: None,
         })
     }
 }
