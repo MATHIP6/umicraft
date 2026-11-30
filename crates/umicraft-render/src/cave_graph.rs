@@ -5,16 +5,15 @@
 //!
 //! A flood fill from the camera section. It crosses a face of a section only if
 //! the section's [`Connectivity`] joins the face the fill entered by to that face
-//! (the camera section may be left through any face). A section is reached per
-//! face it can be entered by, so a section visible through a side door is not
-//! lost because a first path was closed. Missing chunks are open.
+//! (the camera section may be left through any face). Each face of a section is
+//! crossed once, whichever entry opened it, so a section visible through a side
+//! door is not lost because a first path was closed, and an open section is not
+//! walked again for every face it is entered by. Missing chunks are open.
 //!
 //! The fill is not limited by the frustum, which is more conservative than
 //! vanilla's `RenderGlobal.setupTerrain`, and does not forbid turning back, which
 //! only reveals more. The result is cached until the camera changes section or
 //! a mesh is uploaded or removed.
-
-use std::collections::VecDeque;
 
 use umicraft_mesh::visibility::Connectivity;
 use umicraft_world::ChunkPos;
@@ -31,8 +30,8 @@ const STEPS: [(i32, i32, i32); 6] = [
     (0, 0, -1),
     (0, 0, 1),
 ];
-/// "Entered from nowhere": the camera section.
-const START: usize = 6;
+/// Every face (a bit per face).
+const ALL_FACES: u8 = 0b11_1111;
 
 /// What the fill was computed for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,20 +44,22 @@ struct Key {
 /// The cached result of the fill: a mask of visible sections per chunk of the
 /// square of `2 * reach + 1` chunks around the camera.
 #[derive(Default)]
-pub(crate) struct CaveGraph {
+pub struct CaveGraph {
     /// The visible sections of each chunk of the square, row by row.
     visible: Vec<u16>,
     /// The south-west chunk of the square.
     corner: (i32, i32),
     side: i32,
     key: Option<Key>,
-    /// Faces each section was already entered by (a bit per face), to visit it
-    /// once per face; indexed like [`CaveGraph::cell`].
-    entered: Vec<u8>,
-    queue: VecDeque<(usize, usize)>,
-    /// Reusable per-column connectivity snapshot buffer so [`CaveGraph::fill`]
-    /// never allocates on the heap after the initial warmup.
-    known: Vec<Option<[Connectivity; SECTIONS]>>,
+    /// Faces each section was already left by (a bit per face), so each face
+    /// of a section is crossed once; indexed column, then section.
+    taken: Vec<u8>,
+    /// Sections to leave, by grid cell `(dx, section, dz)`, and the faces to
+    /// leave them by. A stack: what is reached does not depend on the order.
+    pending: Vec<((i32, i32, i32), u8)>,
+    /// The connectivity of each section (`None`: its chunk has no mesh),
+    /// indexed column, then section; kept so a fill does not allocate.
+    known: Vec<Option<Connectivity>>,
 }
 
 impl CaveGraph {
@@ -66,7 +67,7 @@ impl CaveGraph {
     /// the camera section, `reach` (in chunks) or `version` (bumped when meshes
     /// change) changed. `connectivity` answers for a chunk or `None` when it has
     /// no mesh (treated as open).
-    pub(crate) fn update<'a>(
+    pub fn update<'a>(
         &mut self,
         camera: (f64, f64, f64),
         reach: i32,
@@ -92,18 +93,13 @@ impl CaveGraph {
 
     /// The visible sections of chunk `pos` (bit `s` = section `s`); `0` outside
     /// the square or when nothing of it can be seen.
-    pub(crate) fn mask(&self, pos: ChunkPos) -> u16 {
+    pub fn mask(&self, pos: ChunkPos) -> u16 {
         let (dx, dz) = (pos.x - self.corner.0, pos.z - self.corner.1);
         if (0..self.side).contains(&dx) && (0..self.side).contains(&dz) {
             self.visible[(dz * self.side + dx) as usize]
         } else {
             0
         }
-    }
-
-    /// The index of section `sy` of the chunk at grid cell `(dx, dz)`.
-    fn cell(&self, dx: i32, sy: i32, dz: i32) -> usize {
-        ((dz * self.side + dx) as usize) * SECTIONS + sy as usize
     }
 
     fn fill<'a>(
@@ -117,50 +113,61 @@ impl CaveGraph {
         let columns = (self.side * self.side) as usize;
         self.visible.clear();
         self.visible.resize(columns, 0);
-        self.entered.clear();
-        self.entered.resize(columns * SECTIONS, 0);
-        self.queue.clear();
-        // One lookup per chunk, not per section, reusing the retained buffer.
+        self.taken.clear();
+        self.taken.resize(columns * SECTIONS, 0);
+        self.pending.clear();
+        // One lookup per chunk, not per section.
         self.known.clear();
-        self.known.extend((0..self.side * self.side).map(|index| {
+        for index in 0..self.side * self.side {
             let (dx, dz) = (index % self.side, index / self.side);
-            connectivity(ChunkPos::new(self.corner.0 + dx, self.corner.1 + dz)).copied()
-        }));
-        let first = self.cell(reach, start.1, reach);
-        self.queue.push_back((first, START));
-        while let Some((index, entry)) = self.queue.pop_front() {
-            let (column, sy) = (index / SECTIONS, (index % SECTIONS) as i32);
-            let (dx, dz) = ((column as i32) % self.side, (column as i32) / self.side);
-            let here = self.known[column].map(|all| all[sy as usize]);
-            if here.is_some() {
-                self.visible[column] |= 1 << sy;
+            match connectivity(ChunkPos::new(self.corner.0 + dx, self.corner.1 + dz)) {
+                Some(all) => self.known.extend(all.iter().copied().map(Some)),
+                None => self.known.extend([None; SECTIONS]),
             }
+        }
+        self.enter((reach, start.1, reach), None);
+        while let Some((at, exits)) = self.pending.pop() {
             for (face, step) in STEPS.iter().enumerate() {
-                let open = entry == START || here.is_none_or(|conn| conn.connects(entry, face));
-                if !open {
+                if exits >> face & 1 == 0 {
                     continue;
                 }
-                let (nx, ny, nz) = (dx + step.0, sy + step.1, dz + step.2);
-                let inside = (0..SECTIONS as i32).contains(&ny)
-                    && (0..self.side).contains(&nx)
-                    && (0..self.side).contains(&nz);
-                if !inside {
-                    continue;
-                }
-                let entered_by = face ^ 1;
-                let next = self.cell(nx, ny, nz);
-                if self.entered[next] >> entered_by & 1 == 0 {
-                    self.entered[next] |= 1 << entered_by;
-                    self.queue.push_back((next, entered_by));
+                let next = (at.0 + step.0, at.1 + step.1, at.2 + step.2);
+                let inside = (0..SECTIONS as i32).contains(&next.1)
+                    && (0..self.side).contains(&next.0)
+                    && (0..self.side).contains(&next.2);
+                if inside {
+                    self.enter(next, Some(face ^ 1));
                 }
             }
+        }
+    }
+
+    /// Enters the section at grid cell `at` by face `entry` (`None`: the
+    /// camera section, left through any face). Marks it visible and queues
+    /// the faces this entry opens that no earlier entry took: a fully open
+    /// section is queued once, not once per face it is entered by.
+    fn enter(&mut self, at: (i32, i32, i32), entry: Option<usize>) {
+        let column = (at.2 * self.side + at.0) as usize;
+        let index = column * SECTIONS + at.1 as usize;
+        let here = self.known[index];
+        if here.is_some() {
+            self.visible[column] |= 1 << at.1;
+        }
+        let exits = match (here, entry) {
+            (Some(conn), Some(entry)) => conn.exits(entry),
+            _ => ALL_FACES,
+        };
+        let new = exits & !self.taken[index];
+        if new != 0 {
+            self.taken[index] |= new;
+            self.pending.push((at, new));
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, VecDeque};
 
     use super::*;
 
@@ -216,6 +223,80 @@ mod tests {
         let seen = visible(&[(0, 0)], (8.0, 8.0, 8.0));
         assert!(seen.contains_key(&ChunkPos::new(1, 0)));
         assert!(seen.contains_key(&ChunkPos::new(-1, 0)));
+    }
+
+    /// The fill as first written (F2-3d): a section is walked once per face
+    /// it is entered by. Kept to check the faster fill sees the same.
+    fn reference_masks(
+        map: &HashMap<ChunkPos, [Connectivity; SECTIONS]>,
+        camera: (i32, i32, i32),
+        reach: i32,
+    ) -> HashMap<ChunkPos, u16> {
+        let mut entered = HashMap::new();
+        let mut seen: HashMap<ChunkPos, u16> = HashMap::new();
+        let mut queue = VecDeque::from([(camera, None::<usize>)]);
+        while let Some(((x, y, z), entry)) = queue.pop_front() {
+            let here = map.get(&ChunkPos::new(x, z)).map(|all| all[y as usize]);
+            if here.is_some() {
+                *seen.entry(ChunkPos::new(x, z)).or_default() |= 1 << y;
+            }
+            for (face, step) in STEPS.iter().enumerate() {
+                let open = match (entry, here) {
+                    (Some(entry), Some(conn)) => conn.connects(entry, face),
+                    _ => true,
+                };
+                let next = (x + step.0, y + step.1, z + step.2);
+                let inside = (0..SECTIONS as i32).contains(&next.1)
+                    && (next.0 - camera.0).abs() <= reach
+                    && (next.2 - camera.2).abs() <= reach;
+                if open && inside && entered.insert((next, face ^ 1), ()).is_none() {
+                    queue.push_back((next, Some(face ^ 1)));
+                }
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn the_fill_sees_what_the_reference_fill_sees_with_partial_connectivity() {
+        let mut seed = 0x2545_F491_u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        for round in 0..20 {
+            let reach = 2 + round % 4;
+            let mut map = HashMap::new();
+            for x in -reach..=reach {
+                for z in -reach..=reach {
+                    let mut sections = [Connectivity::OPEN; SECTIONS];
+                    for section in &mut sections {
+                        *section = match next() % 4 {
+                            0 => Connectivity::OPEN,
+                            1 => Connectivity::CLOSED,
+                            // Any faces joined, even one-way: both fills
+                            // must agree on every input, not only real ones.
+                            _ => Connectivity::from_exits(std::array::from_fn(|_| {
+                                (next() & 0b11_1111) as u8
+                            })),
+                        };
+                    }
+                    map.insert(ChunkPos::new(x, z), sections);
+                }
+            }
+            let y = (next() % SECTIONS as u32) as i32;
+            let mut graph = CaveGraph::default();
+            graph.update((8.0, f64::from(y) * 16.0 + 8.0, 8.0), reach, 1, |pos| {
+                map.get(&pos)
+            });
+            let expected = reference_masks(&map, (0, y, 0), reach);
+            for pos in map.keys() {
+                let want = expected.get(pos).copied().unwrap_or(0);
+                assert_eq!(graph.mask(*pos), want, "round {round}, chunk {pos:?}");
+            }
+        }
     }
 
     #[test]

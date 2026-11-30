@@ -46,6 +46,10 @@ over vanilla in dense and underground scenes.
      by the frustum, which is more conservative than vanilla.
    - The result is cached until the camera changes section or a mesh is uploaded
      or removed.
+   - Update 2026-11-30 (perf 3, P3-1d): each face of a section is crossed once,
+     whichever entry opened it, instead of the section being walked once per face
+     it is entered by. The visible set is the same (a test compares it with the
+     first fill on random partial connectivity); one fill costs about 73 % less.
    - `Renderer::set_cave_culling(bool)` turns it off. A test renders the bench
      scene with and without it and requires the same pixels.
 5. The block entities, the entities and the particles are not culled by the

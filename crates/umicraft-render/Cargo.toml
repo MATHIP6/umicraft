@@ -23,7 +23,12 @@ wgpu = "30.0.1"
 winit = "0.30.8"
 
 [dev-dependencies]
+criterion = "0.8"
 naga = { version = "30.0.1", features = ["wgsl-in"] }
+
+[[bench]]
+name = "cave_graph"
+harness = false
 
 [features]
 # Forwards to `umicraft-core/profiling`: puffin CPU spans.
