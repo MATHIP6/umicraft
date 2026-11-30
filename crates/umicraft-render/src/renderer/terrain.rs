@@ -15,6 +15,10 @@ use crate::camera::{Camera, Frustum};
 use crate::chunk_pass::{create_chunk_pass, ChunkPass, Group, SECTIONS};
 use crate::layer_set::LayerSet;
 
+/// Changed chunks kept for the cave graph before a new fill is cheaper than
+/// patching them in one by one.
+const MAX_CAVE_CHANGES: usize = 4096;
+
 /// GPU buffers for one chunk column mesh.
 ///
 /// The two passes keep separate buffers so the transparent pass can be drawn
@@ -233,7 +237,7 @@ impl Renderer {
             self.cave_graph.update(
                 (eye.x, eye.y, eye.z),
                 cave_reach,
-                self.chunks_version,
+                &self.cave_changed,
                 |pos| {
                     chunk_map.get(&pos).and_then(|&slot| {
                         slots
@@ -244,6 +248,7 @@ impl Renderer {
                 },
             );
         }
+        self.cave_changed.clear();
         let cave = self.cave_culling.then_some(&self.cave_graph);
         let cave_reach = reach.min(24);
         for (slot_idx, slot_entry) in self.mesh_slots.iter().enumerate() {
@@ -429,7 +434,7 @@ impl Renderer {
     /// sorted transparent pass. A half with no faces gets no buffer.
     pub fn upload_mesh(&mut self, pos: ChunkPos, mesh: &Mesh) {
         umicraft_core::profile_scope!("upload_mesh");
-        self.chunks_version += 1;
+        self.chunk_changed(pos);
         if mesh.is_empty() {
             if let Some(slot) = self.chunks.remove(&pos) {
                 self.mesh_slots[slot as usize] = None;
@@ -518,7 +523,7 @@ impl Renderer {
 
     /// Removes the GPU mesh for one chunk column.
     pub fn remove_chunk(&mut self, pos: ChunkPos) {
-        self.chunks_version += 1;
+        self.chunk_changed(pos);
         if let Some(slot) = self.chunks.remove(&pos) {
             self.mesh_slots[slot as usize] = None;
             self.free_mesh_slots.push(slot);
@@ -528,6 +533,8 @@ impl Renderer {
     /// Removes every uploaded chunk mesh (e.g. after a dimension change).
     pub fn clear_meshes(&mut self) {
         self.chunks_version += 1;
+        self.cave_changed.clear();
+        self.cave_graph.invalidate();
         self.chunks.clear();
         self.mesh_slots.clear();
         self.free_mesh_slots.clear();
@@ -540,7 +547,23 @@ impl Renderer {
     /// Turns the cave culling of the terrain sections on or off (on by
     /// default). Off draws every section in the frustum.
     pub fn set_cave_culling(&mut self, enabled: bool) {
+        if enabled && !self.cave_culling {
+            // The graph missed the changes made while it was off.
+            self.cave_graph.invalidate();
+        }
         self.cave_culling = enabled;
+    }
+
+    /// Records that the mesh of `pos` was added, replaced or removed.
+    fn chunk_changed(&mut self, pos: ChunkPos) {
+        self.chunks_version += 1;
+        if self.cave_changed.len() < MAX_CAVE_CHANGES {
+            self.cave_changed.push(pos);
+        } else {
+            // No frame took the list for a long while: a new fill is cheaper.
+            self.cave_changed.clear();
+            self.cave_graph.invalidate();
+        }
     }
 
     /// Number of chunk meshes currently resident on the GPU.

@@ -245,6 +245,9 @@ pub struct Renderer {
     /// connectivity of the others.
     cave_graph: CaveGraph,
     cave_culling: bool,
+    /// Chunks meshed, re-meshed or removed since the cave graph last saw them,
+    /// patched into it instead of a new fill (perf 3, P3-1d).
+    cave_changed: Vec<umicraft_world::ChunkPos>,
     /// Bumped whenever a chunk mesh is added, replaced or removed.
     chunks_version: u64,
     /// What the visible lists were last built from: the view, the loaded meshes and

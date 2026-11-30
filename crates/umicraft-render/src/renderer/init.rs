@@ -425,6 +425,7 @@ impl Renderer {
             cutout_epoch: 0,
             cave_graph: CaveGraph::default(),
             cave_culling: true,
+            cave_changed: Vec::new(),
             chunks_version: 0,
             visible_key: None,
             visible_layers: LayerSet::default(),
