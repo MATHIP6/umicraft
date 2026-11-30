@@ -108,7 +108,7 @@ fn day_and_night_lighting_differ() {
     // A full-sky vertex: its brightness is `sun_brightness`, so the frame must
     // follow the world clock.
     renderer.upload_mesh(
-        ChunkPos::new(0, 0),
+        ChunkPos::new(0, -1),
         &quad(-5.0, (-8.0, 8.0), (70.0, 90.0), 0, VertexLight::DAY),
     );
     let camera = camera();
@@ -155,12 +155,12 @@ fn sky_light_scales_brightness() {
     let environment = RenderEnvironment::default();
 
     renderer.upload_mesh(
-        ChunkPos::new(0, 0),
+        ChunkPos::new(0, -1),
         &geometry(VertexLight::new(0, 15, VertexLight::AO_OPEN, false)),
     );
     let full_sky = render(&mut renderer, &camera(), environment);
     renderer.upload_mesh(
-        ChunkPos::new(0, 0),
+        ChunkPos::new(0, -1),
         &geometry(VertexLight::new(0, 0, VertexLight::AO_OPEN, false)),
     );
     let no_sky = render(&mut renderer, &camera(), environment);
@@ -201,11 +201,11 @@ fn transparent_water_blends_over_an_opaque_surface() {
         .expect("upload synthetic atlas");
 
     renderer.upload_mesh(
-        ChunkPos::new(0, 0),
+        ChunkPos::new(0, -1),
         &quad(-6.0, (-8.0, 8.0), (60.0, 100.0), 0, TORCH),
     );
     renderer.upload_mesh(
-        ChunkPos::new(1, 0),
+        ChunkPos::new(-1, -1),
         &transparent_quad(-5.0, (-8.0, 8.0), (60.0, 100.0), 1, TORCH),
     );
 
@@ -234,11 +234,11 @@ fn transparent_geometry_does_not_cover_a_nearer_opaque_quad() {
     // mesh second: pass ordering and the depth test, not upload order, must
     // decide visibility.
     renderer.upload_mesh(
-        ChunkPos::new(0, 0),
+        ChunkPos::new(0, -1),
         &transparent_quad(-6.0, (-8.0, 8.0), (60.0, 100.0), 1, TORCH),
     );
     renderer.upload_mesh(
-        ChunkPos::new(1, 0),
+        ChunkPos::new(-1, -1),
         &quad(-5.0, (-8.0, 8.0), (60.0, 100.0), 0, TORCH),
     );
 
@@ -260,9 +260,9 @@ fn a_dark_cave_vertex_does_not_paint_bright_fog() {
 
     // The quad sits inside the fog band. Render the same geometry twice with
     // only the vertex light changed, so the fog target difference is isolated.
-    renderer.upload_mesh(ChunkPos::new(0, 0), &geometry(TORCH));
+    renderer.upload_mesh(ChunkPos::new(0, -8), &geometry(TORCH));
     let lit_image = render(&mut renderer, &camera(), environment);
-    renderer.upload_mesh(ChunkPos::new(0, 0), &geometry(dark));
+    renderer.upload_mesh(ChunkPos::new(0, -8), &geometry(dark));
     let dark_image = render(&mut renderer, &camera(), environment);
 
     let region = (WIDTH / 2 - 8, HEIGHT / 2 - 8, WIDTH / 2 + 8, HEIGHT / 2 + 8);
@@ -285,9 +285,9 @@ fn removing_a_transparent_only_mesh_releases_it() {
         transparent_indices: source.indices,
         ..Mesh::default()
     };
-    renderer.upload_mesh(ChunkPos::new(0, 0), &mesh);
+    renderer.upload_mesh(ChunkPos::new(0, -1), &mesh);
     assert_eq!(renderer.mesh_count(), 1);
-    renderer.upload_mesh(ChunkPos::new(0, 0), &Mesh::default());
+    renderer.upload_mesh(ChunkPos::new(0, -1), &Mesh::default());
     assert_eq!(renderer.mesh_count(), 0);
 }
 
@@ -312,7 +312,7 @@ fn a_vertex_tint_multiplies_the_texel_colour() {
         .expect("upload synthetic atlas");
     let geometry = |tint| tinted(quad(-5.0, (-8.0, 8.0), (60.0, 100.0), 0, TORCH), tint);
 
-    renderer.upload_mesh(ChunkPos::new(0, 0), &geometry(umicraft_mesh::tint::WHITE));
+    renderer.upload_mesh(ChunkPos::new(0, -1), &geometry(umicraft_mesh::tint::WHITE));
     let white = center_pixel(&render(
         &mut renderer,
         &camera(),
@@ -323,7 +323,7 @@ fn a_vertex_tint_multiplies_the_texel_colour() {
         "an untinted white texel must stay white: {white:?}"
     );
 
-    renderer.upload_mesh(ChunkPos::new(0, 0), &geometry(0x00FF_0000));
+    renderer.upload_mesh(ChunkPos::new(0, -1), &geometry(0x00FF_0000));
     let red = center_pixel(&render(
         &mut renderer,
         &camera(),
@@ -335,7 +335,7 @@ fn a_vertex_tint_multiplies_the_texel_colour() {
     );
     assert_eq!(red[3], 255, "the tint must not change alpha");
 
-    renderer.upload_mesh(ChunkPos::new(0, 0), &geometry(0x0080_0000));
+    renderer.upload_mesh(ChunkPos::new(0, -1), &geometry(0x0080_0000));
     let half = center_pixel(&render(
         &mut renderer,
         &camera(),
@@ -367,7 +367,7 @@ fn a_crack_darkens_the_surface_below_it_and_clearing_removes_it() {
         )
         .expect("upload synthetic atlas");
     renderer.upload_mesh(
-        ChunkPos::new(0, 0),
+        ChunkPos::new(0, -1),
         &quad(-5.0, (-8.0, 8.0), (60.0, 100.0), 0, TORCH),
     );
     let plain = center_pixel(&render(
@@ -431,7 +431,7 @@ fn the_hand_is_drawn_over_a_nearer_world_block_and_can_be_hidden() {
     let mut renderer = Renderer::new_offscreen(WIDTH, HEIGHT).expect("offscreen renderer");
     // A wall half a block in front of the eyes, closer than the hand.
     renderer.upload_mesh(
-        ChunkPos::new(0, 0),
+        ChunkPos::new(0, -1),
         &quad(-0.5, (-8.0, 8.0), (60.0, 100.0), 0, TORCH),
     );
     let wall = center_pixel(&render(
@@ -474,7 +474,7 @@ fn rewriting_a_block_layer_changes_the_next_frame() {
         .set_block_atlas(1, 1, 1, &synthetic_atlas(&[[255, 0, 0, 255]]))
         .expect("upload synthetic atlas");
     renderer.upload_mesh(
-        ChunkPos::new(0, 0),
+        ChunkPos::new(0, -1),
         &quad(-5.0, (-8.0, 8.0), (60.0, 100.0), 0, TORCH),
     );
     let before = center_pixel(&render(

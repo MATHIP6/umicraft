@@ -17,13 +17,14 @@ use umicraft_world::ChunkPos;
 const WIDTH: u32 = 128;
 const HEIGHT: u32 = 96;
 
-/// Renders one frame from a high vantage point, with the terrain `mesh` at
-/// the origin chunk when there is one.
+/// Renders one frame from a high vantage point, with the terrain `mesh` in
+/// the chunk that holds the [`wall`] (z = -20) when there is one: a mesh is
+/// culled with the box of the chunk it is uploaded for.
 fn frame(environment: RenderEnvironment, mesh: Option<&Mesh>) -> Image {
     let mut renderer = Renderer::new_offscreen(WIDTH, HEIGHT).expect("offscreen renderer");
     renderer.set_environment(environment);
     if let Some(mesh) = mesh {
-        renderer.upload_mesh(ChunkPos::new(0, 0), mesh);
+        renderer.upload_mesh(ChunkPos::new(0, -2), mesh);
     }
     let mut camera = Camera::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0.0);
     camera.set_aspect(WIDTH, HEIGHT);
