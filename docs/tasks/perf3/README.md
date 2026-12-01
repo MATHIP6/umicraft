@@ -63,7 +63,29 @@ that mixes many changes; we will only trust our own numbers.
   (P3-2a) also fits 1.8× more columns in the same bytes.
 - `--bench-ab cave-culling` at RD 16: cave culling saves 1.25 ± 0.23 ms per frame.
 
-## Plan
+## Before phase 2: what the GPU time is made of (2026-11-30)
+
+Measured with the per-pass GPU times and vertex counts now in the flight report
+(perf-log 2026-11-30):
+
+- The opaque terrain pass is 88 % of the GPU time at RD 32 (19.5 of 22 ms).
+- It follows the **vertex count** (0.5 M, 1.5 M, 6.7 M opaque vertices at RD
+  8, 16, 32; about 2.9 ns each), not the pixels (16x fewer: −6 %) and not the
+  draws (twice as many: no change, GPU or CPU).
+- About half of the opaque quads face away from the camera (all down faces
+  and one side per horizontal axis, for the sections not around the camera).
+  The GPU culls their triangles only after running the vertex shader.
+
+So on this GPU, phase 2 should start with what removes vertices, then what
+makes each cheaper; the arena and multi-draw save CPU, which matters on a
+machine with a dedicated GPU but not here:
+
+| Step | Content | Expected here |
+|---|---|---|
+| P3-2f (new, first) | **Face-direction culling**: the mesher orders each section's opaque quads by facing (±X, ±Y, ±Z, other); a section draws only the groups whose plane the camera can see (+X when the eye is east of the section's west side, and so on; "other" always). Up to 7 draws per section instead of one run: free here. | Opaque vertices −40 to −50 % in flight, GPU at RD 32 22 → ~13 ms |
+| P3-2a | 24-byte vertex (below). Less to fetch and fewer varyings. | −10 to −25 % of what remains, to measure |
+| P3-2b, P3-2c | Arena and multi-draw. | CPU only (render CPU at RD 32 is 2.3 ms after phase 1) |
+
 
 Each step is a small commit with a test, and a measurement in `docs/perf-log.md`.
 

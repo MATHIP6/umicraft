@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 
 use glam::DVec3;
 use umicraft_mesh::ChunkSnapshot;
-use umicraft_render::{Camera, Overlay, RenderEnvironment, Renderer};
+use umicraft_render::{Camera, GpuTimings, Overlay, RenderEnvironment, Renderer, GROUP_NAMES};
 use umicraft_world::{ChunkColumn, ChunkPos};
 
 use super::bench_scene::{generate_column, parallel_map};
@@ -200,10 +200,13 @@ struct FrameSample {
     frame_ms: f32,
     sync_ms: f32,
     render_ms: f32,
-    /// GPU time of the latest timed frame, when the adapter has timestamps.
-    gpu_ms: Option<f32>,
+    /// GPU time per pass group of the latest timed frame, when the adapter
+    /// has timestamps.
+    gpu: Option<GpuTimings>,
     opaque_draws: u32,
     translucent_draws: u32,
+    /// Terrain vertices drawn: opaque, translucent.
+    vertices: (u64, u64),
 }
 
 /// Everything a frame of the flight needs.
@@ -278,9 +281,10 @@ impl Bench {
             frame_ms: begin.elapsed().as_secs_f32() * 1000.0,
             sync_ms,
             render_ms,
-            gpu_ms: self.renderer.gpu_timings().map(|t| t.total_ms()),
+            gpu: self.renderer.gpu_timings(),
             opaque_draws: draws.opaque,
             translucent_draws: draws.translucent,
+            vertices: self.renderer.visible_terrain_vertices(),
         })
     }
 
@@ -471,7 +475,7 @@ fn run_ab(
             }
         }
         let frame_mean = mean(samples.iter().map(|s| s.frame_ms));
-        let gpu_mean = mean(samples.iter().filter_map(|s| s.gpu_ms));
+        let gpu_mean = mean(samples.iter().filter_map(|s| s.gpu.map(|t| t.total_ms())));
         let (frames, gpus) = match arm {
             Arm::A => (&mut frame_means.0, &mut gpu_means.0),
             Arm::B => (&mut frame_means.1, &mut gpu_means.1),
@@ -534,11 +538,11 @@ fn write_samples(text: &mut String, label: &str, samples: &[FrameSample]) {
             dist.mean_fps, dist.fps_1_low, dist.fps_0_1_low
         );
     }
-    let gpu: Vec<f32> = samples.iter().filter_map(|s| s.gpu_ms).collect();
+    let gpu: Vec<GpuTimings> = samples.iter().filter_map(|s| s.gpu).collect();
     let gpu_text = if gpu.is_empty() {
         "n/a".to_string()
     } else {
-        format!("{:.2}", mean(gpu.iter().copied()))
+        format!("{:.2}", mean(gpu.iter().map(GpuTimings::total_ms)))
     };
     let _ = writeln!(
         text,
@@ -546,11 +550,28 @@ fn write_samples(text: &mut String, label: &str, samples: &[FrameSample]) {
         mean(samples.iter().map(|s| s.sync_ms)),
         mean(samples.iter().map(|s| s.render_ms)),
     );
+    if !gpu.is_empty() {
+        let mut groups = String::new();
+        for (index, name) in GROUP_NAMES.iter().enumerate() {
+            let _ = write!(
+                groups,
+                "  {name} {:.2}",
+                mean(gpu.iter().map(|t| t.ms[index]))
+            );
+        }
+        let _ = writeln!(text, "{label} gpu ms per pass:{groups}");
+    }
     let _ = writeln!(
         text,
         "{label} draws/frame (mean): opaque {:.0}  translucent {:.0}",
         mean(samples.iter().map(|s| s.opaque_draws as f32)),
         mean(samples.iter().map(|s| s.translucent_draws as f32)),
+    );
+    let _ = writeln!(
+        text,
+        "{label} terrain vertices/frame (mean): opaque {:.0}  translucent {:.0}",
+        mean(samples.iter().map(|s| s.vertices.0 as f32)),
+        mean(samples.iter().map(|s| s.vertices.1 as f32)),
     );
 }
 

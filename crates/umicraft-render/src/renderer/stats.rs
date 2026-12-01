@@ -31,6 +31,27 @@ impl Renderer {
         self.last_draw_calls.get()
     }
 
+    /// Terrain vertices in the visible lists of the last frame: opaque (solid
+    /// and cutout) and translucent. Four vertices per quad, six indices.
+    /// The vertex count is what the GPU time of the terrain follows on an
+    /// integrated GPU (perf 3), so the flight bench reports it.
+    #[must_use]
+    pub fn visible_terrain_vertices(&self) -> (u64, u64) {
+        let vertices = |lists: &[&Vec<super::terrain::PreparedChunkDraw>]| {
+            let indices: u64 = lists
+                .iter()
+                .flat_map(|list| list.iter())
+                .flat_map(|draw| draw.runs.as_slice())
+                .map(|range| u64::from(range.end - range.start))
+                .sum();
+            indices / 6 * 4
+        };
+        (
+            vertices(&[&self.visible_solid, &self.visible_cutout]),
+            vertices(&[&self.visible_transparent]),
+        )
+    }
+
     /// Number of active weather vertices rendered in the last frame.
     #[must_use]
     pub fn weather_vertex_count(&self) -> usize {
