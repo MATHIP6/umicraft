@@ -367,18 +367,19 @@ impl Default for AnimationOptions {
 /// The range of the Chunk Updates option: how much finished chunk geometry
 /// one frame uploads, in steps of [`CHUNK_UPDATE_STEP_BYTES`].
 pub const CHUNK_UPDATES: std::ops::RangeInclusive<u8> = 1..=5;
-/// The upload budget of one Chunk Updates step. Step 4 is the 1 MiB budget
-/// Umicraft used before the option existed (ADR-0063).
-pub const CHUNK_UPDATE_STEP_BYTES: usize = 256 * 1024;
+/// The upload time of one Chunk Updates step: the default step 4 gives a
+/// frame 2 ms to upload finished chunks (perf 3 P3-4c; a byte budget of
+/// 256 KiB per step before, ADR-0063).
+pub const CHUNK_UPDATE_STEP: std::time::Duration = std::time::Duration::from_micros(500);
 
 /// `[video.performance]`: the speed knobs of phase 3.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PerformanceOptions {
-    /// How much chunk geometry one frame may upload, `CHUNK_UPDATES` steps
-    /// of [`CHUNK_UPDATE_STEP_BYTES`]. OptiFine counts chunks per frame
-    /// (default 1); Umicraft's meshing is multithreaded and budgeted by
-    /// bytes, so the default keeps today's budget (step 4).
+    /// How long one frame may upload chunk geometry, `CHUNK_UPDATES` steps
+    /// of [`CHUNK_UPDATE_STEP`]. OptiFine counts chunks per frame (default
+    /// 1); Umicraft's meshing is multithreaded and its uploads are budgeted
+    /// by time, so a fast machine loads faster for the same frame cost.
     pub chunk_updates: u8,
     /// Upload more per frame while the player stands still.
     pub dynamic_updates: bool,
@@ -404,10 +405,10 @@ impl PerformanceOptions {
             .clamp(*CHUNK_UPDATES.start(), *CHUNK_UPDATES.end());
     }
 
-    /// The upload budget of one frame, in bytes.
+    /// The upload time of one frame.
     #[must_use]
-    pub fn upload_budget_bytes(&self) -> usize {
-        usize::from(self.chunk_updates) * CHUNK_UPDATE_STEP_BYTES
+    pub fn upload_budget(&self) -> std::time::Duration {
+        CHUNK_UPDATE_STEP * u32::from(self.chunk_updates)
     }
 }
 
@@ -426,8 +427,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_chunk_updates_keep_the_old_budget() {
-        assert_eq!(PerformanceOptions::default().upload_budget_bytes(), 1 << 20);
+    fn the_default_chunk_updates_give_a_frame_two_milliseconds() {
+        assert_eq!(
+            PerformanceOptions::default().upload_budget(),
+            std::time::Duration::from_millis(2)
+        );
         let mut performance = PerformanceOptions {
             chunk_updates: 99,
             ..PerformanceOptions::default()

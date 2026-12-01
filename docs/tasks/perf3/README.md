@@ -129,7 +129,7 @@ Each step is a small commit with a test, and a measurement in `docs/perf-log.md`
 |---|---|
 | P3-4a | Mesh scratch reuse (F2-4d recycling not done): result buffers sent back to the worker pool. |
 | P3-4b | Block entities: frustum culling and re-mesh only on state change (F2-5c, not done). |
-| P3-4c | Upload budget in time or bytes per second instead of a fixed 1 MiB per frame, so a slow frame does not slow loading (RD 32 start view: 27.5 s, phase 0). Exposed in Video Settings. |
+| P3-4c (**done**: 2 ms per frame, RD 32 start view 10.3 → 8.5 s, ADR-0063 update) | Upload budget in time or bytes per second instead of a fixed 1 MiB per frame, so a slow frame does not slow loading (RD 32 start view: 27.5 s, phase 0). Exposed in Video Settings. |
 
 ## Order
 

@@ -104,7 +104,7 @@ impl App {
             return;
         };
         let performance = &self.options.video.performance;
-        world.set_upload_budget(performance.upload_budget_bytes());
+        world.set_upload_budget(performance.upload_budget());
         world.set_dynamic_updates(performance.dynamic_updates);
         world.sync(session.frames(), session.chunks(), renderer);
         let video = &self.options.video;

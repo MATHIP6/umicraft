@@ -62,7 +62,7 @@ mod tests;
 mod view;
 
 pub use meshing::MeshTarget;
-use meshing::UPLOAD_BUDGET_BYTES;
+use meshing::UPLOAD_BUDGET;
 pub use pacing::{SnapshotPacingStats, SnapshotPacingTracker};
 use view::View;
 
@@ -76,8 +76,9 @@ pub struct WorldView {
     /// The chunks waiting for a free mesh worker, nearest first, and the ones
     /// with a job in flight for the current generation.
     queue: MeshQueue,
-    /// The vertex bytes [`WorldView::collect`] uploads per call, at most.
-    upload_budget: usize,
+    /// How long [`WorldView::collect`] uploads per call, at most (one mesh at
+    /// least).
+    upload_budget: Duration,
     /// Whether a still player gets a larger budget (Dynamic Updates).
     dynamic_updates: bool,
     /// When the camera last moved or turned.
@@ -176,7 +177,7 @@ impl WorldView {
             pool: MeshPool::new(worker_count, terrain)?,
             generation: 0,
             queue: MeshQueue::default(),
-            upload_budget: UPLOAD_BUDGET_BYTES,
+            upload_budget: UPLOAD_BUDGET,
             dynamic_updates: false,
             stillness: stillness::Stillness::default(),
             lagometer: Lagometer::default(),
@@ -324,10 +325,10 @@ impl WorldView {
         }
     }
 
-    /// Sets how many vertex bytes one frame uploads at most: the Chunk
-    /// Updates option (ADR-0089, phase 3).
-    pub fn set_upload_budget(&mut self, bytes: usize) {
-        self.upload_budget = bytes;
+    /// Sets how long one frame uploads chunk meshes at most: the Chunk
+    /// Updates option (ADR-0089, phase 3; a time since perf 3 P3-4c).
+    pub fn set_upload_budget(&mut self, budget: Duration) {
+        self.upload_budget = budget;
     }
 
     /// Turns the Dynamic Updates option on or off: a player who stands still

@@ -30,7 +30,7 @@ fn a_meshed_chunk_is_uploaded_and_its_faces_counted_once() {
 #[test]
 fn a_small_upload_budget_spreads_a_burst_over_frames() {
     let mut harness = Harness::new();
-    harness.world_view.upload_budget = 1;
+    harness.world_view.upload_budget = Duration::ZERO;
     let chunks = [ORIGIN, ChunkPos::new(1, 0), ChunkPos::new(2, 0)];
     for pos in chunks {
         harness.send_chunk(pos, &[BlockPos::new(pos.x * 16 + 1, 1, 1)]);

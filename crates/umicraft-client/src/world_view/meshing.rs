@@ -4,7 +4,7 @@
 //! meshes handed to a [`MeshTarget`] within an upload budget.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glam::Vec2;
 
@@ -24,10 +24,12 @@ use crate::scene::moving_blocks::mesh_moving_blocks_into;
 /// enough that a newly important chunk is picked soon.
 const JOBS_PER_WORKER: usize = 2;
 
-/// The vertex bytes the render thread uploads per frame at most (one chunk at
-/// least): a burst of finished meshes is spread over frames instead of making
-/// one long frame (F2-4b).
-pub(super) const UPLOAD_BUDGET_BYTES: usize = 1 << 20;
+/// How long the render thread uploads finished meshes per frame at most (one
+/// mesh at least): a burst is spread over frames instead of making one long
+/// frame (F2-4b). A time, not a byte count (perf 3, P3-4c): a fixed 1 MiB
+/// per frame left a fast machine idle while the start view loaded (89 % of
+/// the frames of an RD 32 load hit it, at about 1 ms of upload per MiB).
+pub(super) const UPLOAD_BUDGET: Duration = Duration::from_millis(2);
 
 /// Where finished chunk meshes go: the renderer, or a test double.
 pub trait MeshTarget {
@@ -149,17 +151,17 @@ impl WorldView {
 
     pub(super) fn collect(&mut self, target: &mut impl MeshTarget) {
         let started = Instant::now();
-        let mut uploaded = 0_usize;
         self.meshes_uploaded = 0;
         // The budget is checked before taking a result, so one mesh always
         // goes through and the rest wait in the lock-free channel for the next
         // frame, naturally pacing worker dispatch with the GPU upload budget.
+        // The last mesh may run past the budget by its own upload time.
         let budget = dynamic_budget(
             self.upload_budget,
             self.dynamic_updates,
             self.stillness.still_for(Instant::now()),
         );
-        while uploaded < budget {
+        while self.meshes_uploaded == 0 || started.elapsed() < budget {
             let Some(MeshResult {
                 pos,
                 generation,
@@ -187,8 +189,6 @@ impl WorldView {
                 self.block_entities
                     .insert(pos, std::mem::take(&mut mesh.block_entities));
             }
-            uploaded += (mesh.vertices.len() + mesh.transparent_vertices.len())
-                * std::mem::size_of::<Vertex>();
             target.upload_mesh(pos, &mesh);
             self.meshes_uploaded += 1;
         }

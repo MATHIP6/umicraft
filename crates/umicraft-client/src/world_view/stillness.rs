@@ -16,12 +16,12 @@ use glam::{DVec3, Vec2};
 const STILL_AFTER: Duration = Duration::from_millis(500);
 
 /// The factor by which a still player's upload budget grows.
-const STILL_BOOST: usize = 2;
+const STILL_BOOST: u32 = 2;
 
-/// The upload budget of a frame, in bytes: `base`, doubled once the player has
-/// been still for [`STILL_AFTER`] and `enabled` is set.
+/// The upload time of a frame: `base`, doubled once the player has been
+/// still for [`STILL_AFTER`] and `enabled` is set.
 #[must_use]
-pub(super) fn dynamic_budget(base: usize, enabled: bool, still_for: Duration) -> usize {
+pub(super) fn dynamic_budget(base: Duration, enabled: bool, still_for: Duration) -> Duration {
     if enabled && still_for >= STILL_AFTER {
         base.saturating_mul(STILL_BOOST)
     } else {
@@ -58,7 +58,7 @@ impl Stillness {
 mod tests {
     use super::*;
 
-    const BASE: usize = 1 << 20;
+    const BASE: Duration = Duration::from_millis(2);
 
     #[test]
     fn a_moving_player_keeps_the_base_budget() {
