@@ -26,10 +26,14 @@ measurements of perf 3 changed the picture:
   a new world). Uploads go through `Queue::write_buffer` into the page.
 * **Draws**: a run is drawn with `base_vertex` = the first vertex of its range,
   so all runs of a page share one vertex buffer binding.
-* **Multi-draw** (next step): the runs of a page and a list (solid, cutout,
-  translucent) become `DrawIndexedIndirectArgs` in one buffer written per
-  frame, drawn with `multi_draw_indexed_indirect`; adapters without
-  `DownlevelFlags::INDIRECT_EXECUTION` keep the direct draws.
+* **Multi-draw** (`renderer/indirect.rs`): the runs of a page and a list
+  (solid, cutout, translucent) become `DrawIndexedIndirectArgs` in one buffer,
+  written when the visible lists change, drawn with
+  `multi_draw_indexed_indirect`; adapters without
+  `DownlevelFlags::INDIRECT_EXECUTION` keep the direct draws, and
+  `Renderer::set_multi_draw(false)` forces them (`--bench-ab multi-draw`).
+* The translucent passes have an arena of their own, so their far-to-near
+  list changes page, and therefore multi-draw, as seldom as possible.
 * The translucent list keeps its far-to-near order: indirect draws run in
   the order of their arguments.
 
@@ -38,6 +42,9 @@ measurements of perf 3 changed the picture:
 * Arena alone (direct draws with `base_vertex`): render CPU at RD 32
   6.45 → 4.95 ms, RD 16 2.08 → 1.83 ms, on the laptop with the submit thread
   off; GPU time unchanged.
+* Multi-draw: render CPU at RD 32 4.74 → 3.53-3.66 ms; the terrain is 37 +
+  87 calls instead of 5 333 + 975. Pixels identical to direct draws (GPU
+  test). With the arena: render CPU at RD 32 6.45 → 3.53 ms.
 * VRAM: the pages hold the peak of a session, rounded to 64 MiB, plus up to
   255 vertices per pass of padding.
 * The design follows Horizon's `gfx/arena.rs` and `gfx/page_runs.rs`

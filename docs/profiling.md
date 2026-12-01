@@ -97,7 +97,7 @@ Flies 192 blocks at 16 blocks/s over the `--bench-scene` world at `--view-distan
 ```powershell
 cargo run --release -p umicraft-client -- --bench-flight --view-distance 32
 ```
-`--bench-ab SWITCH` then compares one renderer setting after the flight, in 4 s blocks in the order B A A B (8 pairs, 2 s discarded after each switch). The B − A difference is paired, with its 95 % confidence interval, so drift of the machine cancels (P3-0b). Available switch: `cave-culling`.
+`--bench-ab SWITCH` then compares one renderer setting after the flight, in 4 s blocks in the order B A A B (8 pairs, 2 s discarded after each switch). The B − A difference is paired, with its 95 % confidence interval, so drift of the machine cancels (P3-0b). Available switches: `cave-culling`, `face-culling`, `multi-draw`.
 ```powershell
 cargo run --release -p umicraft-client -- --bench-ab cave-culling --view-distance 16
 ```

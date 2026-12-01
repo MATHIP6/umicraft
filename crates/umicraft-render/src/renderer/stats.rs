@@ -101,7 +101,8 @@ impl Renderer {
     /// chunk buffers, dynamic vertex/uniform buffers and textures.
     #[must_use]
     pub fn vram_stats(&self) -> VramStats {
-        let chunk_buffers = self.quad_indices.byte_size() + self.arena.bytes();
+        let chunk_buffers =
+            self.quad_indices.byte_size() + self.arena.bytes() + self.translucent_arena.bytes();
         let dynamic_buffers = self.overlay_capacity
             + self.camera_buffer.size()
             + self.local_camera_buffer.size()

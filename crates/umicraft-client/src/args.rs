@@ -141,7 +141,7 @@ options:
                       mesh pool, and report frame times, lows, GPU time and draws
   --bench-ab SWITCH   with --bench-flight: then compare SWITCH off and on in
                       alternating blocks (B A A B) at the end of the flight;
-                      SWITCH: cave-culling, face-culling
+                      SWITCH: cave-culling, face-culling, multi-draw
   --bench-pipelined   with --bench-flight: overlap each frame's CPU work with the
                       previous frame's GPU work, as a game does, instead of
                       waiting for the GPU after every frame

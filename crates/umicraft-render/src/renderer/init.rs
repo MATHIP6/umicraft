@@ -400,6 +400,7 @@ impl Renderer {
         let gpu_timer = GpuTimer::new(&device, &queue);
         let uploads = std::sync::Mutex::new(uploads::Uploads::new(&device));
         let arena = crate::arena::VertexArena::new(&device, ARENA_PAGE_BYTES);
+        let translucent_arena = crate::arena::VertexArena::new(&device, ARENA_PAGE_BYTES);
         Ok(Self {
             adapter,
             gpu_timer,
@@ -435,6 +436,9 @@ impl Renderer {
             cave_changed: Vec::new(),
             uploads,
             arena,
+            translucent_arena,
+            indirect: Default::default(),
+            multi_draw: true,
             chunks_version: 0,
             visible_key: None,
             visible_layers: LayerSet::default(),

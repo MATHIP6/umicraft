@@ -37,6 +37,18 @@ pub(crate) struct ArenaRange {
     reserved: u32,
 }
 
+#[cfg(test)]
+impl ArenaRange {
+    /// A range at `first` of `page`, for tests of what draws it.
+    pub(crate) fn for_test(page: u32, first: u32) -> Self {
+        Self {
+            page,
+            first,
+            reserved: GRAIN,
+        }
+    }
+}
+
 /// First-fit allocation of ranges of one page, with merging frees.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Ranges {

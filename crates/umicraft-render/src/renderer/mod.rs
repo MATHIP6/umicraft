@@ -60,6 +60,7 @@ mod draw;
 mod entities;
 mod frame;
 mod icons;
+mod indirect;
 mod init;
 mod pipelines;
 mod readback;
@@ -251,8 +252,15 @@ pub struct Renderer {
     /// Chunks meshed, re-meshed or removed since the cave graph last saw them,
     /// patched into it instead of a new fill (perf 3, P3-1d).
     cave_changed: Vec<umicraft_world::ChunkPos>,
-    /// The vertex pages every chunk pass lives in (perf 3, P3-2b).
+    /// The vertex pages the opaque chunk passes live in (perf 3, P3-2b).
     arena: crate::arena::VertexArena,
+    /// The same for the translucent passes: apart, so the far-to-near list
+    /// changes page, and multi-draw, as seldom as possible.
+    translucent_arena: crate::arena::VertexArena,
+    /// The visible terrain runs as indirect draws (perf 3, P3-2c).
+    indirect: indirect::IndirectDraws,
+    /// Whether the terrain is drawn with multi-draws, when the adapter can.
+    multi_draw: bool,
     /// Texture writes staged for the next frame encoder (perf 3, P3-1c).
     /// Behind a lock so a write needs only `&self`, like `Queue::write_texture`.
     uploads: std::sync::Mutex<uploads::Uploads>,

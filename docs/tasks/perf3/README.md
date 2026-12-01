@@ -113,7 +113,7 @@ Each step is a small commit with a test, and a measurement in `docs/perf-log.md`
 |---|---|
 | P3-2a (H3) | Section-relative 24-byte vertex: f32 section-relative position, u16 fixed-point UV, u16 layer, u16 light, u32 colour with shade and AO baked in; the normal goes (derived from the face when a shader needs it). Fixes F2 audit A3 for good. Unlike F2-3c, the position is not packed, so the vertex shader does no decode. Screenshot parity tests must stay green. |
 | P3-2b (H1) (**done**, ADR-0104: render CPU RD 32 6.45 → 4.95 ms) | Vertex arena: pages of 64 MiB (measure 64 vs 256), a free list, ranges rounded up to 256 vertices; translucent quads in an arena of their own with their sorted indices. Replaces the buffer per column. Unit tests: alloc/free/trim, fragmentation after a long travel. |
-| P3-2c (H2, H6) | Draws: per-section `DrawIndexedIndirectArgs` with the section slot as `first_instance` (origin read from an instance buffer); one `multi_draw_indexed_indirect` per (page, distance band) when the adapter has `MULTI_DRAW_INDIRECT`; a plain loop over the same list otherwise. Resident sections dense by column. Measure draws/frame and CPU ms with P3-0b `section-draws`. |
+| P3-2c (H2, H6) (**done**, ADR-0104: 6 300 → 124 terrain calls at RD 32, render CPU 4.74 → 3.53 ms; resident sections dense by column not done) | Draws: per-section `DrawIndexedIndirectArgs` with the section slot as `first_instance` (origin read from an instance buffer); one `multi_draw_indexed_indirect` per (page, distance band) when the adapter has `MULTI_DRAW_INDIRECT`; a plain loop over the same list otherwise. Resident sections dense by column. Measure draws/frame and CPU ms with P3-0b `section-draws`. |
 
 ### Phase 3 — GPU occlusion culling (H4)
 

@@ -78,11 +78,13 @@ pub enum BenchSwitch {
     CaveCulling,
     /// Facing culling of the opaque terrain (P3-2f): A on (the default), B off.
     FaceCulling,
+    /// Indirect multi-draw of the terrain (P3-2c): A on (the default), B off.
+    MultiDraw,
 }
 
 impl BenchSwitch {
     /// Every switch name `--bench-ab` accepts, for the usage text.
-    pub const NAMES: &'static str = "cave-culling, face-culling";
+    pub const NAMES: &'static str = "cave-culling, face-culling, multi-draw";
 
     /// Parses the name given to `--bench-ab`; `None` for an unknown one.
     #[must_use]
@@ -90,6 +92,7 @@ impl BenchSwitch {
         match name {
             "cave-culling" => Some(Self::CaveCulling),
             "face-culling" => Some(Self::FaceCulling),
+            "multi-draw" => Some(Self::MultiDraw),
             _ => None,
         }
     }
@@ -100,13 +103,14 @@ impl BenchSwitch {
         match self {
             Self::CaveCulling => "cave-culling",
             Self::FaceCulling => "face-culling",
+            Self::MultiDraw => "multi-draw",
         }
     }
 
     /// What each arm sets, for the report: `(A, B)`.
     fn arms(self) -> (&'static str, &'static str) {
         match self {
-            Self::CaveCulling | Self::FaceCulling => ("on", "off"),
+            Self::CaveCulling | Self::FaceCulling | Self::MultiDraw => ("on", "off"),
         }
     }
 
@@ -115,6 +119,7 @@ impl BenchSwitch {
         match self {
             Self::CaveCulling => renderer.set_cave_culling(arm == Arm::A),
             Self::FaceCulling => renderer.set_face_culling(arm == Arm::A),
+            Self::MultiDraw => renderer.set_multi_draw(arm == Arm::A),
         }
     }
 }

@@ -84,6 +84,7 @@ impl Renderer {
         );
         self.upload_overlay(overlay);
         self.prepare_visible_chunks(camera);
+        self.indirect.upload(&self.device, &self.queue);
         // The motion blur of this frame, unless a menu already blurs the game.
         self.motion_blur.prepare(
             &self.device,

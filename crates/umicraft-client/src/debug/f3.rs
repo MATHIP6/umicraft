@@ -421,6 +421,7 @@ mod tests {
             vendor: "radv".to_owned(),
             backend: "Vulkan".to_owned(),
             backend_type: Some(wgpu::Backend::Vulkan),
+            indirect: true,
         };
         let camera = Camera::default();
         let view = build(&frame(&camera, &VideoOptions::default(), &world, &adapter));

@@ -10,6 +10,7 @@ use umicraft_mesh::visibility::Connectivity;
 use umicraft_mesh::{Mesh, VertexSpan};
 use umicraft_world::ChunkPos;
 
+use super::indirect::List;
 use super::Renderer;
 use crate::camera::{Camera, Frustum};
 use crate::chunk_pass::{create_chunk_pass, ChunkPass, EyeBox, Group, SECTIONS};
@@ -427,6 +428,47 @@ impl Renderer {
             }
         }
         self.collect_visible_layers();
+        if self.draws_indirect() {
+            self.collect_indirect_draws();
+        }
+    }
+
+    /// Whether the terrain is drawn with indirect multi-draws.
+    pub(super) fn draws_indirect(&self) -> bool {
+        self.multi_draw && self.adapter.indirect
+    }
+
+    /// Turns the multi-draw of the terrain on or off (on by default where
+    /// the adapter runs indirect draws, perf 3 P3-2c); off issues one draw
+    /// per run, for comparison.
+    pub fn set_multi_draw(&mut self, enabled: bool) {
+        self.multi_draw = enabled;
+        self.visible_key = None;
+    }
+
+    /// Turns the visible lists into the indirect draws of the frame.
+    fn collect_indirect_draws(&mut self) {
+        self.indirect.clear();
+        let lists = [
+            (&self.visible_solid, List::Solid),
+            (&self.visible_cutout, List::Cutout),
+            (&self.visible_transparent, List::Translucent),
+        ];
+        for (draws, list) in lists {
+            for draw in draws {
+                let Some(Some(slot)) = self.mesh_slots.get(draw.slot as usize) else {
+                    continue;
+                };
+                let pass = match list {
+                    List::Translucent => &slot.mesh.transparent,
+                    List::Solid | List::Cutout => &slot.mesh.opaque,
+                };
+                if let Some(pass) = pass {
+                    self.indirect.push(pass.range, &draw.runs);
+                }
+            }
+            self.indirect.finish(list);
+        }
     }
 
     /// Joins the layer sets of the chunks of the visible lists.
@@ -488,7 +530,7 @@ impl Renderer {
             &mut self.chunk_scratch,
         );
         let transparent = create_chunk_pass(
-            &mut self.arena,
+            &mut self.translucent_arena,
             &self.queue,
             &mesh.transparent_vertices,
             has_sections.then_some(&transparent_spans[..]),
@@ -565,11 +607,11 @@ impl Renderer {
         let Some(old) = old else {
             return;
         };
-        for pass in [old.mesh.opaque, old.mesh.transparent]
-            .into_iter()
-            .flatten()
-        {
+        if let Some(pass) = old.mesh.opaque {
             self.arena.free(pass.range);
+        }
+        if let Some(pass) = old.mesh.transparent {
+            self.translucent_arena.free(pass.range);
         }
     }
 
@@ -581,6 +623,7 @@ impl Renderer {
         self.chunks.clear();
         self.mesh_slots.clear();
         self.arena.clear();
+        self.translucent_arena.clear();
         self.free_mesh_slots.clear();
         self.visible_solid.clear();
         self.visible_cutout.clear();
