@@ -4,7 +4,9 @@
 //! transparent terrain, effects, hand and overlays.
 
 use super::pipelines::draw_gpu_pass;
+use super::terrain::ChunkRuns;
 use super::Renderer;
+use crate::arena::ArenaRange;
 use crate::gpu_timer::DrawCallStats;
 use crate::overlay::Overlay;
 use crate::sky::SkyState;
@@ -304,6 +306,7 @@ impl Renderer {
         pass.set_pipeline(&self.terrain_transparent_pipeline);
         pass.set_bind_group(0, &self.chunk_bind_group, &[]);
         self.quad_indices.bind(pass);
+        let mut bound_page = None;
         for draw in &self.visible_transparent {
             let Some(slot) = self
                 .mesh_slots
@@ -315,15 +318,7 @@ impl Renderer {
             let Some(transparent) = &slot.mesh.transparent else {
                 continue;
             };
-            let mut bound = false;
-            for range in draw.runs.as_slice() {
-                if !bound {
-                    pass.set_vertex_buffer(0, transparent.vertex_buffer.slice(..));
-                    bound = true;
-                }
-                pass.draw_indexed(range.clone(), 0, 0..1);
-                draws += 1;
-            }
+            draws += self.draw_runs(pass, transparent.range, &draw.runs, &mut bound_page);
         }
         // Drawn after the chunks' blended faces: a handful of quads, so no
         // sorting against them.
@@ -406,6 +401,7 @@ impl Renderer {
         } else {
             &self.visible_cutout
         };
+        let mut bound_page = None;
         for draw in list {
             let Some(slot) = self
                 .mesh_slots
@@ -417,17 +413,31 @@ impl Renderer {
             let Some(opaque) = &slot.mesh.opaque else {
                 continue;
             };
-            let mut bound = false;
-            for range in draw.runs.as_slice() {
-                if !bound {
-                    pass.set_vertex_buffer(0, opaque.vertex_buffer.slice(..));
-                    bound = true;
-                }
-                pass.draw_indexed(range.clone(), 0, 0..1);
-                draws += 1;
-            }
+            draws += self.draw_runs(pass, opaque.range, &draw.runs, &mut bound_page);
         }
         draws
+    }
+
+    /// Draws `runs` of a pass at `range` of the arena, binding its page
+    /// unless `bound_page` already is it. Returns the draws.
+    fn draw_runs(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        range: ArenaRange,
+        runs: &ChunkRuns,
+        bound_page: &mut Option<u32>,
+    ) -> u32 {
+        if *bound_page != Some(range.page) {
+            let Some(buffer) = self.arena.buffer(range.page) else {
+                return 0;
+            };
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            *bound_page = Some(range.page);
+        }
+        for indices in runs.as_slice() {
+            pass.draw_indexed(indices.clone(), range.first as i32, 0..1);
+        }
+        runs.as_slice().len() as u32
     }
 }
 

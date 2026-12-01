@@ -463,10 +463,7 @@ impl Renderer {
         umicraft_core::profile_scope!("upload_mesh");
         self.chunk_changed(pos);
         if mesh.is_empty() {
-            if let Some(slot) = self.chunks.remove(&pos) {
-                self.mesh_slots[slot as usize] = None;
-                self.free_mesh_slots.push(slot);
-            }
+            self.drop_chunk(pos);
             return;
         }
         // The spans of each pass, when the mesher produced them.
@@ -482,8 +479,8 @@ impl Renderer {
                 .map_or_else(Default::default, |s| s.transparent)
         });
         let opaque = create_chunk_pass(
-            &self.device,
-            "chunk opaque",
+            &mut self.arena,
+            &self.queue,
             &mesh.vertices,
             has_sections.then_some(&opaque_spans[..]),
             Some(&mesh.opaque_facings),
@@ -491,8 +488,8 @@ impl Renderer {
             &mut self.chunk_scratch,
         );
         let transparent = create_chunk_pass(
-            &self.device,
-            "chunk transparent",
+            &mut self.arena,
+            &self.queue,
             &mesh.transparent_vertices,
             has_sections.then_some(&transparent_spans[..]),
             None,
@@ -503,10 +500,7 @@ impl Renderer {
         // produced a buffer, drop any previous mesh instead of keeping an
         // empty entry.
         if opaque.is_none() && transparent.is_none() {
-            if let Some(slot) = self.chunks.remove(&pos) {
-                self.mesh_slots[slot as usize] = None;
-                self.free_mesh_slots.push(slot);
-            }
+            self.drop_chunk(pos);
             return;
         }
         let most_quads = [&opaque, &transparent]
@@ -531,7 +525,8 @@ impl Renderer {
         match self.chunks.entry(pos) {
             Entry::Occupied(entry) => {
                 let slot = *entry.get();
-                self.mesh_slots[slot as usize] = Some(MeshSlot::new(pos, mesh));
+                let old = self.mesh_slots[slot as usize].replace(MeshSlot::new(pos, mesh));
+                self.release(old);
             }
             Entry::Vacant(entry) => {
                 let slot = match self.free_mesh_slots.pop() {
@@ -553,9 +548,28 @@ impl Renderer {
     /// Removes the GPU mesh for one chunk column.
     pub fn remove_chunk(&mut self, pos: ChunkPos) {
         self.chunk_changed(pos);
+        self.drop_chunk(pos);
+    }
+
+    /// Forgets the mesh of `pos` and gives its vertices back to the arena.
+    fn drop_chunk(&mut self, pos: ChunkPos) {
         if let Some(slot) = self.chunks.remove(&pos) {
-            self.mesh_slots[slot as usize] = None;
+            let old = self.mesh_slots[slot as usize].take();
+            self.release(old);
             self.free_mesh_slots.push(slot);
+        }
+    }
+
+    /// Gives the arena ranges of a replaced or dropped mesh back.
+    fn release(&mut self, old: Option<MeshSlot>) {
+        let Some(old) = old else {
+            return;
+        };
+        for pass in [old.mesh.opaque, old.mesh.transparent]
+            .into_iter()
+            .flatten()
+        {
+            self.arena.free(pass.range);
         }
     }
 
@@ -566,6 +580,7 @@ impl Renderer {
         self.cave_graph.invalidate();
         self.chunks.clear();
         self.mesh_slots.clear();
+        self.arena.clear();
         self.free_mesh_slots.clear();
         self.visible_solid.clear();
         self.visible_cutout.clear();

@@ -251,6 +251,8 @@ pub struct Renderer {
     /// Chunks meshed, re-meshed or removed since the cave graph last saw them,
     /// patched into it instead of a new fill (perf 3, P3-1d).
     cave_changed: Vec<umicraft_world::ChunkPos>,
+    /// The vertex pages every chunk pass lives in (perf 3, P3-2b).
+    arena: crate::arena::VertexArena,
     /// Texture writes staged for the next frame encoder (perf 3, P3-1c).
     /// Behind a lock so a write needs only `&self`, like `Queue::write_texture`.
     uploads: std::sync::Mutex<uploads::Uploads>,

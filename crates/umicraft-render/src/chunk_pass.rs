@@ -24,6 +24,8 @@ use std::ops::Range;
 use umicraft_mesh::{Vertex, VertexSpan};
 use wgpu::util::DeviceExt;
 
+use crate::arena::{ArenaRange, VertexArena};
+
 /// Indices per quad.
 const INDICES_PER_QUAD: u32 = 6;
 /// Vertices per quad.
@@ -117,7 +119,9 @@ pub(crate) enum Group {
 
 /// One uploaded pass of a chunk mesh.
 pub(crate) struct ChunkPass {
-    pub(crate) vertex_buffer: wgpu::Buffer,
+    /// Where the vertices are in the [`VertexArena`]: the renderer gives the
+    /// range back when the pass is replaced or dropped.
+    pub(crate) range: ArenaRange,
     /// Quads at the start of the buffer that need no alpha test.
     pub(crate) solid_quads: u32,
     /// All quads of the buffer.
@@ -217,16 +221,16 @@ fn flush(run: Option<QuadRange>, draw: &mut impl FnMut(Range<u32>)) {
     }
 }
 
-/// Uploads one pass, or returns `None` when it has no whole quad (wgpu rejects
-/// a zero-sized buffer).
+/// Uploads one pass into `arena`, or returns `None` when it has no whole
+/// quad.
 ///
 /// With `cutout` (one flag per texture layer, and the epoch of the flags) the quads are reordered, solid
 /// first, through `scratch`, which keeps its capacity across calls. Without
 /// it all quads count as solid (the blended pass, which is not split).
 /// `facings` are the mesher's facing of each quad, used by the split.
 pub(crate) fn create_chunk_pass(
-    device: &wgpu::Device,
-    label: &str,
+    arena: &mut VertexArena,
+    queue: &wgpu::Queue,
     vertices: &[Vertex],
     spans: Option<&[VertexSpan]>,
     facings: Option<&[u8]>,
@@ -251,13 +255,10 @@ pub(crate) fn create_chunk_pass(
         (None, Some(spans)) => (vertices, quads, 0, Some(unsplit_sections(spans))),
         (None, None) => (vertices, quads, 0, None),
     };
-    let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some(label),
-        contents: bytemuck::cast_slice(contents),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
+    let range = arena.alloc(contents.len() as u32);
+    arena.write(queue, range, contents);
     Some(ChunkPass {
-        vertex_buffer,
+        range,
         solid_quads,
         quads,
         epoch,

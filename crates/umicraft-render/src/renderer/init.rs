@@ -50,6 +50,10 @@ use crate::texture::{fallback_texture_data, TEXTURE_SIZE};
 use crate::ui_pass::{self, UiPass};
 use crate::weather::WeatherRenderer;
 
+/// Bytes of one page of the chunk vertex arena: about 1.5 M vertices, the
+/// opaque geometry of a few hundred columns (perf 3, P3-2b).
+const ARENA_PAGE_BYTES: u64 = 64 << 20;
+
 impl Renderer {
     /// Creates a renderer that presents to `window`.
     ///
@@ -395,6 +399,7 @@ impl Renderer {
 
         let gpu_timer = GpuTimer::new(&device, &queue);
         let uploads = std::sync::Mutex::new(uploads::Uploads::new(&device));
+        let arena = crate::arena::VertexArena::new(&device, ARENA_PAGE_BYTES);
         Ok(Self {
             adapter,
             gpu_timer,
@@ -429,6 +434,7 @@ impl Renderer {
             face_culling: true,
             cave_changed: Vec::new(),
             uploads,
+            arena,
             chunks_version: 0,
             visible_key: None,
             visible_layers: LayerSet::default(),

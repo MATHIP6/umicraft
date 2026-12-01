@@ -101,16 +101,7 @@ impl Renderer {
     /// chunk buffers, dynamic vertex/uniform buffers and textures.
     #[must_use]
     pub fn vram_stats(&self) -> VramStats {
-        let mut chunk_buffers = self.quad_indices.byte_size();
-        for slot in self.mesh_slots.iter().flatten() {
-            let mesh = &slot.mesh;
-            if let Some(opaque) = &mesh.opaque {
-                chunk_buffers += opaque.vertex_buffer.size();
-            }
-            if let Some(transparent) = &mesh.transparent {
-                chunk_buffers += transparent.vertex_buffer.size();
-            }
-        }
+        let chunk_buffers = self.quad_indices.byte_size() + self.arena.bytes();
         let dynamic_buffers = self.overlay_capacity
             + self.camera_buffer.size()
             + self.local_camera_buffer.size()
