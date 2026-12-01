@@ -76,17 +76,20 @@ const AB_MEASURE: Duration = Duration::from_secs(4);
 pub enum BenchSwitch {
     /// Cave culling: A on (the default), B off.
     CaveCulling,
+    /// Facing culling of the opaque terrain (P3-2f): A on (the default), B off.
+    FaceCulling,
 }
 
 impl BenchSwitch {
     /// Every switch name `--bench-ab` accepts, for the usage text.
-    pub const NAMES: &'static str = "cave-culling";
+    pub const NAMES: &'static str = "cave-culling, face-culling";
 
     /// Parses the name given to `--bench-ab`; `None` for an unknown one.
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "cave-culling" => Some(Self::CaveCulling),
+            "face-culling" => Some(Self::FaceCulling),
             _ => None,
         }
     }
@@ -96,13 +99,14 @@ impl BenchSwitch {
     pub fn name(self) -> &'static str {
         match self {
             Self::CaveCulling => "cave-culling",
+            Self::FaceCulling => "face-culling",
         }
     }
 
     /// What each arm sets, for the report: `(A, B)`.
     fn arms(self) -> (&'static str, &'static str) {
         match self {
-            Self::CaveCulling => ("on", "off"),
+            Self::CaveCulling | Self::FaceCulling => ("on", "off"),
         }
     }
 
@@ -110,6 +114,7 @@ impl BenchSwitch {
     fn apply(self, renderer: &mut Renderer, arm: Arm) {
         match self {
             Self::CaveCulling => renderer.set_cave_culling(arm == Arm::A),
+            Self::FaceCulling => renderer.set_face_culling(arm == Arm::A),
         }
     }
 }

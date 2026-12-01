@@ -38,6 +38,11 @@ pub struct Mesh {
     /// `[0, 1, 2, 0, 2, 3] + 4 * face`: the renderer relies on it to draw
     /// chunks with one shared index buffer and never uploads these.
     pub indices: Vec<u32>,
+    /// The facing of each opaque quad ([`quad_facing`](crate::facing::quad_facing)),
+    /// one per four [`Mesh::vertices`], filled as the quads are pushed so the
+    /// renderer does not classify them on its thread. Empty for a hand-built
+    /// mesh, which the renderer then classifies itself.
+    pub opaque_facings: Vec<u8>,
     /// Transparent interleaved vertices (water, glass, leaves), four per face.
     pub transparent_vertices: Vec<Vertex>,
     /// Transparent triangle indices, six per face.
@@ -56,6 +61,7 @@ impl Mesh {
     pub fn clear(&mut self) {
         self.vertices.clear();
         self.indices.clear();
+        self.opaque_facings.clear();
         self.transparent_vertices.clear();
         self.transparent_indices.clear();
         self.block_entities.clear();
@@ -125,6 +131,8 @@ impl Mesh {
                 &mut self.transparent_indices,
             )
         } else {
+            self.opaque_facings
+                .push(crate::facing::quad_facing(&vertices));
             (&mut self.vertices, &mut self.indices)
         };
         let base = target_vertices.len() as u32;

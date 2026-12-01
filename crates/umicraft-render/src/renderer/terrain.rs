@@ -18,6 +18,8 @@ use crate::layer_set::LayerSet;
 /// Changed chunks kept for the cave graph before a new fill is cheaper than
 /// patching them in one by one.
 const MAX_CAVE_CHANGES: usize = 4096;
+/// Index ranges one chunk draw keeps (see [`ChunkRuns`]).
+const MAX_RUNS: usize = 16;
 
 /// GPU buffers for one chunk column mesh.
 ///
@@ -48,10 +50,12 @@ pub(super) struct ChunkDraw {
     pub(super) has_cutout: bool,
 }
 
-/// Up to 4 contiguous index ranges per chunk draw, stack-inline without heap allocation.
+/// Up to [`MAX_RUNS`] index ranges per chunk draw, stack-inline without heap
+/// allocation. Facing culling (P3-2f) cuts a chunk into a few runs per facing;
+/// past the limit the last run is stretched, which only draws more.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ChunkRuns {
-    pub ranges: [std::ops::Range<u32>; 4],
+    pub ranges: [std::ops::Range<u32>; MAX_RUNS],
     pub count: u8,
 }
 
@@ -59,7 +63,7 @@ impl ChunkRuns {
     #[inline(always)]
     pub fn empty() -> Self {
         Self {
-            ranges: [0..0, 0..0, 0..0, 0..0],
+            ranges: [const { 0..0 }; MAX_RUNS],
             count: 0,
         }
     }
@@ -191,7 +195,7 @@ impl Renderer {
     #[inline(always)]
     fn collect_chunk_runs(pass: &ChunkPass, mask: u16, group: Group) -> ChunkRuns {
         let mut runs = ChunkRuns::empty();
-        pass.visible_runs(mask, group, |r| runs.push(r));
+        pass.visible_runs(mask, group, None, |r| runs.push(r));
         runs
     }
 
@@ -306,6 +310,7 @@ impl Renderer {
                 .total_cmp(&b.distance_sq)
                 .then_with(|| a.pos.cmp(&b.pos))
         });
+        let facing_eye = self.face_culling.then_some([eye.x, eye.y, eye.z]);
         for c in &self.opaque_candidates {
             let Some(slot) = self
                 .mesh_slots
@@ -317,57 +322,23 @@ impl Renderer {
             let Some(opaque) = &slot.mesh.opaque else {
                 continue;
             };
-            if opaque.epoch == self.cutout_epoch {
-                if !c.has_cutout {
-                    let runs = if c.sections == 0xFFFF {
-                        let mut r = ChunkRuns::empty();
-                        r.push(0..opaque.quads * 6);
-                        r
-                    } else {
-                        Self::collect_chunk_runs(opaque, c.sections, Group::Solid)
-                    };
-                    if runs.count > 0 {
-                        self.visible_solid
-                            .push(PreparedChunkDraw { slot: c.slot, runs });
-                    }
-                } else {
-                    let mut runs = ChunkRuns::empty();
-                    if c.sections == 0xFFFF {
-                        runs.push(0..opaque.quads * 6);
-                    } else {
-                        let solid_runs = Self::collect_chunk_runs(opaque, c.sections, Group::Solid);
-                        let cutout_runs =
-                            Self::collect_chunk_runs(opaque, c.sections, Group::Cutout);
-                        for r in solid_runs.as_slice() {
-                            runs.push(r.clone());
-                        }
-                        for r in cutout_runs.as_slice() {
-                            runs.push(r.clone());
-                        }
-                    }
-                    if runs.count > 0 {
-                        self.visible_cutout
-                            .push(PreparedChunkDraw { slot: c.slot, runs });
-                    }
-                }
-            } else {
-                let mut runs = ChunkRuns::empty();
-                if c.sections == 0xFFFF {
-                    runs.push(0..opaque.quads * 6);
-                } else {
-                    let solid_runs = Self::collect_chunk_runs(opaque, c.sections, Group::Solid);
-                    let cutout_runs = Self::collect_chunk_runs(opaque, c.sections, Group::Cutout);
-                    for r in solid_runs.as_slice() {
-                        runs.push(r.clone());
-                    }
-                    for r in cutout_runs.as_slice() {
-                        runs.push(r.clone());
-                    }
-                }
+            // A pass sorted with stale cutout flags is drawn with the cutout
+            // pipeline only, its solid range included.
+            let split = opaque.epoch == self.cutout_epoch;
+            let mut runs = ChunkRuns::empty();
+            if split && !c.has_cutout {
+                opaque.visible_runs(c.sections, Group::Solid, facing_eye, |r| runs.push(r));
                 if runs.count > 0 {
-                    self.visible_cutout
+                    self.visible_solid
                         .push(PreparedChunkDraw { slot: c.slot, runs });
                 }
+                continue;
+            }
+            opaque.visible_runs(c.sections, Group::Solid, facing_eye, |r| runs.push(r));
+            opaque.visible_runs(c.sections, Group::Cutout, facing_eye, |r| runs.push(r));
+            if runs.count > 0 {
+                self.visible_cutout
+                    .push(PreparedChunkDraw { slot: c.slot, runs });
             }
         }
 
@@ -459,6 +430,7 @@ impl Renderer {
             "chunk opaque",
             &mesh.vertices,
             has_sections.then_some(&opaque_spans[..]),
+            Some(&mesh.opaque_facings),
             Some((&self.cutout, self.cutout_epoch)),
             &mut self.chunk_scratch,
         );
@@ -467,6 +439,7 @@ impl Renderer {
             "chunk transparent",
             &mesh.transparent_vertices,
             has_sections.then_some(&transparent_spans[..]),
+            None,
             None,
             &mut self.chunk_scratch,
         );
@@ -552,6 +525,15 @@ impl Renderer {
             self.cave_graph.invalidate();
         }
         self.cave_culling = enabled;
+    }
+
+    /// Turns the facing culling of the opaque terrain on or off (on by
+    /// default, perf 3 P3-2f): with it, a section skips its quads that face
+    /// away from the eye, which the GPU would shade and then cull. Off draws
+    /// them, for comparison; the picture is the same.
+    pub fn set_face_culling(&mut self, enabled: bool) {
+        self.face_culling = enabled;
+        self.visible_key = None;
     }
 
     /// Records that the mesh of `pos` was added, replaced or removed.

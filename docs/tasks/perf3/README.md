@@ -82,9 +82,9 @@ machine with a dedicated GPU but not here:
 
 | Step | Content | Expected here |
 |---|---|---|
-| P3-2f (new, first) | **Face-direction culling**: the mesher orders each section's opaque quads by facing (±X, ±Y, ±Z, other); a section draws only the groups whose plane the camera can see (+X when the eye is east of the section's west side, and so on; "other" always). Up to 7 draws per section instead of one run: free here. | Opaque vertices −40 to −50 % in flight, GPU at RD 32 22 → ~13 ms |
+| P3-2f (**done**, ADR-0103: RD 32 45.7 → 71 fps, RD 16 166 → 217 fps; +0.8 ms render CPU at RD 32) | **Face-direction culling**: the mesher orders each section's opaque quads by facing (±X, ±Y, ±Z, other); a section draws only the groups whose plane the camera can see (+X when the eye is east of the section's west side, and so on; "other" always). Up to 7 draws per section instead of one run: free here. | Opaque vertices −40 to −50 % in flight, GPU at RD 32 22 → ~13 ms |
 | P3-2a | 24-byte vertex (below). Less to fetch and fewer varyings. | −10 to −25 % of what remains, to measure |
-| P3-2b, P3-2c | Arena and multi-draw. | CPU only (render CPU at RD 32 is 2.3 ms after phase 1) |
+| P3-2b, P3-2c | Arena and multi-draw. | CPU only: P3-2f quadrupled the opaque draws (render CPU at RD 32 3.1 ms), which multi-draw makes one call per page again |
 
 
 Each step is a small commit with a test, and a measurement in `docs/perf-log.md`.

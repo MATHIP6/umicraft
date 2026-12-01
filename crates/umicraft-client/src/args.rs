@@ -141,7 +141,7 @@ options:
                       mesh pool, and report frame times, lows, GPU time and draws
   --bench-ab SWITCH   with --bench-flight: then compare SWITCH off and on in
                       alternating blocks (B A A B) at the end of the flight;
-                      SWITCH: cave-culling
+                      SWITCH: cave-culling, face-culling
   --bench-pipelined   with --bench-flight: overlap each frame's CPU work with the
                       previous frame's GPU work, as a game does, instead of
                       waiting for the GPU after every frame
@@ -1158,6 +1158,11 @@ mod tests {
         assert_eq!(
             args.bench_ab,
             Some(crate::demos::bench_flight::BenchSwitch::CaveCulling)
+        );
+        let args = Args::parse(&words(&["--bench-ab", "face-culling"])).expect("a known switch");
+        assert_eq!(
+            args.bench_ab,
+            Some(crate::demos::bench_flight::BenchSwitch::FaceCulling)
         );
         assert!(Args::parse(&words(&["--bench-ab", "warp-drive"])).is_err());
         let args = Args::parse(&words(&["--bench-pipelined"])).expect("pipelined flight");

@@ -246,6 +246,8 @@ pub struct Renderer {
     /// connectivity of the others.
     cave_graph: CaveGraph,
     cave_culling: bool,
+    /// Facing culling of the opaque terrain (perf 3, P3-2f).
+    face_culling: bool,
     /// Chunks meshed, re-meshed or removed since the cave graph last saw them,
     /// patched into it instead of a new fill (perf 3, P3-1d).
     cave_changed: Vec<umicraft_world::ChunkPos>,

@@ -68,6 +68,7 @@ pub mod climate;
 pub mod ctm;
 pub mod custom_colors;
 mod face;
+pub mod facing;
 mod flower_pot;
 pub mod fluid;
 pub mod item;
