@@ -12,7 +12,7 @@ use umicraft_world::ChunkPos;
 
 use super::Renderer;
 use crate::camera::{Camera, Frustum};
-use crate::chunk_pass::{create_chunk_pass, ChunkPass, Group, SECTIONS};
+use crate::chunk_pass::{create_chunk_pass, ChunkPass, EyeBox, Group, SECTIONS};
 use crate::layer_set::LayerSet;
 
 /// Changed chunks kept for the cave graph before a new fill is cheaper than
@@ -117,6 +117,47 @@ pub(super) struct TransparentCandidate {
 pub(super) struct MeshSlot {
     pub(super) pos: ChunkPos,
     pub(super) mesh: GpuMesh,
+    /// The opaque runs last prepared, what for, and whether they go to the
+    /// solid list: reused while the key holds (most frames of a flight).
+    opaque_runs: Option<(RunsKey, bool, ChunkRuns)>,
+    /// The translucent runs last prepared and the section mask they are for.
+    transparent_runs: Option<(u16, ChunkRuns)>,
+}
+
+impl MeshSlot {
+    fn new(pos: ChunkPos, mesh: GpuMesh) -> Self {
+        Self {
+            pos,
+            mesh,
+            opaque_runs: None,
+            transparent_runs: None,
+        }
+    }
+}
+
+/// What the opaque runs of a chunk depend on besides its mesh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RunsKey {
+    /// The 16³ cell of the eye, with facing culling; `None` without.
+    cell: Option<[i32; 3]>,
+    /// The sections in the frustum and the cave graph.
+    sections: u16,
+    /// The cutout flags' epoch the frame draws with.
+    epoch: u32,
+}
+
+/// The 16³ cell holding `eye`.
+fn eye_cell(eye: DVec3) -> [i32; 3] {
+    [eye.x, eye.y, eye.z].map(|value| (value / 16.0).floor() as i32)
+}
+
+/// The world box of a 16³ cell.
+fn cell_box(cell: [i32; 3]) -> EyeBox {
+    let min = cell.map(|value| f64::from(value) * 16.0);
+    EyeBox {
+        min,
+        max: min.map(|value| value + 16.0),
+    }
 }
 
 /// The chunk centre used for transparent sorting: the middle of the 16×16
@@ -310,35 +351,49 @@ impl Renderer {
                 .total_cmp(&b.distance_sq)
                 .then_with(|| a.pos.cmp(&b.pos))
         });
-        let facing_eye = self.face_culling.then_some([eye.x, eye.y, eye.z]);
+        // Facings are judged from the whole 16³ cell around the eye, so the
+        // runs of a chunk stay right, and are reused, while the eye is in it.
+        let cell = self.face_culling.then(|| eye_cell(eye));
+        let eye_box = cell.map(cell_box);
         for c in &self.opaque_candidates {
             let Some(slot) = self
                 .mesh_slots
-                .get(c.slot as usize)
-                .and_then(Option::as_ref)
+                .get_mut(c.slot as usize)
+                .and_then(Option::as_mut)
             else {
                 continue;
             };
             let Some(opaque) = &slot.mesh.opaque else {
                 continue;
             };
-            // A pass sorted with stale cutout flags is drawn with the cutout
-            // pipeline only, its solid range included.
-            let split = opaque.epoch == self.cutout_epoch;
-            let mut runs = ChunkRuns::empty();
-            if split && !c.has_cutout {
-                opaque.visible_runs(c.sections, Group::Solid, facing_eye, |r| runs.push(r));
-                if runs.count > 0 {
-                    self.visible_solid
-                        .push(PreparedChunkDraw { slot: c.slot, runs });
+            let key = RunsKey {
+                cell,
+                sections: c.sections,
+                epoch: self.cutout_epoch,
+            };
+            let (solid_list, runs) = match &slot.opaque_runs {
+                Some((cached, solid_list, runs)) if *cached == key => (*solid_list, runs.clone()),
+                _ => {
+                    // A pass sorted with stale cutout flags is drawn with the
+                    // cutout pipeline only, its solid range included.
+                    let solid_list = opaque.epoch == self.cutout_epoch && !c.has_cutout;
+                    let mut runs = ChunkRuns::empty();
+                    let eye = eye_box.as_ref();
+                    opaque.visible_runs(c.sections, Group::Solid, eye, |r| runs.push(r));
+                    if !solid_list {
+                        opaque.visible_runs(c.sections, Group::Cutout, eye, |r| runs.push(r));
+                    }
+                    slot.opaque_runs = Some((key, solid_list, runs.clone()));
+                    (solid_list, runs)
                 }
-                continue;
-            }
-            opaque.visible_runs(c.sections, Group::Solid, facing_eye, |r| runs.push(r));
-            opaque.visible_runs(c.sections, Group::Cutout, facing_eye, |r| runs.push(r));
+            };
             if runs.count > 0 {
-                self.visible_cutout
-                    .push(PreparedChunkDraw { slot: c.slot, runs });
+                let list = if solid_list {
+                    &mut self.visible_solid
+                } else {
+                    &mut self.visible_cutout
+                };
+                list.push(PreparedChunkDraw { slot: c.slot, runs });
             }
         }
 
@@ -350,20 +405,21 @@ impl Renderer {
         for c in &self.transparent_candidates {
             let Some(slot) = self
                 .mesh_slots
-                .get(c.slot as usize)
-                .and_then(Option::as_ref)
+                .get_mut(c.slot as usize)
+                .and_then(Option::as_mut)
             else {
                 continue;
             };
             let Some(transparent) = &slot.mesh.transparent else {
                 continue;
             };
-            let runs = if c.sections == 0xFFFF {
-                let mut r = ChunkRuns::empty();
-                r.push(0..transparent.quads * 6);
-                r
-            } else {
-                Self::collect_chunk_runs(transparent, c.sections, Group::Solid)
+            let runs = match &slot.transparent_runs {
+                Some((sections, runs)) if *sections == c.sections => runs.clone(),
+                _ => {
+                    let runs = Self::collect_chunk_runs(transparent, c.sections, Group::Solid);
+                    slot.transparent_runs = Some((c.sections, runs.clone()));
+                    runs
+                }
             };
             if runs.count > 0 {
                 self.visible_transparent
@@ -475,17 +531,17 @@ impl Renderer {
         match self.chunks.entry(pos) {
             Entry::Occupied(entry) => {
                 let slot = *entry.get();
-                self.mesh_slots[slot as usize] = Some(MeshSlot { pos, mesh });
+                self.mesh_slots[slot as usize] = Some(MeshSlot::new(pos, mesh));
             }
             Entry::Vacant(entry) => {
                 let slot = match self.free_mesh_slots.pop() {
                     Some(s) => {
-                        self.mesh_slots[s as usize] = Some(MeshSlot { pos, mesh });
+                        self.mesh_slots[s as usize] = Some(MeshSlot::new(pos, mesh));
                         s
                     }
                     None => {
                         let s = self.mesh_slots.len() as u32;
-                        self.mesh_slots.push(Some(MeshSlot { pos, mesh }));
+                        self.mesh_slots.push(Some(MeshSlot::new(pos, mesh)));
                         s
                     }
                 };

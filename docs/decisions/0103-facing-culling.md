@@ -49,3 +49,12 @@ calls; on this GPU that would not move the frame time.
   (P3-2c) removes, so P3-2c stays in the plan for that reason.
 * Mesh upload: the sort costs about 26 µs more per column than the
   solid/cutout split alone; within the run-to-run noise of `upload_mesh`.
+
+## Update 2026-11-30: judged from the eye's cell, runs cached
+
+A facing is now skipped only when the whole 16³ cell holding the eye is
+behind its plane (`EyeBox`), not just the eye point. The runs of a chunk then
+depend only on that cell, the chunk's visible sections and the cutout epoch,
+so each mesh slot keeps its last runs and reuses them while those hold: at
+RD 32 collecting the opaque runs went from 0.94 to 0.12 ms per frame, for
+0.05 % more vertices.

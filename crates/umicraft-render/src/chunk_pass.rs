@@ -72,20 +72,36 @@ impl PassQuads {
         })
     }
 
-    /// Whether some quad of `facing` in `section` can face an eye at `eye`
-    /// (world coordinates); always for [`ANY_FACING`].
-    fn faces(&self, facing: usize, section: usize, eye: [f64; 3]) -> bool {
+    /// Whether some quad of `facing` in `section` can face an eye somewhere
+    /// in `eye`; always for [`ANY_FACING`].
+    fn faces(&self, facing: usize, section: usize, eye: &EyeBox) -> bool {
         if facing == ANY_FACING {
             return true;
         }
         let limit = f64::from(self.limits[facing][section]);
-        let coordinate = eye[facing / 2];
+        let axis = facing / 2;
         // Odd facings (east, up, south) point to +axis: seen from above the plane.
         if facing % 2 == 1 {
-            coordinate > limit
+            eye.max[axis] > limit
         } else {
-            coordinate < limit
+            eye.min[axis] < limit
         }
+    }
+}
+
+/// Where the eye may be, in world coordinates: a point, or the box of a cell
+/// so that runs computed once stay right while the eye stays inside it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct EyeBox {
+    pub(crate) min: [f64; 3],
+    pub(crate) max: [f64; 3],
+}
+
+impl EyeBox {
+    /// An eye at one point.
+    #[cfg(test)]
+    pub(crate) fn point(eye: [f64; 3]) -> Self {
+        Self { min: eye, max: eye }
     }
 }
 
@@ -118,14 +134,14 @@ pub(crate) struct ChunkPass {
 impl ChunkPass {
     /// Calls `draw` with the index range of every run of the sections in
     /// `mask` (bit `s` = section `s`) for `group`, leaving out the facings
-    /// that cannot face `eye` (world coordinates) when it is given; touching
+    /// that cannot face an eye in `eye` when it is given; touching
     /// ranges are merged into one run. A pass without spans is drawn whole
     /// whenever the mask is not empty.
     pub(crate) fn visible_runs(
         &self,
         mask: u16,
         group: Group,
-        eye: Option<[f64; 3]>,
+        eye: Option<&EyeBox>,
         mut draw: impl FnMut(Range<u32>),
     ) {
         let whole = match group {
@@ -160,7 +176,7 @@ fn collect_runs(
     sections: &PassQuads,
     mask: u16,
     group: Group,
-    eye: Option<[f64; 3]>,
+    eye: Option<&EyeBox>,
     draw: &mut impl FnMut(Range<u32>),
 ) {
     let group = group as usize;
@@ -642,9 +658,13 @@ mod tests {
 
     fn drawn(sections: &PassQuads, group: Group, eye: [f64; 3]) -> Vec<Range<u32>> {
         let mut runs = Vec::new();
-        collect_runs(sections, 0xFFFF, group, Some(eye), &mut |run| {
-            runs.push(run)
-        });
+        collect_runs(
+            sections,
+            0xFFFF,
+            group,
+            Some(&EyeBox::point(eye)),
+            &mut |run| runs.push(run),
+        );
         runs
     }
 
@@ -710,6 +730,54 @@ mod tests {
                 assert!(
                     !ahead || runs.iter().any(|run| run.contains(&first)),
                     "quad {index} faces the eye {eye:?} and is not drawn"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_quad_facing_some_point_of_the_eye_cell_is_drawn() {
+        let mut seed = 0x0DD_BA11_u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        let mut input = Vec::new();
+        for section in 0..3 {
+            for _ in 0..40 {
+                let facing = (next() % 6) as usize;
+                let plane = (section * 16) as f32 + (next() % 17) as f32;
+                input.extend_from_slice(&faced_quad(facing, plane, 0));
+            }
+        }
+        let mut out = Vec::new();
+        let (_, sections) =
+            split_sections(&input, &spans_of([40, 40, 40]), None, &[false], &mut out);
+        for _ in 0..100 {
+            let min = [0, 1, 2].map(|_| f64::from(next() % 4) * 16.0 - 16.0);
+            let cell = EyeBox {
+                min,
+                max: min.map(|value| value + 16.0),
+            };
+            let mut runs = Vec::new();
+            collect_runs(&sections, 0xFFFF, Group::Solid, Some(&cell), &mut |run| {
+                runs.push(run);
+            });
+            for (index, quad) in out.chunks_exact(4).enumerate() {
+                let (facing, plane) = facing_and_plane(quad, None);
+                let axis = facing / 2;
+                let plane = f64::from(plane);
+                let seen = if facing % 2 == 1 {
+                    cell.max[axis] > plane
+                } else {
+                    cell.min[axis] < plane
+                };
+                let first = index as u32 * INDICES_PER_QUAD;
+                assert!(
+                    !seen || runs.iter().any(|run| run.contains(&first)),
+                    "quad {index} can face a point of {cell:?} and is not drawn"
                 );
             }
         }
