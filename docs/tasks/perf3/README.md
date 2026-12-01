@@ -1,6 +1,6 @@
 # Perf 3 — Terrain at high render distance (lessons from Horizon)
 
-Status: **phase 0 done except P3-0d** (2026-11-29); **phase 1 done** (2026-11-30: P3-1b, P3-1c, P3-1d kept, P3-1a not kept); numbers in `docs/perf-log.md`. Follows F2
+Status: **phase 0 done except P3-0d** (2026-11-29); **phase 1 done** (2026-11-30: P3-1c, P3-1d kept; P3-1b off by default; P3-1a not kept); numbers in `docs/perf-log.md`. Follows F2
 (`docs/tasks/f2/README.md`) and perf 2 (`docs/tasks/perf2/README.md`).
 An ADR is due before phase 2 starts (it reverses the "not done" of F2-4c and F2-3c).
 
@@ -103,7 +103,7 @@ Each step is a small commit with a test, and a measurement in `docs/perf-log.md`
 | Step | Content |
 |---|---|
 | P3-1a (H9) (**measured, not kept** on Linux: no gain, see perf-log; Windows still to measure) | mimalloc as the global allocator (licence check in `deny.toml`). Counting moves to per-thread slots so turning it on does not serialise mesh workers. Criterion on `mesh/*` and bench-stream. |
-| P3-1b (H7) (**done**, on by default, ADR-0102: render CPU −0.7 to −1.9 ms, no fps gain on this GPU-bound laptop; to measure on a dedicated GPU) | Submit thread: hand the finished encoder to a thread that submits and presents; any later queue use waits for the pending submit, so order is kept. Measure CPU ms per frame. |
+| P3-1b (H7) (**done, off by default**, ADR-0102: render CPU −0.7 to −1.9 ms on the laptop, but 938 → 466 fps on a dedicated GPU; opt-in with `UMICRAFT_SUBMIT_THREAD=1`) | Submit thread: hand the finished encoder to a thread that submits and presents; any later queue use waits for the pending submit, so order is kept. Measure CPU ms per frame. |
 | P3-1c (H8) (**done for block animations**: frame + animation tick 0.70 → 0.39 ms, perf-log 2026-11-30; other per-frame writes (sky, overlays, entities) still use `write_buffer`, to move when measured) | One staging belt (`wgpu::util::StagingBelt`) for per-frame writes; large one-off textures staged in bands. |
 | P3-1d (H5) (**done without a worker**: fill 4× cheaper, then changed chunks patched in instead of a new fill; RD 32 render CPU 5.64 → 2.34 ms, perf-log 2026-11-30. The worker is not needed for now: a full fill only runs when the camera changes section. Lifting the 24-chunk cap (fill 2.7 ms at 32) waits for an A/B on a quieter machine) | Cave graph on a worker over dense arrays around the camera; the frame uses the last result, new sections patched in. Lift the 24-chunk cap once it no longer costs the render thread. Regression test: same visible set as today on the cave fixture. |
 

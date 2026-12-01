@@ -12,8 +12,12 @@
 //! Order is kept the simple way: every use of the queue through
 //! [`Deref`] first waits until the frame in flight is submitted, so writes,
 //! copies and submissions reach the GPU in the order the render thread made
-//! them, as on one thread. Without the thread (`UMICRAFT_SUBMIT_THREAD=0`,
-//! or if it cannot start or has stopped) a job runs at once on the caller.
+//! them, as on one thread. Without the thread (the default, or if it cannot
+//! start or has stopped) a job runs at once on the caller.
+//!
+//! **Off by default** (ADR-0102, 2026-11-30): that early wait leaves almost
+//! nothing to overlap, and on a dedicated GPU the hand-off halved the frame
+//! rate (938 → 466 fps). `UMICRAFT_SUBMIT_THREAD=1` turns it on, to measure.
 //!
 //! The design follows Horizon's `gfx/submit.rs` documentation
 //! (`docs/sources.md`); the code is our own.
@@ -26,7 +30,7 @@ use std::time::Instant;
 
 use winit::window::Window;
 
-/// The environment variable that turns the submit thread off with `0`.
+/// The environment variable that turns the submit thread on with `1`.
 pub const SUBMIT_THREAD_VAR: &str = "UMICRAFT_SUBMIT_THREAD";
 
 /// One frame's work for the submit thread.
@@ -138,7 +142,7 @@ fn run_job(queue: &wgpu::Queue, job: Job) -> Landing {
 
 /// Whether a value of [`SUBMIT_THREAD_VAR`] leaves the thread on.
 fn threaded_from_setting(value: Option<&str>) -> bool {
-    value.is_none_or(|value| value.trim() != "0")
+    value.is_some_and(|value| value.trim() == "1")
 }
 
 fn micros(duration: std::time::Duration) -> u32 {
@@ -171,7 +175,7 @@ impl SubmitQueue {
         this
     }
 
-    /// Whether `UMICRAFT_SUBMIT_THREAD` leaves the thread on (anything but `0`).
+    /// Whether `UMICRAFT_SUBMIT_THREAD` turns the thread on (`1`; off otherwise).
     pub(crate) fn threaded_from_env() -> bool {
         threaded_from_setting(std::env::var(SUBMIT_THREAD_VAR).ok().as_deref())
     }
@@ -316,9 +320,9 @@ mod tests {
     }
 
     #[test]
-    fn only_zero_turns_the_thread_off() {
-        assert!(threaded_from_setting(None));
-        assert!(threaded_from_setting(Some("1")));
-        assert!(!threaded_from_setting(Some(" 0 ")));
+    fn only_one_turns_the_thread_on() {
+        assert!(!threaded_from_setting(None));
+        assert!(threaded_from_setting(Some(" 1 ")));
+        assert!(!threaded_from_setting(Some("0")));
     }
 }

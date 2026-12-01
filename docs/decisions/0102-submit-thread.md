@@ -1,6 +1,6 @@
 # ADR-0102: Frames submitted and presented on a thread of their own
 
-Status: accepted (2026-11-30), default on
+Status: accepted (2026-11-30); default **off** since a dedicated-GPU measurement the same day
 Deciders: project owner
 Related: perf 3 plan (`docs/tasks/perf3/README.md`, step P3-1b)
 
@@ -51,3 +51,19 @@ submit thread (`docs/sources.md`); we take that design, not its code.
   on the machine that was. A player report of worse frame pacing with the
   thread on is the trigger to revisit; `UMICRAFT_SUBMIT_THREAD=0` is the
   workaround meanwhile.
+
+## Update 2026-11-30: off by default
+
+A colleague of the owner ran the flight bench on a machine with a dedicated
+GPU, with and without the thread: **466 fps with it, 938 fps without**. There
+the frame is short and CPU-bound, and the thread costs about 1 ms per frame
+instead of saving one: every queue use waits for the frame in flight, and the
+first ones come early in the next frame, so almost nothing overlaps while
+each frame pays the hand-off to the other thread and back.
+
+* The default is now off; `UMICRAFT_SUBMIT_THREAD=1` turns it on to measure.
+* A thread that helps would need the frame's writes not to wait: every
+  per-frame `write_buffer`/`write_texture` recorded into the frame encoder
+  (the staging belt of P3-1c, extended), so the render thread never touches
+  the queue while the previous frame is being submitted. Not planned until
+  that is done and measured on a dedicated GPU again.

@@ -59,8 +59,9 @@ impl Renderer {
     }
 
     /// Whether frames are submitted and presented on the submit thread
-    /// (perf 3, P3-1b); `false` with `UMICRAFT_SUBMIT_THREAD=0` or when the
-    /// thread could not start or has stopped.
+    /// (perf 3, P3-1b); `false` by default, `true` with
+    /// `UMICRAFT_SUBMIT_THREAD=1` unless the thread could not start or has
+    /// stopped.
     #[must_use]
     pub fn submit_threaded(&self) -> bool {
         self.queue.is_threaded()
