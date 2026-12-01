@@ -1,6 +1,6 @@
 # ADR-0102: Frames submitted and presented on a thread of their own
 
-Status: accepted (2026-11-30), default on pending a measurement on a dedicated GPU
+Status: accepted (2026-11-30), default on
 Deciders: project owner
 Related: perf 3 plan (`docs/tasks/perf3/README.md`, step P3-1b)
 
@@ -38,7 +38,16 @@ submit thread (`docs/sources.md`); we take that design, not its code.
   (342 → 261 and 279 → 230 fps): the hand-off adds a wake-up of a second thread.
   When the GPU is waited every frame (serial mode) the frame is slower
   (RD 8: 3.45 → 5.09 ms), because nothing overlaps the hand-off.
-* Kept on by default because the gain is CPU time the game thread gets back on
-  machines that are CPU-bound (a dedicated GPU). To be confirmed there with
-  `--bench-flight --bench-pipelined`, with and without `UMICRAFT_SUBMIT_THREAD=0`;
-  if no gain shows, the default goes to off.
+* The owner played with and without `UMICRAFT_SUBMIT_THREAD=0` on the
+  integrated-GPU laptop and saw no difference: no gain, and no stall from a
+  queue use waiting on a blocking present.
+* A CPU-bound case cannot be reproduced here: even at render distance 4 and
+  320x180 the GPU (0.57 ms) is slower than the bench's render CPU (0.30 ms
+  off, 0.12 ms on), because the bench has no game tick, HUD or entities. FPS
+  and 1 % lows at ~1 400 fps were within run-to-run noise.
+* **Kept on by default** (owner, 2026-11-30): the gain is CPU time the frame
+  gets back where the CPU sets the frame rate, which is the case of players
+  with a dedicated GPU; none is available to measure it, and nothing was lost
+  on the machine that was. A player report of worse frame pacing with the
+  thread on is the trigger to revisit; `UMICRAFT_SUBMIT_THREAD=0` is the
+  workaround meanwhile.
