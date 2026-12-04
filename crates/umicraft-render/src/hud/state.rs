@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use super::overlay_views::{ActionBarView, BossView, SidebarView, TabListView, TitleView};
 use umicraft_game::chat::{ClickEvent, HoverEvent};
+use umicraft_game::debug_f3::LineStyle;
 use umicraft_game::hud::{vitals_view, BottomBar, HeldNameView, VitalsInput, VitalsView};
 use umicraft_game::inventory::effect_list::EffectLine;
 use umicraft_game::server::effects::ActiveEffect;
@@ -104,12 +105,31 @@ pub struct HudState {
 
 /// The two columns of the vanilla F3 screen, as built by
 /// `umicraft_game::debug_f3::DebugF3Lines`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct DebugF3View {
     /// The left column; empty strings are blank rows.
     pub left: Vec<String>,
     /// The right column; may carry the `\u{a7}a` / `\u{a7}c` colour prefixes.
     pub right: Vec<String>,
+    /// How Better F3 draws the columns (ADR-0105); `None` is the vanilla look.
+    pub style: Option<DebugF3Style>,
+}
+
+/// The look of the Better F3 screen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DebugF3Style {
+    /// One style per line of the left column.
+    pub left: Vec<LineStyle>,
+    /// One style per line of the right column.
+    pub right: Vec<LineStyle>,
+    /// Draw the vanilla text shadow.
+    pub shadow: bool,
+    /// The band behind each line, `None` for no band.
+    pub band: Option<umicraft_ui::Color>,
+    /// Size of the screen, `1.0` is vanilla.
+    pub scale: f32,
+    /// How far the columns have slid in, `0.0` out of the screen to `1.0`.
+    pub slide: f32,
 }
 
 /// The timers the Lagometer graphs, in microseconds, oldest sample first.

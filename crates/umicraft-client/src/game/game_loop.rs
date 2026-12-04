@@ -418,6 +418,14 @@ pub(super) fn handle_event(
             game.particles.set_categories(categories);
             false
         }
+        GameEvent::WorldEditCui(paint) => {
+            game.cui.set_paint(paint, game.playing, queue);
+            false
+        }
+        GameEvent::ClearSelection => {
+            game.cui.clear();
+            false
+        }
         GameEvent::LegacyAnimations(legacy) => {
             game.legacy = legacy;
             game.hand.set_legacy(legacy);

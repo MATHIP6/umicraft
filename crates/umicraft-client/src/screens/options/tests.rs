@@ -195,7 +195,7 @@ fn the_controls_page_rebinds_a_key_and_resets_it() {
     frame(
         &mut screen,
         &mut options,
-        vec![InputEvent::Wheel { delta: 40.0 }],
+        vec![InputEvent::Wheel { delta: 44.0 }],
     );
     click_widget(&mut screen, &mut options, "key:jump");
     assert_eq!(screen.capturing(), Some(Action::Jump));
@@ -213,7 +213,7 @@ fn a_mouse_button_can_be_captured_and_a_reserved_key_cannot() {
     frame(
         &mut screen,
         &mut options,
-        vec![InputEvent::Wheel { delta: 40.0 }],
+        vec![InputEvent::Wheel { delta: 44.0 }],
     );
     click_widget(&mut screen, &mut options, "key:jump");
     assert!(!screen.capture(&mut options, Binding::Key(KeyCode::Escape)));

@@ -22,7 +22,7 @@ use super::list::{list, wheel_scrolled};
 use super::scrollbar::{draw_scroll_bar, scroll_input, BarGrab};
 use super::search::{visible, ALL_TAB};
 use super::segmented::segmented;
-use super::settings_panel::{content_height, settings_panel};
+use super::settings_panel::{content_height, row_count, settings_panel};
 use super::sidebar::SidebarAction;
 use super::style::{
     bordered, hover_level, outline, Paint, DESC_SIZE, FIELD_BORDER, PANEL, PANEL_RIM, TITLE_SIZE,
@@ -220,7 +220,7 @@ impl ModsScreen {
             paint.text(ui, empty, at, muted);
             None
         } else {
-            let height = content_height(card.settings.len());
+            let height = content_height(row_count(&card.settings));
             self.settings_scroll = wheel_scrolled(ui, area, height, self.settings_scroll);
             self.settings_scroll =
                 scroll_input(ui, area, height, self.settings_scroll, &mut self.bar);

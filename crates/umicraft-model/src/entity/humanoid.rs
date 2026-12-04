@@ -11,6 +11,9 @@ use super::{ModelBox, ModelPart, ModelVertex};
 /// (`ModelBiped.setRotationAngles` with an age of 0: `rotateAngleZ = 0.1`).
 const IDLE_ROLL: f32 = 0.1;
 
+/// One model pixel in blocks.
+const PIXEL: Vec3 = Vec3::splat(1.0 / 16.0);
+
 /// 1.8 Humanoid model (Player, Zombie, Skeleton) supporting Steve and Alex arm widths.
 #[derive(Debug, Clone)]
 pub struct HumanoidModel {
@@ -326,26 +329,73 @@ impl HumanoidModel {
         Self::first_person_part(&model.left_arm, [5.0, 2.0, 0.0], -IDLE_ROLL)
     }
 
-    /// An arm in the vanilla model space (y down), rolled about `pivot`.
-    fn first_person_part(part: &ModelPart, pivot: [f32; 3], roll: f32) -> Vec<ModelVertex> {
+    /// The matrix that carries pixels from the pivot of a first-person arm
+    /// (the right one, or the `left` one) to the space of
+    /// [`Self::first_person_arm`], for the voxels of its sleeve.
+    #[must_use]
+    pub fn first_person_arm_matrix(is_slim: bool, left: bool) -> Mat4 {
+        let model = Self::new(is_slim);
+        let (part, pivot, roll) = if left {
+            (&model.left_arm, [5.0, 2.0, 0.0], -IDLE_ROLL)
+        } else {
+            (&model.right_arm, [-5.0, 2.0, 0.0], IDLE_ROLL)
+        };
+        Self::first_person_space(pivot, roll) * part.transform(Mat4::from_scale(PIXEL))
+    }
+
+    /// From the model space of this crate (y up) to the vanilla one (y down),
+    /// rolled about `pivot`.
+    fn first_person_space(pivot: [f32; 3], roll: f32) -> Mat4 {
         const MODEL_HEIGHT: f32 = 24.0;
 
-        let mut out = Vec::new();
-        part.emit(Mat4::from_scale(Vec3::splat(1.0 / 16.0)), &mut out);
-
         let pivot = Vec3::from(pivot) / 16.0;
-        let roll = Mat4::from_translation(pivot)
+        Mat4::from_translation(pivot)
             * Mat4::from_rotation_z(roll)
-            * Mat4::from_translation(-pivot);
+            * Mat4::from_translation(-pivot)
+            * Mat4::from_translation(Vec3::new(0.0, MODEL_HEIGHT / 16.0, 0.0))
+            * Mat4::from_scale(Vec3::new(1.0, -1.0, 1.0))
+    }
+
+    /// An arm in the vanilla model space (y down), rolled about `pivot`.
+    fn first_person_part(part: &ModelPart, pivot: [f32; 3], roll: f32) -> Vec<ModelVertex> {
+        let mut out = Vec::new();
+        part.emit(Mat4::from_scale(PIXEL), &mut out);
+        let space = Self::first_person_space(pivot, roll);
         for vertex in &mut out {
-            let [x, y, z] = vertex.position;
-            vertex.position = roll
-                .transform_point3(Vec3::new(x, MODEL_HEIGHT / 16.0 - y, z))
+            vertex.position = space
+                .transform_point3(Vec3::from(vertex.position))
                 .to_array();
-            let [nx, ny, nz] = vertex.normal;
-            vertex.normal = roll.transform_vector3(Vec3::new(nx, -ny, nz)).to_array();
+            vertex.normal = space
+                .transform_vector3(Vec3::from(vertex.normal))
+                .to_array();
         }
         out
+    }
+
+    /// The parts in the order they are emitted: head, body, right arm, left
+    /// arm, right leg, left leg.
+    #[must_use]
+    pub fn parts(&self) -> [&ModelPart; 6] {
+        [
+            &self.head,
+            &self.body,
+            &self.right_arm,
+            &self.left_arm,
+            &self.right_leg,
+            &self.left_leg,
+        ]
+    }
+
+    /// [`Self::parts`], mutably.
+    pub fn parts_mut(&mut self) -> [&mut ModelPart; 6] {
+        [
+            &mut self.head,
+            &mut self.body,
+            &mut self.right_arm,
+            &mut self.left_arm,
+            &mut self.right_leg,
+            &mut self.left_leg,
+        ]
     }
 
     /// Hides the outer skin layers that `skin_parts` does not enable

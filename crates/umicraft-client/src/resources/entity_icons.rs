@@ -21,13 +21,17 @@ use umicraft_world::LightLevel;
 
 use crate::resources::item_icons::ItemResources;
 use crate::scene::block_entity::entity_item_mesh;
-use crate::scene::entity::EntityTextures;
+use crate::scene::entity::{EntityTextures, SkinLayerSettings};
 
 /// The entity icons waiting for a texture that is not final yet.
 #[derive(Debug, Default)]
 pub(crate) struct EntityIcons {
     /// Keys drawn with the default skin while the owner's skin downloads.
     provisional: HashSet<u64>,
+    /// The icons drawn with `skin_layers`.
+    drawn: HashSet<u64>,
+    /// The 3D Skin Layers settings, which change how a player head looks.
+    skin_layers: Option<SkinLayerSettings>,
 }
 
 impl EntityIcons {
@@ -39,6 +43,12 @@ impl EntityIcons {
         textures: &EntityTextures,
         renderer: &mut Renderer,
     ) {
+        if self.skin_layers != textures.skin_layer_settings() {
+            self.skin_layers = textures.skin_layer_settings();
+            for key in self.drawn.drain() {
+                renderer.forget_icon(key);
+            }
+        }
         for command in draw_list.commands() {
             let DrawCommand::Item { key, .. } = command else {
                 continue;
@@ -80,6 +90,7 @@ impl EntityIcons {
         // The GUI draws items at full light.
         let vertices = mesh.placed(&gui_pose(model), LightLevel::FULL_SKY);
         renderer.render_entity_icon(key, &vertices, &texture);
+        self.drawn.insert(key);
         if mesh.pending_skin {
             self.provisional.insert(key);
         } else {

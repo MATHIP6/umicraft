@@ -50,8 +50,8 @@ pub use disconnected::{DisconnectedOutcome, DisconnectedScreen};
 pub use loading::LoadingScreen;
 pub use mods::{
     landing_layout, mods_layout, HudEditorOutcome, HudEditorView, HudEntryView, HudPresetKind,
-    HudWidgetView, ModCardView, ModValue, ModsLayout, ModsOutcome, ModsScreen, ModsView,
-    SettingControl, SettingView, Snap,
+    HudWidgetView, ListRowView, ModCardView, ModValue, ModsLayout, ModsOutcome, ModsScreen,
+    ModsView, SettingControl, SettingView, Snap,
 };
 pub use pack_mode::ResourcePackMode;
 pub use panorama::{

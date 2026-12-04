@@ -9,6 +9,7 @@
 pub(crate) mod hud_style;
 
 mod armor_status;
+mod better_f3;
 mod capes;
 mod combo_counter;
 mod coordinates;
@@ -22,7 +23,9 @@ mod motion_blur;
 mod no_hurt_cam;
 mod ping;
 mod potion_effects;
+mod skin_layers_3d;
 mod toggle_sprint;
+mod worldedit_cui;
 mod zoom;
 
 use crate::traits::BuiltinMod;
@@ -35,6 +38,7 @@ const WHITE: u32 = 0xff_ffff;
 pub fn all() -> Vec<Box<dyn BuiltinMod>> {
     vec![
         Box::new(fps::Fps),
+        Box::new(better_f3::BetterF3),
         Box::new(coordinates::Coordinates),
         Box::new(cps::Cps::default()),
         Box::new(ping::Ping),
@@ -49,6 +53,8 @@ pub fn all() -> Vec<Box<dyn BuiltinMod>> {
         Box::new(no_hurt_cam::NoHurtCam),
         Box::new(legacy_animations::LegacyAnimations),
         Box::new(capes::Capes),
+        Box::new(skin_layers_3d::SkinLayers3d),
+        Box::new(worldedit_cui::WorldEditCui),
         Box::new(toggle_sprint::ToggleSprint::default()),
     ]
 }
@@ -113,8 +119,14 @@ mod tests {
             keys.push(meta.description_key.to_owned());
             for def in module.settings() {
                 keys.push(def.label_key.to_owned());
-                if let SettingKind::Choice { options, .. } = def.kind {
-                    keys.extend(options.iter().map(|o| format!("{}.{o}", def.label_key)));
+                match def.kind {
+                    SettingKind::Choice { options, .. } => {
+                        keys.extend(options.iter().map(|o| format!("{}.{o}", def.label_key)));
+                    }
+                    SettingKind::List { items } => {
+                        keys.extend(items.iter().map(|item| item.label_key.to_owned()));
+                    }
+                    _ => {}
                 }
             }
         }

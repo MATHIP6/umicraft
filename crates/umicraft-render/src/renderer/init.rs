@@ -336,6 +336,10 @@ impl Renderer {
         let entity_renderer = EntityRenderer::new(&device, &camera_layout, format);
         let outline = LineRenderer::new(&device, &camera_layout, format, SELECTION_EDGES);
         let debug_lines = LineRenderer::new(&device, &camera_layout, format, MAX_DEBUG_LINES);
+        let region_lines = [
+            LineRenderer::new(&device, &camera_layout, format, MAX_DEBUG_LINES),
+            LineRenderer::through(&device, &camera_layout, format, MAX_DEBUG_LINES),
+        ];
         let weather = WeatherRenderer::new(&device, &queue, &camera_layout, format);
         let particles = ParticleRenderer::new(&device, &queue, &terrain_layout, format);
         let screen = ScreenRenderer::new(&device, &queue, &terrain_layout, format);
@@ -514,6 +518,9 @@ impl Renderer {
             entity_renderer,
             outline,
             debug_lines,
+            region_lines,
+            region: None,
+            region_through: false,
             scene_blur,
             motion_blur: MotionBlur::new(format),
             background_blur: false,

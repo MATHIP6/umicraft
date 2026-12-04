@@ -99,6 +99,8 @@ pub struct WorldView {
     /// Monotonically incremented each time `hud` is updated or cleared, so the
     /// render thread can skip cloning `HudState` on unchanged frames.
     hud_revision: u64,
+    /// The lines of the WorldEdit selection, as the game thread last sent them.
+    selection_lines: Option<Arc<[umicraft_render::DebugLine]>>,
     window_view: WindowView,
     /// The newest creative screen snapshot, once one was published.
     creative: Option<CreativeView>,
@@ -187,6 +189,7 @@ impl WorldView {
             block_entities: ChunkMap::default(),
             hud: HudState::default(),
             hud_revision: 1,
+            selection_lines: None,
             window_view: empty_window_view(),
             creative: None,
             status: GameStatus::default(),
@@ -289,6 +292,7 @@ impl WorldView {
             }
             RenderEvent::LookSlot(slot) => self.view.look_slot = Some(slot),
             RenderEvent::Sounds(cues) => self.sounds.extend(cues),
+            RenderEvent::Selection(lines) => self.selection_lines = Some(lines),
             RenderEvent::Hud(hud) => {
                 self.hud = *hud;
                 self.hud_revision = self.hud_revision.wrapping_add(1);
@@ -325,6 +329,12 @@ impl WorldView {
         }
     }
 
+    /// The lines of the WorldEdit selection, if the game thread sent any.
+    #[must_use]
+    pub fn region(&self) -> Option<&Arc<[umicraft_render::DebugLine]>> {
+        self.selection_lines.as_ref()
+    }
+
     /// Sets how long one frame uploads chunk meshes at most: the Chunk
     /// Updates option (ADR-0089, phase 3; a time since perf 3 P3-4c).
     pub fn set_upload_budget(&mut self, budget: Duration) {
@@ -348,6 +358,7 @@ impl WorldView {
         self.hud_revision = self.hud_revision.wrapping_add(1);
         self.window_view = empty_window_view();
         self.creative = None;
+        self.selection_lines = None;
         self.status = GameStatus::default();
         self.stats.clear();
         self.stats_loading = false;

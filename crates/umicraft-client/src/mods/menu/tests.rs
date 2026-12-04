@@ -197,3 +197,29 @@ fn closing_changes_nothing() {
     assert_eq!(apply(&mut registry, &ModsOutcome::Close), Ok(false));
     assert_eq!(registry.config(), before);
 }
+
+#[test]
+fn an_ordered_list_goes_to_the_menu_translated_and_comes_back() {
+    let mut registry = registry();
+    let view = build(&registry, &lang());
+    let SettingControl::List { columns, rows } = setting(card_of(&view, "better_f3"), "modules")
+    else {
+        panic!("the modules are a list");
+    };
+    assert_eq!(columns, &["L", "R"]);
+    assert_eq!(rows[2].label, "1% / 0.1% low FPS");
+    let mut rows = rows.clone();
+    rows.swap(0, 1);
+    rows[0].right = true;
+    let set = ModsOutcome::Set {
+        id: "better_f3".into(),
+        key: "modules".into(),
+        value: ModValue::List(rows.clone()),
+    };
+    assert_eq!(apply(&mut registry, &set), Ok(true));
+    let view = build(&registry, &lang());
+    assert!(matches!(
+        setting(card_of(&view, "better_f3"), "modules"),
+        SettingControl::List { rows: back, .. } if *back == rows
+    ));
+}

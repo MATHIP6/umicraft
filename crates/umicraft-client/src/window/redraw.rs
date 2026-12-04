@@ -465,6 +465,15 @@ impl App {
         );
         renderer.set_selection_outline(self.world.as_ref().map_or(&[], WorldView::selection));
         renderer.set_debug_lines(&self.debug_lines());
+        let cui = self.mods.worldedit_cui();
+        renderer.set_region_lines(
+            self.world
+                .as_ref()
+                .filter(|_| cui.is_some() && !self.hide_selection)
+                .and_then(WorldView::region),
+            cui.map_or(0.0, |cui| cui.line_width),
+            cui.is_some_and(|cui| cui.through_blocks),
+        );
         // The mods menu blurs the game behind it to keep the focus on itself.
         let blur = mods_menu::background_blur(self.screen, &self.menu);
         renderer.set_background_blur(blur);
@@ -526,6 +535,7 @@ impl App {
             entity_textures.set_camera_position(self.camera.relative_eye());
             entity_textures.set_hand_swing(hand.swing);
             entity_textures.set_biped_style(style);
+            entity_textures.set_skin_layers(self.mods.skin_layers());
             entity_textures.set_capes(
                 self.mods.capes(),
                 local_body

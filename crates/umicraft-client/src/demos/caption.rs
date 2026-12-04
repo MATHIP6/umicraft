@@ -22,6 +22,7 @@ pub(crate) fn caption_list(lines: &[String], viewport: (u32, u32), font: &FontAt
         debug_f3: Some(DebugF3View {
             left: lines.to_vec(),
             right: Vec::new(),
+            style: None,
         }),
         ..HudState::default()
     };

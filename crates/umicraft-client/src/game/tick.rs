@@ -300,6 +300,7 @@ pub(super) fn tick(
     publish_chunks(game, chunks);
 
     publish_frame(game, frames, tick_time);
+    game.cui.publish(frames);
     publish_sounds(game, frames);
     tick_hud_view(game);
     if let Some(strength) = game.hud_view.take_jump() {

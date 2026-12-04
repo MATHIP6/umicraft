@@ -183,6 +183,8 @@ struct App {
     ui: Ui,
     /// Whether the vanilla F3 text screen is shown (toggled by F3).
     show_f3: bool,
+    /// The slide of the Better F3 screen.
+    f3_slide: crate::debug::better_f3::F3Slide,
     /// Whether a chord was used since F3 went down; then its release leaves
     /// the text screen as it is.
     f3_chord_used: bool,
@@ -190,6 +192,8 @@ struct App {
     show_hitboxes: bool,
     /// Whether the chunk borders are drawn (F3 + G).
     show_chunk_borders: bool,
+    /// The WorldEdit selection is hidden by its key (ADR-0107).
+    hide_selection: bool,
     /// The acceptance screen shown while [`Screen::Debug`] is current.
     debug_screen: DebugScreen,
     /// The menu shown while [`Screen::GameMenu`] is current.

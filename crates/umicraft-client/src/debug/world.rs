@@ -53,6 +53,12 @@ pub struct DebugWorld {
     pub net_queue_depth: usize,
     /// Current count of dirty chunk sections awaiting mesh snapshots.
     pub dirty_chunks: usize,
+    /// Horizontal speed over the last tick, blocks per second (Better F3).
+    pub speed: f64,
+    /// The dimension id, `None` before a world (Better F3).
+    pub dimension: Option<i8>,
+    /// The brand the server announced (Better F3).
+    pub server_brand: Option<String>,
 }
 
 /// The inputs of [`collect`] that are not in the world.
@@ -123,6 +129,10 @@ pub fn collect(world: &World, inputs: &DebugInputs) -> DebugWorld {
         catch_up_ticks: inputs.catch_up_ticks,
         net_queue_depth: inputs.net_queue_depth,
         dirty_chunks: inputs.dirty_chunks,
+        // Filled by the caller, which has the game.
+        speed: 0.0,
+        dimension: None,
+        server_brand: None,
     }
 }
 

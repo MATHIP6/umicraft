@@ -7,12 +7,13 @@
 //! the crosshair, counts, the feet position) come from the game thread in
 //! [`DebugWorld`]; the GPU names from [`AdapterSummary`].
 
-use umicraft_game::debug_f3::{DebugF3Input, DebugF3Lines};
+use umicraft_game::debug_f3::{DebugF3Input, DebugF3Lines, FrameTimes, ModularLines};
 use umicraft_render::{
-    AdapterSummary, Camera, DebugF3View, DrawCallStats, FramePacingStats, GpuTimings, Renderer,
-    SurfaceInfo, VramStats, GROUP_NAMES,
+    AdapterSummary, Camera, DebugF3Style, DebugF3View, DrawCallStats, FramePacingStats, GpuTimings,
+    Renderer, SurfaceInfo, VramStats, GROUP_NAMES,
 };
 
+use crate::debug::better_f3::BetterF3;
 use crate::debug::cpu_split::CpuReading;
 use crate::debug::metrics::{FrameDistribution, InputLatencyMetrics};
 use crate::debug::process_memory::MemoryUse;
@@ -112,6 +113,12 @@ pub struct F3Frame<'a> {
     pub frame_pacing: FramePacingStats,
     /// Snapshot publication pacing metrics.
     pub snapshot_pacing: SnapshotPacingStats,
+    /// The Better F3 screen, `None` for the vanilla one.
+    pub better: Option<&'a BetterF3>,
+    /// How far Better F3 has slid in.
+    pub slide: f32,
+    /// The round trip to the server, when measured.
+    pub ping_ms: Option<u32>,
 }
 
 /// What only the window knows when F3 is drawn.
@@ -137,6 +144,10 @@ pub struct Live<'a> {
     pub input_latency: InputLatencyMetrics,
     /// Entities the mesher leaves out of view this frame (`B:` of F3).
     pub hidden_entities: usize,
+    /// The Better F3 screen, `None` for the vanilla one.
+    pub better: Option<&'a BetterF3>,
+    /// How far Better F3 has slid in.
+    pub slide: f32,
 }
 
 /// Builds the F3 columns from the live renderer and world, falling back to
@@ -177,6 +188,9 @@ pub fn build_live(
             SnapshotPacingStats::default,
             WorldView::snapshot_pacing_stats,
         ),
+        better: live.better,
+        slide: live.slide,
+        ping_ms: world.and_then(|world| world.hud().ping_ms),
     })
 }
 
@@ -220,8 +234,35 @@ pub fn build(frame: &F3Frame<'_>) -> DebugF3View {
         gpu_name: frame.adapter.name.clone(),
         gpu_vendor: frame.adapter.vendor.clone(),
         gpu_backend: frame.adapter.backend.clone(),
+        frames: frame.frame_dist.map(|dist| FrameTimes {
+            mean_ms: dist.mean_ms,
+            p99_ms: dist.p99_ms,
+            low_1: dist.fps_1_low,
+            low_0_1: dist.fps_0_1_low,
+        }),
+        speed: frame.world.speed,
+        dimension: frame.world.dimension,
+        // Cloned only for the screen that prints it.
+        server_brand: frame.better.and(frame.world.server_brand.clone()),
+        ping_ms: frame.ping_ms,
         ..DebugF3Input::default()
     };
+    // Better F3 draws the modules the player kept and nothing else.
+    if let Some(better) = frame.better {
+        let out = ModularLines::build(&input, &better.layout);
+        return DebugF3View {
+            left: out.lines.left,
+            right: out.lines.right,
+            style: Some(DebugF3Style {
+                left: out.left_styles,
+                right: out.right_styles,
+                shadow: better.shadow,
+                band: better.band,
+                scale: better.scale,
+                slide: frame.slide,
+            }),
+        };
+    }
     let lines = DebugF3Lines::build(&input);
     let mut right = lines.right;
     right.push(frame.gpu.line());
@@ -287,6 +328,7 @@ pub fn build(frame: &F3Frame<'_>) -> DebugF3View {
     DebugF3View {
         left: lines.left,
         right,
+        style: None,
     }
 }
 
@@ -327,7 +369,57 @@ mod tests {
             surface_info: None,
             frame_pacing: FramePacingStats::default(),
             snapshot_pacing: SnapshotPacingStats::default(),
+            better: None,
+            slide: 1.0,
+            ping_ms: None,
         }
+    }
+
+    #[test]
+    fn better_f3_shows_the_lows_of_the_frame_window_and_off_stays_vanilla() {
+        use crate::debug::metrics::FrameMetricsWindow;
+        use std::time::{Duration, Instant};
+        use umicraft_core::profiling::AllocDelta;
+
+        // 999 frames of 2 ms, one of 5 ms and a last one of 20 ms, which
+        // refreshes the window: it holds the newest 1000 frames.
+        let mut window = FrameMetricsWindow::new();
+        let start = Instant::now();
+        for _ in 0..999 {
+            window.push(start, 2.0, AllocDelta::default());
+        }
+        window.push(start, 5.0, AllocDelta::default());
+        window.push(start + Duration::from_secs(1), 20.0, AllocDelta::default());
+        let dist = window.distribution().expect("measured");
+
+        let camera = Camera::default();
+        let video = VideoOptions::default();
+        let world = DebugWorld::default();
+        let adapter = AdapterSummary::default();
+        let mut frame = frame(&camera, &video, &world, &adapter);
+        frame.frame_dist = Some(dist);
+        let vanilla = build(&frame);
+        assert_eq!(vanilla.style, None);
+        assert!(!vanilla.left.iter().any(|line| line.contains("low")));
+
+        let mods = crate::mods::runtime::ModsRuntime::new(&Default::default());
+        assert_eq!(mods.better_f3(), None, "off by default");
+        let view = mods.registry().mods();
+        let better = view
+            .filter(|view| view.meta.id.as_str() == "better_f3")
+            .map(|view| BetterF3::read(view.settings))
+            .next()
+            .expect("the mod exists");
+        frame.better = Some(&better);
+        let shown = build(&frame);
+        // The slowest 1 % are 20 ms, 5 ms and eight frames of 2 ms: 4.1 ms.
+        assert!(
+            shown.left.contains(&"1% low: 244 fps".to_owned()),
+            "{:?}",
+            shown.left
+        );
+        assert!(shown.left.contains(&"0.1% low: 50 fps".to_owned()));
+        assert!(!shown.right.iter().any(|line| line.starts_with("Draws:")));
     }
 
     #[test]

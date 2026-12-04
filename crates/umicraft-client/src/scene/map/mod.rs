@@ -37,7 +37,7 @@ const ICONS_PATH: &str = "assets/minecraft/textures/map/map_icons.png";
 /// Full block and sky light, for the unlit maps of item frames.
 const FULL_LIGHT: u32 = 0x0000_00FF;
 /// The light of the arms, as for the single arm (full sky light).
-const ARM_LIGHT: u32 = 0x0000_00F0;
+pub(crate) const ARM_LIGHT: u32 = 0x0000_00F0;
 /// Frame items are pushed this far out of the frame centre.
 const FRAME_ITEM_OFFSET: f32 = 0.4375;
 /// The reference's frame map scale: one grid unit is `1/128` of a block.
