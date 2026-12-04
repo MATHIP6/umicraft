@@ -32,6 +32,9 @@ measurements of perf 3 changed the picture:
   `multi_draw_indexed_indirect`; adapters without
   `DownlevelFlags::INDIRECT_EXECUTION` keep the direct draws, and
   `Renderer::set_multi_draw(false)` forces them (`--bench-ab multi-draw`).
+  `UMICRAFT_MULTI_DRAW=0` forces them too, so a player whose driver draws
+  the multi-draws wrong can play without them: the change was validated on
+  one GPU only before it shipped.
 * The translucent passes have an arena of their own, so their far-to-near
   list changes page, and therefore multi-draw, as seldom as possible.
 * The translucent list keeps its far-to-near order: indirect draws run in

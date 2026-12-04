@@ -17,6 +17,20 @@
 
 use bytemuck::{Pod, Zeroable};
 
+/// The environment variable that turns the terrain multi-draw off with `0`,
+/// for a driver that draws it wrong; the terrain then uses one draw per run.
+pub(crate) const MULTI_DRAW_VAR: &str = "UMICRAFT_MULTI_DRAW";
+
+/// Whether a value of [`MULTI_DRAW_VAR`] leaves the multi-draw on.
+fn multi_draw_from_setting(value: Option<&str>) -> bool {
+    value.is_none_or(|value| value.trim() != "0")
+}
+
+/// Whether the environment leaves the terrain multi-draw on (the default).
+pub(super) fn multi_draw_from_env() -> bool {
+    multi_draw_from_setting(std::env::var(MULTI_DRAW_VAR).ok().as_deref())
+}
+
 use super::terrain::ChunkRuns;
 use crate::arena::ArenaRange;
 
@@ -200,6 +214,13 @@ mod tests {
 
     fn range(page: u32, first: u32) -> ArenaRange {
         ArenaRange::for_test(page, first)
+    }
+
+    #[test]
+    fn only_zero_turns_the_multi_draw_off() {
+        assert!(multi_draw_from_setting(None));
+        assert!(multi_draw_from_setting(Some("1")));
+        assert!(!multi_draw_from_setting(Some(" 0 ")));
     }
 
     #[test]

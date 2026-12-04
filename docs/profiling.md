@@ -101,7 +101,7 @@ cargo run --release -p umicraft-client -- --bench-flight --view-distance 32
 ```powershell
 cargo run --release -p umicraft-client -- --bench-ab cave-culling --view-distance 16
 ```
-By default each frame waits for the GPU (serial: the frame time is CPU + GPU). `--bench-pipelined` keeps one frame in flight as the game does, so CPU and GPU overlap; the first report line names the mode, the adapter line says whether the submit thread is on. `UMICRAFT_SUBMIT_THREAD=1` runs `finish`, `submit` and `present` on a thread of their own (off by default, ADR-0102).
+By default each frame waits for the GPU (serial: the frame time is CPU + GPU). `--bench-pipelined` keeps one frame in flight as the game does, so CPU and GPU overlap; the first report line names the mode, the adapter line says whether the submit thread is on. `UMICRAFT_SUBMIT_THREAD=1` runs `finish`, `submit` and `present` on a thread of their own (off by default, ADR-0102). `UMICRAFT_MULTI_DRAW=0` draws the terrain with one draw per run instead of indirect multi-draws (ADR-0104), the fallback for a driver that gets them wrong.
 
 ### 4.4 Slow-frame ring (`UMICRAFT_SPIKES`)
 In game, `UMICRAFT_SPIKES=20` keeps the last 256 frames over 20 ms with their CPU stages (world, hud, scene, render), the time waited (GPU, display, limiter) and the number of meshes uploaded, and writes them to the log at exit (target `umicraft::spikes`, slowest first). Without the variable nothing is recorded (P3-0c).

@@ -19,7 +19,7 @@ use super::surface::{
 };
 use super::textures::{create_font_bind_group, create_terrain_bind_group};
 use super::Renderer;
-use super::{submit, uploads};
+use super::{indirect, submit, uploads};
 use super::{DEFAULT_MIPMAP_LEVELS, OVERLAY_MIN_BYTES};
 use crate::adapter::AdapterSummary;
 use crate::batch_buffer::BatchBuffer;
@@ -438,7 +438,7 @@ impl Renderer {
             arena,
             translucent_arena,
             indirect: Default::default(),
-            multi_draw: true,
+            multi_draw: indirect::multi_draw_from_env(),
             chunks_version: 0,
             visible_key: None,
             visible_layers: LayerSet::default(),
