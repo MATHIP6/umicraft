@@ -23,6 +23,7 @@ use super::custom_models::{mesh_with_custom, CustomModels, Meshes};
 use super::glow::Glow;
 use super::player::posed_player;
 use super::pose::humanoid_pose;
+use super::skin_layers::{voxelize, VoxelDraw};
 use super::skins::SkinLookup;
 use super::skull::skull_layers;
 use super::Viewer;
@@ -72,6 +73,8 @@ pub(super) struct EntityLayer {
     /// Texels whose alpha is under `cutoff / 31` are not drawn: the dissolving
     /// of a dying dragon (`0` keeps the usual alpha test).
     pub(super) cutoff: u8,
+    /// The voxel outer layers of a player drawn with this layer (ADR-0106).
+    pub(super) voxels: Option<VoxelDraw>,
 }
 
 impl EntityLayer {
@@ -84,6 +87,7 @@ impl EntityLayer {
             glow: None,
             translucent: false,
             cutoff: 0,
+            voxels: None,
         }
     }
 
@@ -120,7 +124,7 @@ pub(super) fn build_entity_layers_for(
     let mut layers = if ent.kind == EntityKind::Creeper {
         creeper_layers(ent, pose)
     } else {
-        humanoid_layers(ent, skins, viewer.style)
+        humanoid_layers(ent, skins, viewer)
             .or_else(|| animal_layers(ent, pose))
             .or_else(|| creature_layers(ent, pose))
             .unwrap_or_default()
@@ -139,7 +143,7 @@ pub(super) fn build_entity_layers_for(
         }
     }
     // A skull on the head is drawn even when its wearer is invisible.
-    layers.extend(skull_layers(ent, skins));
+    layers.extend(skull_layers(ent, skins, viewer.camera));
     // Arrows in the body are drawn on an invisible player too.
     layers.extend(arrow_layers(ent, viewer.style));
     if let Some(random) = skins.random_entities() {
@@ -152,17 +156,29 @@ pub(super) fn build_entity_layers_for(
 fn humanoid_layers(
     ent: &EntityRenderSnapshot,
     skins: &dyn SkinLookup,
-    style: BipedStyle,
+    viewer: Viewer,
 ) -> Option<Vec<EntityLayer>> {
+    let style = viewer.style;
     if let Some(layers) = armor_stand_layers(ent) {
         return Some(layers);
     }
     if ent.kind == EntityKind::Player {
-        let (model, is_slim) = posed_player(ent, style);
+        let (mut model, is_slim) = posed_player(ent, style);
         let slot = skin_slot(ent, is_slim, skins);
-        let mut layers = one(slot, model.emit_mesh());
+        let cape = cape_layer(ent, skins);
+        let voxels = voxelize(
+            ent,
+            &mut model,
+            (slot, is_slim),
+            cape.is_some(),
+            skins,
+            viewer.camera,
+        );
+        let mut body = EntityLayer::new(slot, model.emit_mesh());
+        body.voxels = voxels;
+        let mut layers = vec![body];
         layers.extend(armor_layers(ent, 1.0, style));
-        layers.extend(cape_layer(ent, skins));
+        layers.extend(cape);
         return Some(layers);
     }
     let HumanoidMob {
