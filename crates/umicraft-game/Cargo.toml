@@ -34,5 +34,9 @@ name = "particles"
 harness = false
 
 [[bench]]
+name = "worldedit_cui"
+harness = false
+
+[[bench]]
 name = "physics"
 harness = false

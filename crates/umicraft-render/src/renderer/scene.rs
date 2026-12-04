@@ -219,6 +219,34 @@ impl Renderer {
             .set_lines(&self.queue, lines, (self.width, self.height));
     }
 
+    /// Sets the region lines (a WorldEdit selection) of the following frames,
+    /// `width` pixels wide; with `through`, the parts behind blocks show faded.
+    /// The lines are uploaded only when `lines` is another list than before, so
+    /// the window can call this every frame.
+    pub fn set_region_lines(
+        &mut self,
+        lines: Option<&std::sync::Arc<[DebugLine]>>,
+        width: f32,
+        through: bool,
+    ) {
+        let same = match (lines, self.region.as_ref()) {
+            (Some(new), Some(old)) => std::sync::Arc::ptr_eq(new, old),
+            (None, None) => true,
+            _ => false,
+        };
+        let viewport = (self.width, self.height);
+        for renderer in &mut self.region_lines {
+            if !same {
+                renderer.set_lines(&self.queue, lines.map_or(&[], |l| l), viewport);
+            }
+            renderer.set_screen(&self.queue, viewport, width);
+        }
+        if !same {
+            self.region = lines.cloned();
+        }
+        self.region_through = through;
+    }
+
     /// Switches the motion blur of the world on (`Some`) or off (`None`), or
     /// changes its version and strength (the Motion Blur mod). The window calls
     /// this every frame; the same settings cost nothing. While the camera stands

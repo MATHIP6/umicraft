@@ -77,6 +77,11 @@ pub enum GameEvent {
     ParticleSetting(u8),
     /// The player changed which particle categories may be created.
     ParticleCategories(umicraft_game::particles::ParticleFilter),
+    /// The WorldEdit CUI mod: `None` while it is off, else how its lines look
+    /// (ADR-0107).
+    WorldEditCui(Option<super::cui::CuiPaint>),
+    /// The key of the WorldEdit CUI mod: forget the drawn selection.
+    ClearSelection,
     /// The 1.7 animations the built-in mod selects (ADR-0079).
     LegacyAnimations(umicraft_game::legacy::LegacyAnimations),
     /// A line the client shows in its own chat (the completion list).
@@ -253,6 +258,8 @@ pub struct GameStatus {
 /// A message the game thread sends to the render thread.
 #[derive(Debug)]
 pub enum RenderEvent {
+    /// The lines of the WorldEdit selection, sent when they change.
+    Selection(std::sync::Arc<[umicraft_render::DebugLine]>),
     /// A simulation frame.
     Frame(Box<Frame>),
     /// The slot the mouse look goes to, sent once at the start of the session.

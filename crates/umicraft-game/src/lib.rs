@@ -80,6 +80,7 @@ pub mod sound;
 pub mod title;
 pub mod traffic;
 pub mod view;
+pub mod worldedit_cui;
 
 use glam::{DVec3, Vec3};
 

@@ -413,6 +413,13 @@ pub struct Renderer {
     outline: LineRenderer,
     /// The coloured lines of the debug chords (hitboxes, chunk borders).
     debug_lines: LineRenderer,
+    /// The region lines (a WorldEdit selection) where they are in view and,
+    /// faded, where blocks hide them.
+    region_lines: [LineRenderer; 2],
+    /// What `region_lines` hold, to upload a change only.
+    region: Option<std::sync::Arc<[crate::outline::DebugLine]>>,
+    /// Whether the hidden parts of the region lines are drawn.
+    region_through: bool,
     /// The blur of the game behind a menu, and whether a menu asks for it.
     scene_blur: SceneBlur,
     /// The motion blur of the world (the Motion Blur mod).
