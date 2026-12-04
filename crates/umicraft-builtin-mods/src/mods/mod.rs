@@ -23,6 +23,7 @@ mod motion_blur;
 mod no_hurt_cam;
 mod ping;
 mod potion_effects;
+mod skin_layers_3d;
 mod toggle_sprint;
 mod zoom;
 
@@ -51,6 +52,7 @@ pub fn all() -> Vec<Box<dyn BuiltinMod>> {
         Box::new(no_hurt_cam::NoHurtCam),
         Box::new(legacy_animations::LegacyAnimations),
         Box::new(capes::Capes),
+        Box::new(skin_layers_3d::SkinLayers3d),
         Box::new(toggle_sprint::ToggleSprint::default()),
     ]
 }

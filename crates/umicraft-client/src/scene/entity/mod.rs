@@ -10,6 +10,8 @@
 //! - [`pose`]: the humanoid pose of a snapshot.
 //! - [`transform`]: where a model stands, turns, falls and sleeps.
 //! - [`hand`]: the first-person arm.
+//! - `skin_layers`: the voxel outer layers of the 3D Skin Layers mod
+//!   (ADR-0106).
 //!
 //! Adding a new mob requires three steps:
 //! 1. Add a [`TextureSlot`] variant in `umicraft-model`.
@@ -45,6 +47,7 @@ mod pose;
 mod random_entities;
 mod rope;
 mod shadow;
+mod skin_layers;
 mod skins;
 mod skull;
 mod small_models;
@@ -70,6 +73,8 @@ pub use hand::hand_vertices;
 pub(crate) use mobs::posed_humanoid_mob;
 pub(crate) use player::{player_head, posed_player};
 pub(crate) use pose::arm_pose;
+pub(crate) use skin_layers::{too_far, voxel_hat};
+pub use skin_layers::{MemorySkins, SkinLayerSettings};
 pub(crate) use skins::head_face;
 #[cfg(test)]
 pub(crate) use skins::NoSkins;
@@ -84,6 +89,7 @@ pub fn mesh_entities(
     snapshots: &[EntityRenderSnapshot],
 ) -> HashMap<TextureSlot, Vec<EntityVertex>> {
     mesh_entities_with(
+        &mut HashMap::new(),
         snapshots,
         &skins::NoSkins,
         Eye::default(),
@@ -99,6 +105,27 @@ pub fn mesh_entities_into(
     out: &mut HashMap<TextureSlot, Vec<EntityVertex>>,
 ) {
     *out = mesh_entities(snapshots);
+}
+
+/// [`mesh_entities`] with the skin and the 3D Skin Layers settings of `skins`,
+/// seen from `camera`: for the benchmark and the screenshots. The voxels go to
+/// `voxels`, whose buffers a caller keeps from one frame to the next.
+#[must_use]
+pub fn mesh_entities_with_skins(
+    voxels: &mut HashMap<TextureSlot, Vec<EntityVertex>>,
+    snapshots: &[EntityRenderSnapshot],
+    skins: &MemorySkins,
+    camera: Vec3,
+) -> HashMap<TextureSlot, Vec<EntityVertex>> {
+    let eye = Eye {
+        position: camera,
+        ..Eye::default()
+    };
+    let viewer = Viewer {
+        camera: Some(camera),
+        ..Viewer::default()
+    };
+    mesh_entities_with(voxels, snapshots, skins, eye, viewer, None).solid
 }
 
 /// The camera of the frame: where it is and where it looks (radians, in the
@@ -124,6 +151,9 @@ pub(super) struct Viewer {
     pub(super) spectator: bool,
     /// The pose of the players: 1.8, or 1.7 with the 1.7 Animations mod.
     pub(super) style: BipedStyle,
+    /// Where the world is seen from, which the level of detail of the 3D
+    /// Skin Layers depends on; `None` in the inventory preview.
+    pub(super) camera: Option<Vec3>,
 }
 
 /// The meshes of a frame: the lit entities, and the glowing layers that are
@@ -144,6 +174,9 @@ pub(crate) struct MeshedEntities {
 
 /// [`mesh_entities`] with the downloaded skins and capes of players.
 pub(super) fn mesh_entities_with(
+    // The voxels of the lit players (ADR-0106): emptied here, filled apart from
+    // `solid` so that a frame reuses their large buffers.
+    voxel_batches: &mut HashMap<TextureSlot, Vec<EntityVertex>>,
     snapshots: &[EntityRenderSnapshot],
     skins: &dyn skins::SkinLookup,
     eye: Eye,
@@ -166,6 +199,7 @@ pub(super) fn mesh_entities_with(
             &vanilla_fire
         }
     };
+    voxel_batches.values_mut().for_each(Vec::clear);
     for ent in snapshots {
         // A beam can be in view while its guardian is not
         // (`RenderGuardian.shouldRender`).
@@ -208,6 +242,14 @@ pub(super) fn mesh_entities_with(
                     .into_iter()
                     .map(|vertex| xform.transform(vertex, light)),
             );
+            if let Some(voxels) = &layer.voxels {
+                let dest = if layer.translucent {
+                    dest
+                } else {
+                    voxel_batches.entry(layer.slot).or_default()
+                };
+                voxels.append(&matrix, viewer.camera, light, dest);
+            }
         }
         fire::add_fire(&mut solid, ent, view_yaw, fire_strips);
         arrows::add_flying_arrow(&mut solid, ent, light);

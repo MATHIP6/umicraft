@@ -12,12 +12,13 @@ use std::sync::Arc;
 
 use umicraft_assets::cache::AssetCache;
 use umicraft_assets::profile_textures::{check_cape_image, skin_from_image, TextureFetcher};
-use umicraft_model::entity::TextureSlot;
+use umicraft_model::entity::{SkinVoxels, TextureSlot};
 use umicraft_render::{EntityTexture, Renderer};
 
 use super::custom_models::CustomModels;
 use super::fire::FireStrips;
 use super::random_entities::RandomEntities;
+use super::skin_layers::{SkinLayerSettings, VoxelCache};
 
 /// What a mesher may ask about downloaded textures.
 pub(crate) trait SkinLookup {
@@ -29,6 +30,16 @@ pub(crate) trait SkinLookup {
     /// player `uuid` named `name` (ADR-0081), asking for the lookup on the
     /// first call. None by default: only the world's textures look capes up.
     fn custom_cape(&self, _uuid: u128, _name: &str) -> Option<u32> {
+        None
+    }
+    /// What the 3D Skin Layers mod asks for (ADR-0106), `None` while it is
+    /// off, the default.
+    fn skin_layers(&self) -> Option<SkinLayerSettings> {
+        None
+    }
+    /// The voxel outer layers of the skin in `slot`, once its pixels are
+    /// known.
+    fn skin_voxels(&self, _slot: TextureSlot, _is_slim: bool) -> Option<Arc<SkinVoxels>> {
         None
     }
     /// The custom entity models of the packs (ADR-0089). None by default:
@@ -143,6 +154,7 @@ impl SkinSet {
         &mut self,
         renderer: &Renderer,
         textures: &mut HashMap<TextureSlot, EntityTexture>,
+        voxels: &mut VoxelCache,
     ) {
         for fetched in self.fetcher.poll() {
             let Some(State::Loading(kind)) = self.states.get(&fetched.url).copied() else {
@@ -180,6 +192,9 @@ impl SkinSet {
                         SkinKind::Cape => TextureSlot::Cape(index),
                     };
                     textures.insert(slot, renderer.create_entity_texture(&rgba, width, height));
+                    if kind == SkinKind::Skin {
+                        voxels.insert(slot, rgba);
+                    }
                     tracing::debug!(url = %fetched.url, index, "texture ready");
                     State::Ready(index)
                 }

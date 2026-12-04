@@ -22,12 +22,14 @@ use umicraft_render::EntityVertex;
 use umicraft_world::LightLevel;
 
 use super::banner_texture::BannerDesign;
-use super::skull::skull_vertices;
+use super::skull::player_skull_vertices;
 use super::{packed_light, BlockEntityMeshes};
 use crate::scene::entity::{owner_skin_slot, skull_texture, SkinLookup};
 
 /// `Items.skull`.
 const SKULL: i16 = 397;
+/// The damage of a player skull.
+const PLAYER_SKULL: i16 = 3;
 /// `Items.banner`.
 const BANNER: i16 = 425;
 /// `Blocks.chest` as an item.
@@ -136,9 +138,14 @@ fn skull_item(damage: i16, nbt: Option<&[u8]>, skins: &dyn SkinLookup) -> Entity
     // `scale(2)` around it.
     let place = Mat4::from_translation(Vec3::new(-0.5, 0.0, -0.5))
         * Mat4::from_scale(Vec3::splat(SKULL_SCALE));
+    let slot_drawn = owner_skin.unwrap_or(slot);
+    let player = (damage == PLAYER_SKULL).then_some(slot_drawn);
     EntityItemMesh {
-        slot: owner_skin.unwrap_or(slot),
-        vertices: into_item_space(skull_vertices(1, 0.0, humanoid), place),
+        slot: slot_drawn,
+        vertices: into_item_space(
+            player_skull_vertices(1, 0.0, humanoid, player, skins),
+            place,
+        ),
         banner: None,
         pending_skin: slot == TextureSlot::Steve && owner.is_some() && owner_skin.is_none(),
     }
@@ -198,6 +205,7 @@ fn into_item_space(vertices: Vec<ModelVertex>, place: Mat4) -> Vec<ModelVertex> 
 
 #[cfg(test)]
 mod tests {
+    use super::super::skull::skull_vertices;
     use super::*;
     use crate::scene::entity::NoSkins;
 

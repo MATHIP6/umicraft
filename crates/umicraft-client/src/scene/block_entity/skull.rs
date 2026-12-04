@@ -20,10 +20,14 @@ use umicraft_model::entity::{ModelVertex, TextureSlot};
 use umicraft_render::EntityVertex;
 
 use super::{push_at_block, BlockEntityScene};
-use crate::scene::entity::{owner_skin_slot, skull_part, skull_texture, SkinLookup};
+use crate::scene::entity::{
+    owner_skin_slot, skull_part, skull_texture, too_far, voxel_hat, SkinLookup,
+};
 
 /// The `action` of an Update Block Entity packet for a skull.
 const SKULL_ACTION: u8 = 4;
+/// The `SkullType` of a player head.
+const PLAYER_SKULL: i16 = 3;
 /// Pixels per block: the models are in sixteenths.
 const PIXEL: f32 = 0.0625;
 
@@ -75,9 +79,21 @@ pub(super) fn add_skull(
     let (slot, humanoid) = skull_texture(data.kind);
     let slot = skin_slot(&data, slot, scene.skins);
     let degrees = f32::from(data.rotation) * 360.0 / 16.0;
+    let [bx, by, bz] = entry.position.map(|c| c as f32 + 0.5);
+    let near = scene
+        .skins
+        .skin_layers()
+        .is_some_and(|settings| !too_far(settings, Vec3::new(bx, by, bz), Some(scene.camera)));
+    let player = (data.kind == PLAYER_SKULL && near).then_some(slot);
     push_at_block(
         batches.entry(slot).or_default(),
-        skull_vertices(entry.state.metadata(), degrees, humanoid),
+        player_skull_vertices(
+            entry.state.metadata(),
+            degrees,
+            humanoid,
+            player,
+            scene.skins,
+        ),
         entry,
     );
 }
@@ -101,7 +117,36 @@ fn skin_slot(data: &SkullData, slot: TextureSlot, skins: &dyn SkinLookup) -> Tex
 /// wall it hangs on (offsets 0.26 and 0.74) at a quarter block high, turned
 /// to its facing. The renderer applies `scale(-1, -1, 1)`; the crate's boxes
 /// are already y-up, so only the mirror in x is left.
+///
+/// `player` names the skin of a player head, which gets a voxel hat when the
+/// 3D Skin Layers mod asks for one (ADR-0106).
+pub(super) fn player_skull_vertices(
+    metadata: u8,
+    floor_degrees: f32,
+    humanoid: bool,
+    player: Option<TextureSlot>,
+    skins: &dyn SkinLookup,
+) -> Vec<ModelVertex> {
+    let root = skull_root(metadata, floor_degrees);
+    let mut part = skull_part([0.0; 3], humanoid);
+    let hat = player.and_then(|slot| voxel_hat(&mut part, (Mat4::IDENTITY, root), slot, skins));
+    let mut out = Vec::new();
+    part.emit(root, &mut out);
+    if let Some(hat) = hat {
+        hat.extend_model(&Mat4::IDENTITY, &mut out);
+    }
+    out
+}
+
+/// [`player_skull_vertices`] of a head with no voxel hat.
+#[cfg(test)]
 pub(super) fn skull_vertices(metadata: u8, floor_degrees: f32, humanoid: bool) -> Vec<ModelVertex> {
+    let no_skins = &crate::scene::entity::NoSkins;
+    player_skull_vertices(metadata, floor_degrees, humanoid, None, no_skins)
+}
+
+/// From the pixels of the skull model to block space.
+fn skull_root(metadata: u8, floor_degrees: f32) -> Mat4 {
     // `EnumFacing.getFront`: 0 down, 1 up, 2 north, 3 south, 4 west, 5 east,
     // and the index wraps at 6.
     let (offset, degrees) = match (metadata & 7) % 6 {
@@ -112,13 +157,10 @@ pub(super) fn skull_vertices(metadata: u8, floor_degrees: f32, humanoid: bool) -
         // East, and down, which the reference's `default` treats as east.
         _ => (Vec3::new(0.26, 0.25, 0.5), 90.0),
     };
-    let root = Mat4::from_translation(offset)
+    Mat4::from_translation(offset)
         * Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0))
         * Mat4::from_rotation_y(degrees.to_radians())
-        * Mat4::from_scale(Vec3::splat(PIXEL));
-    let mut out = Vec::new();
-    skull_part([0.0; 3], humanoid).emit(root, &mut out);
-    out
+        * Mat4::from_scale(Vec3::splat(PIXEL))
 }
 
 #[cfg(test)]
@@ -293,5 +335,29 @@ mod tests {
         let entry = skull(1);
         assert!(draw(&entry, Some(bytes.clone()), &Ready).contains_key(&TextureSlot::Skin(7)));
         assert!(draw(&entry, Some(bytes), &NoSkins).contains_key(&TextureSlot::Steve));
+    }
+
+    #[test]
+    fn a_placed_player_head_gets_a_voxel_hat_near_the_camera() {
+        use crate::scene::entity::{MemorySkins, SkinLayerSettings};
+
+        let mut settings = SkinLayerSettings {
+            parts: 0x7E,
+            first_person_arm: true,
+            skulls: true,
+            lod_distance: 12.0,
+            head_size: 1.15,
+            body_size: 1.15,
+            fast: false,
+        };
+        let skin = vec![255; 64 * 64 * 4];
+        let hat = |settings| {
+            let skins = MemorySkins::new(settings, &skin);
+            player_skull_vertices(1, 0.0, true, Some(TextureSlot::Steve), &skins).len()
+        };
+        assert_eq!(hat(None), 2 * 36, "the mod off: the flat head and hat");
+        assert!(hat(Some(settings)) > 2 * 36);
+        settings.skulls = false;
+        assert_eq!(hat(Some(settings)), 2 * 36);
     }
 }

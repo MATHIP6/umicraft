@@ -22,7 +22,7 @@ use crate::debug::better_f3::BetterF3;
 use crate::input::InputState;
 use crate::mods::zoom::ZoomSettings;
 use crate::options::ModsOptions;
-use crate::scene::entity::{CapeSettings, OwnCape};
+use crate::scene::entity::{CapeSettings, OwnCape, SkinLayerSettings};
 
 /// The id of the Motion Blur mod, whose settings the renderer is given.
 const MOTION_BLUR_ID: &str = "motion_blur";
@@ -38,6 +38,18 @@ const NO_HURT_CAM_ID: &str = "no_hurt_cam";
 
 /// The id of the 1.7 Animations mod, whose toggles the game thread is given.
 const LEGACY_ANIMATIONS_ID: &str = "legacy_animations";
+/// The id of the 3D Skin Layers mod, whose settings the entity textures are
+/// given.
+const SKIN_LAYERS_ID: &str = "skin_layers_3d";
+/// The part toggles of the 3D Skin Layers mod with their skin-part bits.
+const SKIN_LAYER_PARTS: [(&str, u8); 6] = [
+    ("head", 0x40),
+    ("body", 0x02),
+    ("left_sleeve", 0x04),
+    ("right_sleeve", 0x08),
+    ("left_pants", 0x10),
+    ("right_pants", 0x20),
+];
 
 /// The id of the Capes mod, whose settings the entity textures are given.
 const CAPES_ID: &str = "capes";
@@ -262,6 +274,29 @@ impl ModsRuntime {
             .mods()
             .find(|view| view.meta.id.as_str() == BETTER_F3_ID && view.enabled)
             .map(|view| BetterF3::read(view.settings))
+    }
+
+    /// The 3D Skin Layers settings while the mod is on, `None` while it is off
+    /// (ADR-0106). Read every frame, so a change in the menu applies at once.
+    #[must_use]
+    pub fn skin_layers(&self) -> Option<SkinLayerSettings> {
+        let view = self
+            .registry
+            .mods()
+            .find(|view| view.meta.id.as_str() == SKIN_LAYERS_ID && view.enabled)?;
+        let settings = &view.settings;
+        Some(SkinLayerSettings {
+            parts: SKIN_LAYER_PARTS
+                .iter()
+                .filter(|(key, _)| settings.bool(key))
+                .fold(0, |parts, (_, bit)| parts | bit),
+            first_person_arm: settings.bool("first_person_arm"),
+            skulls: settings.bool("skulls"),
+            lod_distance: settings.number("lod_distance"),
+            head_size: settings.number("head_size"),
+            body_size: settings.number("body_size"),
+            fast: settings.bool("fast_render"),
+        })
     }
 
     /// Whether the Fullbright mod is on: the world is lit at full strength.
@@ -495,6 +530,66 @@ mod tests {
             .set_enabled(CAPES_ID, false)
             .expect("the mod exists");
         assert_eq!(runtime.capes(), None);
+    }
+
+    #[test]
+    fn the_skin_layers_follow_the_switch_and_survive_a_restart() {
+        use umicraft_builtin_mods::SettingValue;
+        let mut runtime = ModsRuntime::new(&ModsOptions::default());
+        assert_eq!(runtime.skin_layers(), None, "off by default");
+        let registry = runtime.registry_mut();
+        registry
+            .set_enabled(SKIN_LAYERS_ID, true)
+            .expect("the mod exists");
+        let defaults = SkinLayerSettings {
+            parts: 0x7E,
+            first_person_arm: true,
+            skulls: true,
+            lod_distance: 12.0,
+            head_size: 1.15,
+            body_size: 1.15,
+            fast: false,
+        };
+        let read = runtime.skin_layers().expect("on");
+        assert_eq!(read.parts, defaults.parts);
+        assert_eq!(read.lod_distance, defaults.lod_distance);
+        let registry = runtime.registry_mut();
+        let toggles = SKIN_LAYER_PARTS
+            .map(|(key, _)| key)
+            .into_iter()
+            .chain(["first_person_arm", "skulls"]);
+        for key in toggles {
+            registry
+                .set_setting(SKIN_LAYERS_ID, key, &SettingValue::Bool(false))
+                .expect("the setting exists");
+        }
+        for (key, value) in [
+            ("lod_distance", 30.0),
+            ("head_size", 1.2),
+            ("body_size", 1.1),
+        ] {
+            registry
+                .set_setting(SKIN_LAYERS_ID, key, &SettingValue::Number(value))
+                .expect("the setting exists");
+        }
+        registry
+            .set_setting(SKIN_LAYERS_ID, "fast_render", &SettingValue::Bool(true))
+            .expect("the setting exists");
+        let changed = runtime.skin_layers().expect("on");
+        assert_eq!(changed.parts, 0);
+        assert!(!changed.first_person_arm && !changed.skulls && changed.fast);
+        let saved = toml::to_string(&runtime.config()).expect("serializes");
+        let restarted = ModsRuntime::new(&toml::from_str(&saved).expect("parses"));
+        assert_eq!(restarted.skin_layers(), Some(changed));
+
+        let broken = "[skin_layers_3d]\nenabled = true\n[skin_layers_3d.settings]\n\
+                      head = \"maybe\"\nlod_distance = [1]\nhead_size = 99.0\n";
+        let repaired = ModsRuntime::new(&toml::from_str(broken).expect("parses"))
+            .skin_layers()
+            .expect("on");
+        assert_eq!(repaired.parts, defaults.parts);
+        assert_eq!(repaired.lod_distance, defaults.lod_distance);
+        assert_eq!(repaired.head_size, 1.25, "clamped to the slider");
     }
 
     #[test]

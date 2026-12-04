@@ -526,6 +526,7 @@ impl App {
             entity_textures.set_camera_position(self.camera.relative_eye());
             entity_textures.set_hand_swing(hand.swing);
             entity_textures.set_biped_style(style);
+            entity_textures.set_skin_layers(self.mods.skin_layers());
             entity_textures.set_capes(
                 self.mods.capes(),
                 local_body
