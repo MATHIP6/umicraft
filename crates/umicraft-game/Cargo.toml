@@ -26,6 +26,10 @@ workspace = true
 criterion = "0.8"
 
 [[bench]]
+name = "debug_f3"
+harness = false
+
+[[bench]]
 name = "particles"
 harness = false
 

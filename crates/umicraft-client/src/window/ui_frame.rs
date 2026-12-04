@@ -215,7 +215,13 @@ impl App {
             }
         }
         let chatting = self.screen == Screen::Chat;
-        let hidden_entities = if self.show_f3 {
+        let better = self.mods.better_f3();
+        let slide = self.f3_slide.step(
+            self.show_f3,
+            better.and_then(|better| better.animation),
+            self.clock.frame_ms / 1000.0,
+        );
+        let hidden_entities = if slide.is_some() {
             let view = CullView {
                 eye: self.camera.relative_eye(),
                 forward: self.camera.forward(),
@@ -228,7 +234,7 @@ impl App {
         } else {
             0
         };
-        let debug_f3 = self.show_f3.then(|| {
+        let debug_f3 = slide.map(|slide| {
             let (mean_allocs, mean_bytes) = self.clock.metrics_window.mean_allocs_per_frame();
             crate::debug::f3::build_live(
                 self.renderer.as_ref(),
@@ -244,6 +250,8 @@ impl App {
                     camera: &self.camera,
                     input_latency: self.clock.metrics_window.input_latency(),
                     hidden_entities,
+                    better: better.as_ref(),
+                    slide,
                 },
             )
         });

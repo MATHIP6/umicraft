@@ -6,6 +6,6 @@ mod schema;
 mod store;
 mod value;
 
-pub use schema::{SettingDef, SettingKind};
+pub use schema::{ListItem, SettingDef, SettingKind, LIST_COLOR};
 pub use store::{ModSettings, SettingsError};
-pub use value::SettingValue;
+pub use value::{ListRow, SettingValue};

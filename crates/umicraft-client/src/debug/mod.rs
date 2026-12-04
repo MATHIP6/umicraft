@@ -3,6 +3,7 @@
 //! The debug screens and their measurements: the F3 screen, the debug chord
 //! lines, the world facts and the frame metrics.
 
+pub(crate) mod better_f3;
 pub(crate) mod cpu_split;
 pub(crate) mod f3;
 pub(crate) mod fps_meter;

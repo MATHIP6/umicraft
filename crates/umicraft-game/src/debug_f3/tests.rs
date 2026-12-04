@@ -48,6 +48,7 @@ fn sample() -> DebugF3Input {
         gpu_name: "Test GPU".into(),
         gpu_vendor: "Acme".into(),
         gpu_backend: "Vulkan".into(),
+        ..DebugF3Input::default()
     }
 }
 

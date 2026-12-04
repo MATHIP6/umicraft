@@ -28,6 +28,9 @@ use std::fmt::Write as _;
 
 pub mod biomes;
 pub mod difficulty;
+mod modules;
+
+pub use modules::{Column, Layout, LineStyle, ModularLines, Module, Slot, DEFAULT_COLOR};
 
 /// The first left line (`"Minecraft 1.8.8 (" + version + "/" + brand + ")"`).
 pub const VERSION_LINE: &str = "Minecraft 1.8.8 (Umicraft)";
@@ -123,6 +126,20 @@ pub struct LookedAtBlock {
     pub properties: Vec<(String, PropertyValue)>,
 }
 
+/// Frame-time facts the vanilla screen does not print (Better F3, ADR-0105),
+/// as the client's rolling frame window computes them.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct FrameTimes {
+    /// Mean frame time, milliseconds.
+    pub mean_ms: f32,
+    /// 99th percentile frame time, milliseconds.
+    pub p99_ms: f32,
+    /// 1% low frames per second.
+    pub low_1: f32,
+    /// 0.1% low frames per second.
+    pub low_0_1: f32,
+}
+
 /// Everything the debug screen prints, as plain numbers and strings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DebugF3Input {
@@ -180,6 +197,17 @@ pub struct DebugF3Input {
     pub gpu_vendor: String,
     /// The graphics backend (Vulkan, Metal ...), in place of `GL_VERSION`.
     pub gpu_backend: String,
+    /// Frame-time facts, `None` before a frame was measured. Better F3 only,
+    /// like the four fields below.
+    pub frames: Option<FrameTimes>,
+    /// Horizontal speed, blocks per second.
+    pub speed: f64,
+    /// The dimension id (-1 nether, 0 overworld, 1 end).
+    pub dimension: Option<i8>,
+    /// The brand the server announced on `MC|Brand`.
+    pub server_brand: Option<String>,
+    /// Round-trip time to the server, milliseconds.
+    pub ping_ms: Option<u32>,
 }
 
 impl Default for DebugF3Input {
@@ -212,6 +240,11 @@ impl Default for DebugF3Input {
             gpu_name: String::new(),
             gpu_vendor: String::new(),
             gpu_backend: String::new(),
+            frames: None,
+            speed: 0.0,
+            dimension: None,
+            server_brand: None,
+            ping_ms: None,
         }
     }
 }
@@ -230,10 +263,16 @@ impl DebugF3Lines {
     /// Builds both columns in the vanilla order.
     #[must_use]
     pub fn build(input: &DebugF3Input) -> Self {
-        Self {
-            left: left_lines(input),
-            right: right_lines(input),
-        }
+        // Sized for a full screen, so that building it never grows a column.
+        let mut lines = Self {
+            left: Vec::with_capacity(16),
+            right: Vec::with_capacity(16),
+        };
+        modules::vanilla(input, &mut |_, column, line| match column {
+            Column::Left => lines.left.push(line),
+            Column::Right => lines.right.push(line),
+        });
+        lines
     }
 }
 
@@ -269,15 +308,17 @@ fn fps_line(input: &DebugF3Input) -> String {
     )
 }
 
-/// The lines both modes share, up to the empty separator.
-fn common_head(input: &DebugF3Input) -> Vec<String> {
-    vec![
-        VERSION_LINE.to_owned(),
-        fps_line(input),
-        format!(
-            "C: {}/{} D: {}",
-            input.chunks_rendered, input.chunks_total, input.render_distance
-        ),
+/// The `C:` line.
+fn render_chunks_line(input: &DebugF3Input) -> String {
+    format!(
+        "C: {}/{} D: {}",
+        input.chunks_rendered, input.chunks_total, input.render_distance
+    )
+}
+
+/// The `E:` and `P:` lines.
+fn entity_lines(input: &DebugF3Input) -> [String; 2] {
+    [
         format!(
             "E: {}/{}, B: {}, I: {}",
             input.entities_rendered,
@@ -288,12 +329,15 @@ fn common_head(input: &DebugF3Input) -> Vec<String> {
                 .saturating_sub(input.entities_hidden + input.entities_rendered),
         ),
         format!("P: {}. T: All: {}", input.particles, input.loaded_entities),
-        format!(
-            "MultiplayerChunkCache: {}, {}",
-            input.chunk_cache.0, input.chunk_cache.1
-        ),
-        String::new(),
     ]
+}
+
+/// The `MultiplayerChunkCache:` line.
+fn chunk_cache_line(input: &DebugF3Input) -> String {
+    format!(
+        "MultiplayerChunkCache: {}, {}",
+        input.chunk_cache.0, input.chunk_cache.1
+    )
 }
 
 /// The block position of the feet (`new BlockPos(posX, minY, posZ)`).
@@ -301,22 +345,19 @@ fn block_pos(feet: [f64; 3]) -> [i32; 3] {
     feet.map(|axis| axis.floor() as i32)
 }
 
-/// `GuiOverlayDebug.call`.
-fn left_lines(input: &DebugF3Input) -> Vec<String> {
-    let mut lines = common_head(input);
-    let pos = block_pos(input.feet);
-    let [x, y, z] = pos;
+/// The position lines; reduced debug info only gives the chunk-relative one.
+fn coordinate_lines(input: &DebugF3Input, push: &mut impl FnMut(String)) {
+    let [x, y, z] = block_pos(input.feet);
     if input.reduced {
-        lines.push(format!("Chunk-relative: {} {} {}", x & 15, y & 15, z & 15));
-        return lines;
+        push(format!("Chunk-relative: {} {} {}", x & 15, y & 15, z & 15));
+        return;
     }
-    let facing = Facing::from_yaw(input.yaw);
-    lines.push(format!(
+    push(format!(
         "XYZ: {:.3} / {:.5} / {:.3}",
         input.feet[0], input.feet[1], input.feet[2]
     ));
-    lines.push(format!("Block: {x} {y} {z}"));
-    lines.push(format!(
+    push(format!("Block: {x} {y} {z}"));
+    push(format!(
         "Chunk: {} {} {} in {} {} {}",
         x & 15,
         y & 15,
@@ -325,29 +366,39 @@ fn left_lines(input: &DebugF3Input) -> Vec<String> {
         y >> 4,
         z >> 4
     ));
-    lines.push(format!(
+}
+
+/// The `Facing:` line.
+fn facing_line(input: &DebugF3Input) -> String {
+    let facing = Facing::from_yaw(input.yaw);
+    format!(
         "Facing: {} ({}) ({:.1} / {:.1})",
         facing.name(),
         facing.towards(),
         wrap_angle_180(input.yaw),
         wrap_angle_180(input.pitch)
-    ));
+    )
+}
+
+/// Biome, light and local difficulty, once the chunk is loaded.
+fn world_lines(input: &DebugF3Input, push: &mut impl FnMut(String)) {
     if let Some(place) = &input.location {
-        lines.push(format!("Biome: {}", place.biome));
-        lines.push(format!(
+        push(format!("Biome: {}", place.biome));
+        push(format!(
             "Light: {} ({} sky, {} block)",
             place.light, place.sky_light, place.block_light
         ));
-        lines.push(format!(
+        push(format!(
             "Local Difficulty: {:.2} (Day {})",
             place.local_difficulty, place.day
         ));
     }
-    if let Some(block) = &input.looking_at {
-        let [bx, by, bz] = block.pos;
-        lines.push(format!("Looking at: {bx} {by} {bz}"));
-    }
-    lines
+}
+
+/// The `Looking at:` line.
+fn looking_at_line(block: &LookedAtBlock) -> String {
+    let [x, y, z] = block.pos;
+    format!("Looking at: {x} {y} {z}")
 }
 
 /// `Mem: % 2d%% %03d/%03dMB`; the space flag prints a leading space.
@@ -365,9 +416,10 @@ fn memory_line(used: u64, max: u64) -> String {
     )
 }
 
-/// The property lines of the looked-at block (`name: value`, booleans coloured).
-fn block_lines(block: &LookedAtBlock) -> Vec<String> {
-    let mut lines = vec![String::new(), block.name.clone()];
+/// The name and property lines of the looked-at block (`name: value`, booleans
+/// coloured).
+fn block_lines(block: &LookedAtBlock, push: &mut impl FnMut(String)) {
+    push(block.name.clone());
     for (name, value) in &block.properties {
         let mut line = format!("{name}: ");
         match value {
@@ -376,29 +428,18 @@ fn block_lines(block: &LookedAtBlock) -> Vec<String> {
             PropertyValue::Text(text) => write!(line, "{text}"),
         }
         .ok();
-        lines.push(line);
+        push(line);
     }
-    lines
 }
 
-/// `GuiOverlayDebug.getDebugInfoRight` with the GPU lines in place of GL.
-fn right_lines(input: &DebugF3Input) -> Vec<String> {
-    let mut lines = vec![
-        memory_line(input.memory_used, input.memory_max),
-        String::new(),
-        format!(
-            "Display: {}x{} ({})",
-            input.display.0, input.display.1, input.gpu_vendor
-        ),
-        input.gpu_name.clone(),
-        input.gpu_backend.clone(),
-    ];
-    if !input.reduced {
-        if let Some(block) = &input.looking_at {
-            lines.extend(block_lines(block));
-        }
-    }
-    lines
+/// The `Display:`, GPU name and backend lines.
+fn display_lines(input: &DebugF3Input, push: &mut impl FnMut(String)) {
+    push(format!(
+        "Display: {}x{} ({})",
+        input.display.0, input.display.1, input.gpu_vendor
+    ));
+    push(input.gpu_name.clone());
+    push(input.gpu_backend.clone());
 }
 
 #[cfg(test)]

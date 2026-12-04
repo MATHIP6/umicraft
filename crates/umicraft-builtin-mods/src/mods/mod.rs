@@ -9,6 +9,7 @@
 pub(crate) mod hud_style;
 
 mod armor_status;
+mod better_f3;
 mod capes;
 mod combo_counter;
 mod coordinates;
@@ -35,6 +36,7 @@ const WHITE: u32 = 0xff_ffff;
 pub fn all() -> Vec<Box<dyn BuiltinMod>> {
     vec![
         Box::new(fps::Fps),
+        Box::new(better_f3::BetterF3),
         Box::new(coordinates::Coordinates),
         Box::new(cps::Cps::default()),
         Box::new(ping::Ping),
@@ -113,8 +115,14 @@ mod tests {
             keys.push(meta.description_key.to_owned());
             for def in module.settings() {
                 keys.push(def.label_key.to_owned());
-                if let SettingKind::Choice { options, .. } = def.kind {
-                    keys.extend(options.iter().map(|o| format!("{}.{o}", def.label_key)));
+                match def.kind {
+                    SettingKind::Choice { options, .. } => {
+                        keys.extend(options.iter().map(|o| format!("{}.{o}", def.label_key)));
+                    }
+                    SettingKind::List { items } => {
+                        keys.extend(items.iter().map(|item| item.label_key.to_owned()));
+                    }
+                    _ => {}
                 }
             }
         }

@@ -391,6 +391,7 @@ impl App {
             container_was_open: false,
             ui: Ui::new(ui_viewport),
             show_f3: false,
+            f3_slide: Default::default(),
             f3_chord_used: false,
             show_hitboxes: false,
             show_chunk_borders: false,

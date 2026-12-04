@@ -18,6 +18,7 @@ use umicraft_model::entity::BipedStyle;
 use umicraft_render::{MotionBlurSettings, MotionBlurVersion};
 use umicraft_ui::menus::{HudEditorOutcome, ModsOutcome};
 
+use crate::debug::better_f3::BetterF3;
 use crate::input::InputState;
 use crate::mods::zoom::ZoomSettings;
 use crate::options::ModsOptions;
@@ -40,6 +41,9 @@ const LEGACY_ANIMATIONS_ID: &str = "legacy_animations";
 
 /// The id of the Capes mod, whose settings the entity textures are given.
 const CAPES_ID: &str = "capes";
+
+/// The id of the Better F3 mod.
+const BETTER_F3_ID: &str = "better_f3";
 
 /// The setting of the Capes mod that picks the local player's provider.
 const CAPES_OWN_SOURCE: &str = "own_source";
@@ -249,6 +253,15 @@ impl ModsRuntime {
             own: OwnCape::from_key(capes.settings.text(CAPES_OWN_SOURCE)),
             enabled: CapeProvider::ALL.map(|provider| capes.settings.bool(provider.key())),
         })
+    }
+
+    /// The Better F3 screen while its mod is on, `None` for the vanilla one.
+    #[must_use]
+    pub fn better_f3(&self) -> Option<BetterF3> {
+        self.registry
+            .mods()
+            .find(|view| view.meta.id.as_str() == BETTER_F3_ID && view.enabled)
+            .map(|view| BetterF3::read(view.settings))
     }
 
     /// Whether the Fullbright mod is on: the world is lit at full strength.

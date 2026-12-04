@@ -13,6 +13,7 @@ mod settings;
 
 use super::card::controls;
 use super::layout::{card_rect, columns, item_rect};
+use super::ordered_list::{part_rect, Part};
 use super::settings_panel::{choice_button, row_rect, slider_track, swatch_rect, toggle_track};
 use super::*;
 use crate::draw::DrawCommand;

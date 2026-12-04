@@ -35,6 +35,7 @@ mod landing_layout;
 mod layout;
 mod list;
 mod motion;
+mod ordered_list;
 mod pages;
 mod scrollbar;
 mod search;
@@ -51,7 +52,9 @@ pub use hud_layer::{
 };
 pub use landing_layout::{landing_layout, LandingLayout};
 pub use layout::{mods_layout, ModsLayout};
-pub use view::{ModCardView, ModValue, ModsOutcome, ModsView, SettingControl, SettingView};
+pub use view::{
+    ListRowView, ModCardView, ModValue, ModsOutcome, ModsView, SettingControl, SettingView,
+};
 
 use umicraft_core::lang::Lang;
 

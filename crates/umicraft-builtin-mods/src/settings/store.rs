@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use thiserror::Error;
 
-use super::{SettingDef, SettingValue};
+use super::{ListRow, SettingDef, SettingValue};
 
 /// Why a setting could not be changed.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -65,6 +65,15 @@ impl ModSettings {
         match self.get(key) {
             Some(SettingValue::Text(t)) => t,
             _ => "",
+        }
+    }
+
+    /// The rows of an ordered list, or none for an absent or mistyped key.
+    #[must_use]
+    pub fn list(&self, key: &str) -> &[ListRow] {
+        match self.get(key) {
+            Some(SettingValue::List(rows)) => rows,
+            _ => &[],
         }
     }
 

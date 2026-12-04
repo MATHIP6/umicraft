@@ -52,7 +52,8 @@ pub(super) fn debug_world(game: &Game) -> crate::debug::world::DebugWorld {
         return crate::debug::world::DebugWorld::default();
     };
     let feet = state.position();
-    crate::debug::world::collect(
+    let moved = state.interpolated(1.0).position - state.interpolated(0.0).position;
+    let mut facts = crate::debug::world::collect(
         world,
         &crate::debug::world::DebugInputs {
             loaded_entities: game.entities.len(),
@@ -74,7 +75,12 @@ pub(super) fn debug_world(game: &Game) -> crate::debug::world::DebugWorld {
             net_queue_depth: game.metrics.net_queue_len,
             dirty_chunks: game.dirty.len(),
         },
-    )
+    );
+    // 20 ticks per second.
+    facts.speed = moved.x.hypot(moved.z) * 20.0;
+    facts.dimension = Some(game.dimension);
+    facts.server_brand = game.server.server_brand().map(str::to_owned);
+    facts
 }
 
 /// The id of the biome at `position`, `None` without a loaded column.

@@ -9,10 +9,14 @@
 //! Lines are 9 units apart starting at `y = 2`; the left column starts at
 //! `x = 2`, the right one ends at `width - 2`. Empty lines draw nothing but
 //! keep their row.
+//!
+//! Better F3 (ADR-0105) draws the same rows with a [`DebugF3Style`]: its own
+//! colours, band, shadow, size and slide.
 
+use umicraft_game::debug_f3::LineStyle;
 use umicraft_ui::{Color, DrawList, FontAtlas, Rect, TextStyle};
 
-use crate::hud::{DebugF3View, LagometerView};
+use crate::hud::{DebugF3Style, DebugF3View, LagometerView};
 
 /// `FontRenderer.FONT_HEIGHT`, the row pitch of both columns.
 const LINE_HEIGHT: f32 = 9.0;
@@ -33,17 +37,74 @@ pub(super) fn draw_debug_f3(
     sf: f32,
     font: &FontAtlas,
 ) {
+    let style = view.style.as_ref();
+    let scale = style.map_or(1.0, |style| style.scale);
+    let (sf, gw) = (sf * scale, gw / scale);
+    // How much of its width a line still has to travel, plus its margin.
+    let out = style.map_or(0.0, |style| 1.0 - style.slide);
+    let away = move |width: f32| out * (width + 3.0);
     for (row, line) in view.left.iter().enumerate() {
-        draw_line(list, font, line, row, sf, |_| 2.0);
+        let ink = Ink::of(style, |style| style.left.get(row));
+        draw_line(list, font, (line, ink), row, sf, |width| 2.0 - away(width));
     }
     for (row, line) in view.right.iter().enumerate() {
-        draw_line(list, font, line, row, sf, |width| gw - 2.0 - width);
+        let ink = Ink::of(style, |style| style.right.get(row));
+        draw_line(list, font, (line, ink), row, sf, |width| {
+            gw - 2.0 - width + away(width)
+        });
     }
+}
+
+/// How one row is painted.
+#[derive(Debug, Clone, Copy)]
+struct Ink {
+    band: Option<Color>,
+    shadow: bool,
+    label_len: usize,
+    label: Color,
+    value: Color,
+}
+
+impl Ink {
+    /// The vanilla look.
+    const VANILLA: Self = Self {
+        band: Some(BAND),
+        shadow: false,
+        label_len: 0,
+        label: INK,
+        value: INK,
+    };
+
+    fn of<'a>(
+        style: Option<&'a DebugF3Style>,
+        line: impl Fn(&'a DebugF3Style) -> Option<&'a LineStyle>,
+    ) -> Self {
+        let Some(style) = style else {
+            return Self::VANILLA;
+        };
+        let base = Self {
+            band: style.band,
+            shadow: style.shadow,
+            ..Self::VANILLA
+        };
+        line(style).map_or(base, |line| Self {
+            label_len: line.label_len,
+            label: rgb(line.label),
+            value: rgb(line.value),
+            ..base
+        })
+    }
+}
+
+/// `0xRRGGBB` as an opaque colour.
+fn rgb(color: u32) -> Color {
+    let channel = |shift: u32| ((color >> shift) & 0xff) as f32 / 255.0;
+    [channel(16), channel(8), channel(0), 1.0]
 }
 
 /// Draws the one-line Show FPS readout where the F3 screen starts.
 pub(super) fn draw_fps_line(list: &mut DrawList, line: &str, sf: f32, font: &FontAtlas) {
-    draw_line(list, font, line, 0, sf, |_| 2.0);
+    draw_line(list, font, (line, Ink::VANILLA), 0, sf, |_| 2.0);
 }
 
 /// Height of the Lagometer graph in GUI units.
@@ -115,9 +176,9 @@ fn bar(list: &mut DrawList, x: f32, base: f32, sf: f32, us: u32, colour: Color) 
 ///
 /// The F3 screen only ever uses green and red (boolean properties); any other
 /// code is dropped with its sign, like an unknown code in `FontRenderer`.
-fn colour_runs(line: &str) -> Vec<(String, Color)> {
+fn colour_runs(line: &str, ink: Color) -> Vec<(String, Color)> {
     let mut runs = Vec::new();
-    let mut color = INK;
+    let mut color = ink;
     let mut current = String::new();
     let mut chars = line.chars();
     while let Some(c) = chars.next() {
@@ -131,7 +192,7 @@ fn colour_runs(line: &str) -> Vec<(String, Color)> {
         color = match chars.next() {
             Some('a') => GREEN,
             Some('c') => RED,
-            _ => INK,
+            _ => ink,
         };
     }
     if !current.is_empty() {
@@ -144,29 +205,45 @@ fn colour_runs(line: &str) -> Vec<(String, Color)> {
 fn draw_line(
     list: &mut DrawList,
     font: &FontAtlas,
-    line: &str,
+    (line, ink): (&str, Ink),
     row: usize,
     sf: f32,
     left_of: impl Fn(f32) -> f32,
 ) {
-    let runs = colour_runs(line);
+    let runs = match line.split_at_checked(ink.label_len) {
+        Some((label, value)) if !label.is_empty() => {
+            let mut runs = colour_runs(label, ink.label);
+            runs.extend(colour_runs(value, ink.value));
+            runs
+        }
+        _ => colour_runs(line, ink.value),
+    };
     if runs.is_empty() {
         return;
     }
     let width: f32 = runs.iter().map(|(text, _)| font.measure(text, 1.0)).sum();
     let x = left_of(width);
     let y = 2.0 + LINE_HEIGHT * row as f32;
-    list.rect(
-        Rect::new(
-            (x - 1.0) * sf,
-            (y - 1.0) * sf,
-            (width + 2.0) * sf,
-            LINE_HEIGHT * sf,
-        ),
-        BAND,
-    );
+    if let Some(band) = ink.band {
+        list.rect(
+            Rect::new(
+                (x - 1.0) * sf,
+                (y - 1.0) * sf,
+                (width + 2.0) * sf,
+                LINE_HEIGHT * sf,
+            ),
+            band,
+        );
+    }
     let mut pen = x;
     for (text, color) in &runs {
+        if ink.shadow {
+            // `FontRenderer`'s shadow: a quarter of the colour, one unit off.
+            let [r, g, b, a] = *color;
+            let dark = [r * 0.25, g * 0.25, b * 0.25, a];
+            let at = [(pen + 1.0) * sf, (y + 1.0) * sf];
+            list.text(at, text, TextStyle::new(sf, dark));
+        }
         list.text([pen * sf, y * sf], text, TextStyle::new(sf, *color));
         pen += font.measure(text, 1.0);
     }
@@ -190,13 +267,13 @@ mod tests {
 
     #[test]
     fn runs_split_on_colour_codes_and_ignore_the_codes_in_width() {
-        let runs = colour_runs("powered: \u{a7}atrue");
+        let runs = colour_runs("powered: \u{a7}atrue", INK);
         assert_eq!(
             runs,
             vec![("powered: ".to_owned(), INK), ("true".to_owned(), GREEN)]
         );
-        assert!(colour_runs("").is_empty());
-        assert_eq!(colour_runs("x: \u{a7}cfalse")[1].1, RED);
+        assert!(colour_runs("", INK).is_empty());
+        assert_eq!(colour_runs("x: \u{a7}cfalse", INK)[1].1, RED);
     }
 
     #[test]
@@ -249,12 +326,56 @@ mod tests {
     }
 
     #[test]
+    fn better_f3_colours_the_label_scales_and_slides_out() {
+        let font = FontAtlas::fallback();
+        let line = LineStyle {
+            label_len: 4,
+            label: 0xff_0000,
+            value: 0x00_ff00,
+        };
+        let mut view = DebugF3View {
+            left: vec!["XYZ: 1".into()],
+            right: Vec::new(),
+            style: Some(DebugF3Style {
+                left: vec![line],
+                right: Vec::new(),
+                shadow: true,
+                band: None,
+                scale: 2.0,
+                slide: 1.0,
+            }),
+        };
+        let texts = |view: &DebugF3View| {
+            let mut list = DrawList::new();
+            draw_debug_f3(&mut list, view, 400.0, 1.0, &font);
+            assert!(rects(&list).is_empty(), "no band");
+            list.commands()
+                .iter()
+                .filter_map(|c| match c {
+                    DrawCommand::Text {
+                        position, style, ..
+                    } => Some((position[0], style.color, style.scale)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let drawn = texts(&view);
+        // Shadow and text for the label and for the value.
+        assert_eq!(drawn.len(), 4);
+        assert_eq!(drawn[1], (4.0, [1.0, 0.0, 0.0, 1.0], 2.0));
+        assert_eq!(drawn[3].1, [0.0, 1.0, 0.0, 1.0]);
+        view.style.as_mut().expect("styled").slide = 0.0;
+        assert!(texts(&view)[1].0 < -font.measure("XYZ: 1", 2.0));
+    }
+
+    #[test]
     fn empty_rows_keep_their_height_but_draw_no_band() {
         let font = FontAtlas::fallback();
         let mut list = DrawList::new();
         let view = DebugF3View {
             left: vec!["a".into(), String::new(), "b".into()],
             right: Vec::new(),
+            style: None,
         };
         draw_debug_f3(&mut list, &view, 400.0, 1.0, &font);
         let bands = rects(&list);
@@ -272,6 +393,7 @@ mod tests {
         let view = DebugF3View {
             left: Vec::new(),
             right: vec!["abc".into()],
+            style: None,
         };
         draw_debug_f3(&mut list, &view, 200.0, 2.0, &font);
         let band = rects(&list)[0];

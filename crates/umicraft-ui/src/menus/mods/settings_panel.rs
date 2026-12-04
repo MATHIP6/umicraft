@@ -12,6 +12,7 @@ use crate::modern::{TOGGLE_HEIGHT, TOGGLE_WIDTH};
 
 use super::color::{parse_hex, same_color, PRESETS};
 use super::motion::Motion;
+use super::ordered_list;
 use super::style::{bordered, hover_level, Paint, DIVIDER, ROW_DIVIDER, SURFACE_1, TOGGLE_SCALE};
 use super::view::{ModValue, SettingControl, SettingView};
 
@@ -46,6 +47,18 @@ pub(super) fn format_value(value: f32, step: f32) -> String {
     format!("{value:.*}", decimals(step))
 }
 
+/// The rows `settings` take: one each, plus one per item of an ordered list
+/// under its title.
+pub(super) fn row_count(settings: &[SettingView]) -> usize {
+    settings
+        .iter()
+        .map(|setting| match &setting.control {
+            SettingControl::List { rows, .. } => 1 + rows.len(),
+            _ => 1,
+        })
+        .sum()
+}
+
 /// Height of `count` rows with the gaps between them, in GUI units.
 pub(super) fn content_height(count: usize) -> f32 {
     if count == 0 {
@@ -68,7 +81,7 @@ pub(super) fn row_rect(area: Rect, scale: f32, index: usize) -> Rect {
 
 /// A rectangle `width` x `height` GUI units, ending at the right padding of
 /// `row` and centred on it vertically, at `shift` GUI units left of that end.
-fn at_right(row: Rect, scale: f32, (width, height): (f32, f32), shift: f32) -> Rect {
+pub(super) fn at_right(row: Rect, scale: f32, (width, height): (f32, f32), shift: f32) -> Rect {
     Rect::new(
         row.right() - (PAD + shift + width) * scale,
         row.y + (row.height - height * scale) * 0.5,
@@ -121,32 +134,33 @@ pub(super) fn settings_panel(
     };
     ui.push_clip(area);
     let group = Rect {
-        height: content_height(settings.len()) * paint.scale,
+        height: content_height(row_count(settings)) * paint.scale,
         ..top
     };
     let group_colors = (SURFACE_1, DIVIDER);
     bordered(ui, group, 6.0 * paint.scale, group_colors);
-    for (index, setting) in settings.iter().enumerate() {
-        let mut row = row_rect(top, paint.scale, index);
-        // The rows come in one after the other, rising into place.
-        let (opacity, rise) = motion.row(index);
-        row.y += rise * paint.scale;
-        if row.bottom() < area.y || row.y > area.bottom() {
-            continue;
-        }
-        ui.draw().set_opacity(opacity);
-        if index > 0 {
-            let line = Rect::new(
-                row.x + PAD * paint.scale,
-                row.y,
-                row.width - 2.0 * PAD * paint.scale,
-                1.0,
-            );
-            ui.draw().rect(line, ROW_DIVIDER);
-        }
+    let mut index = 0;
+    for setting in settings {
         ui.push_id(&setting.key);
         let key = format!("set/{mod_id}/{}", setting.key);
-        let value = control(ui, paint, row, setting, (drag, (&key, &mut *motion)));
+        let mut value = None;
+        if let Some(row) = enter_row(ui, paint, (area, top), (index, &*motion)) {
+            value = control(ui, paint, row, setting, (drag, (&key, &mut *motion)));
+        }
+        index += 1;
+        if let SettingControl::List { columns, rows } = &setting.control {
+            for (at, item) in rows.iter().enumerate() {
+                if let Some(row) = enter_row(ui, paint, (area, top), (index, &*motion)) {
+                    ui.push_id(&item.id);
+                    let key = format!("{key}/{}", item.id);
+                    let list = (columns, rows.as_slice(), at);
+                    let edited = ordered_list::row(ui, paint, row, list, (&key, &mut *motion));
+                    value = edited.map(ModValue::List).or(value);
+                    ui.pop_id();
+                }
+                index += 1;
+            }
+        }
         ui.pop_id();
         if let Some(value) = value {
             changed = Some((setting.key.clone(), value));
@@ -155,6 +169,34 @@ pub(super) fn settings_panel(
     ui.draw().set_opacity(motion.panel_opacity());
     ui.pop_clip();
     changed
+}
+
+/// Starts row number `index`: its entrance and the line above it. `None` when
+/// it is out of `area`.
+fn enter_row(
+    ui: &mut Ui,
+    paint: Paint<'_>,
+    (area, top): (Rect, Rect),
+    (index, motion): (usize, &Motion),
+) -> Option<Rect> {
+    let mut row = row_rect(top, paint.scale, index);
+    // The rows come in one after the other, rising into place.
+    let (opacity, rise) = motion.row(index);
+    row.y += rise * paint.scale;
+    if row.bottom() < area.y || row.y > area.bottom() {
+        return None;
+    }
+    ui.draw().set_opacity(opacity);
+    if index > 0 {
+        let line = Rect::new(
+            row.x + PAD * paint.scale,
+            row.y,
+            row.width - 2.0 * PAD * paint.scale,
+            1.0,
+        );
+        ui.draw().rect(line, ROW_DIVIDER);
+    }
+    Some(row)
 }
 
 /// Draws the label and the control of one row.
@@ -213,6 +255,11 @@ fn control(
             let small = (theme::TEXT_SIZE_SMALL, theme::TEXT_MUTED, Align::Left);
             paint.text(ui, hex, (left, middle + 5.5 * scale), small);
             swatches(ui, paint, row, hex)
+        }
+        // The title of the list; its items have their own rows below.
+        SettingControl::List { .. } => {
+            paint.text(ui, &setting.label, (left, middle), label);
+            None
         }
     }
 }
