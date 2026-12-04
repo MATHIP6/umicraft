@@ -315,6 +315,7 @@ pub(super) fn respawn(game: &mut Game, packet: &Respawn, frames: &SyncSender<Ren
         game.dirty.clear();
         game.entities.clear();
         game.particles.clear();
+        game.cui.clear();
         // A new world has its own scoreboard; the tab list belongs to
         // the connection and stays.
         game.social.scoreboard = Scoreboard::new();

@@ -127,6 +127,8 @@ pub(super) struct Game {
     pub(super) hand: HandState,
     /// The 1.7 animations the built-in mod selects (ADR-0079).
     pub(super) legacy: LegacyAnimations,
+    /// The WorldEdit selection of the world (ADR-0107).
+    pub(super) cui: crate::game::cui::Cui,
     /// The 1.7 drop of the view while sneaking, ticked whatever the mod so
     /// switching it on mid-sneak does not jump.
     pub(super) sneak_camera: SneakCamera,
@@ -214,6 +216,7 @@ impl Game {
             perspective: Perspective::default(),
             hand: HandState::new(),
             legacy: LegacyAnimations::default(),
+            cui: Default::default(),
             sneak_camera: SneakCamera::default(),
             body: EntityRecord::new(EntityId(0), EntityKind::Player, DVec3::ZERO, 0.0, 0.0),
             look: LookSlot::default(),

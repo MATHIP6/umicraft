@@ -190,6 +190,8 @@ struct App {
     show_hitboxes: bool,
     /// Whether the chunk borders are drawn (F3 + G).
     show_chunk_borders: bool,
+    /// The WorldEdit selection is hidden by its key (ADR-0107).
+    hide_selection: bool,
     /// The acceptance screen shown while [`Screen::Debug`] is current.
     debug_screen: DebugScreen,
     /// The menu shown while [`Screen::GameMenu`] is current.

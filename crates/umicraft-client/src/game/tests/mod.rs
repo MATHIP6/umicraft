@@ -75,6 +75,7 @@ mod particles;
 mod signs;
 mod view;
 mod vitals;
+mod worldedit_cui;
 
 /// An `ench` list with one enchantment, as a server would send it.
 fn enchanted_nbt(id: i16, level: i16) -> Vec<u8> {

@@ -14,6 +14,16 @@ use crate::sky::SkyState;
 use crate::ui_pass::UiBatchKind;
 
 impl Renderer {
+    /// The region lines (a WorldEdit selection): the visible parts, then the
+    /// faded ones behind blocks.
+    fn draw_region<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        let [visible, hidden] = &self.region_lines;
+        visible.draw(pass, &self.camera_bind_group);
+        if self.region_through {
+            hidden.draw(pass, &self.camera_bind_group);
+        }
+    }
+
     /// The first-person hand and the item in it: camera-space vertices under a
     /// squeezed depth range, so the hand always wins the depth test.
     fn draw_hand(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -122,6 +132,7 @@ impl Renderer {
         if !eyes_in_water {
             self.outline.draw(&mut pass, &self.camera_bind_group);
             self.debug_lines.draw(&mut pass, &self.camera_bind_group);
+            self.draw_region(&mut pass);
         }
 
         // The clouds hide behind terrain and hide the water behind them, as in
@@ -152,6 +163,7 @@ impl Renderer {
         if eyes_in_water {
             self.outline.draw(&mut pass, &self.camera_bind_group);
             self.debug_lines.draw(&mut pass, &self.camera_bind_group);
+            self.draw_region(&mut pass);
         }
         self.stamp(&mut pass, 4);
 

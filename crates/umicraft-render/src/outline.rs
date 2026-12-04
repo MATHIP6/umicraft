@@ -103,6 +103,9 @@ pub fn edge_vertices(outline: &OutlineBox) -> [[f32; 3]; VERTICES_PER_BOX] {
     vertices
 }
 
+/// The opacity left of a line seen through blocks ([`LineRenderer::through`]).
+const HIDDEN_ALPHA: f32 = 0.25;
+
 /// A pipeline that draws a bounded number of coloured edges.
 pub(crate) struct LineRenderer {
     pipeline: wgpu::RenderPipeline,
@@ -112,6 +115,8 @@ pub(crate) struct LineRenderer {
     screen_group: wgpu::BindGroup,
     capacity: usize,
     edge_count: u32,
+    /// The factor of every edge's alpha.
+    alpha: f32,
 }
 
 impl LineRenderer {
@@ -123,6 +128,36 @@ impl LineRenderer {
         format: wgpu::TextureFormat,
         capacity: usize,
     ) -> Self {
+        let visible = wgpu::CompareFunction::LessEqual;
+        Self::with_depth(device, camera_layout, format, capacity, visible, 1.0)
+    }
+
+    /// [`Self::new`] for the parts of the lines that blocks hide, drawn faded.
+    pub(crate) fn through(
+        device: &wgpu::Device,
+        camera_layout: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+        capacity: usize,
+    ) -> Self {
+        let hidden = wgpu::CompareFunction::Greater;
+        Self::with_depth(
+            device,
+            camera_layout,
+            format,
+            capacity,
+            hidden,
+            HIDDEN_ALPHA,
+        )
+    }
+
+    fn with_depth(
+        device: &wgpu::Device,
+        camera_layout: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+        capacity: usize,
+        depth_compare: wgpu::CompareFunction,
+        alpha: f32,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("outline shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("outline.wgsl").into()),
@@ -131,7 +166,7 @@ impl LineRenderer {
             label: Some("outline screen layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -178,7 +213,7 @@ impl LineRenderer {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                depth_compare: Some(depth_compare),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
@@ -213,6 +248,7 @@ impl LineRenderer {
             screen_group,
             capacity,
             edge_count: 0,
+            alpha,
         }
     }
 
@@ -224,7 +260,12 @@ impl LineRenderer {
             queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(edges));
         }
         self.edge_count = edges.len() as u32;
-        let screen = [viewport.0 as f32, viewport.1 as f32, LINE_WIDTH_PX, 0.0];
+        self.set_screen(queue, viewport, LINE_WIDTH_PX);
+    }
+
+    /// Tells the shader the viewport and the line width, in pixels.
+    pub(crate) fn set_screen(&self, queue: &wgpu::Queue, viewport: (u32, u32), width: f32) {
+        let screen = [viewport.0 as f32, viewport.1 as f32, width, self.alpha];
         queue.write_buffer(&self.screen, 0, bytemuck::cast_slice(&screen));
     }
 

@@ -18,6 +18,7 @@ use umicraft_model::entity::BipedStyle;
 use umicraft_render::{MotionBlurSettings, MotionBlurVersion};
 use umicraft_ui::menus::{HudEditorOutcome, ModsOutcome};
 
+use crate::game::CuiPaint;
 use crate::input::InputState;
 use crate::mods::zoom::ZoomSettings;
 use crate::options::ModsOptions;
@@ -43,6 +44,29 @@ const CAPES_ID: &str = "capes";
 
 /// The setting of the Capes mod that picks the local player's provider.
 const CAPES_OWN_SOURCE: &str = "own_source";
+
+/// The id of the WorldEdit CUI mod.
+const WORLDEDIT_CUI_ID: &str = "worldedit_cui";
+
+/// Its colour settings, in the order of [`CuiPaint::colors`].
+const CUI_COLORS: [&str; 5] = [
+    "outline_color",
+    "grid_color",
+    "first_color",
+    "second_color",
+    "point_color",
+];
+
+/// The settings of the WorldEdit CUI mod (ADR-0107).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CuiSettings {
+    /// What the game thread builds the lines with.
+    pub paint: CuiPaint,
+    /// The line width in pixels.
+    pub line_width: f32,
+    /// Whether the lines behind blocks show faded.
+    pub through_blocks: bool,
+}
 
 /// Height of the eye above the feet of a standing player, in blocks (MCP
 /// `EntityPlayer.getEyeHeight`), to turn the camera into the feet position.
@@ -248,6 +272,30 @@ impl ModsRuntime {
         Some(CapeSettings {
             own: OwnCape::from_key(capes.settings.text(CAPES_OWN_SOURCE)),
             enabled: CapeProvider::ALL.map(|provider| capes.settings.bool(provider.key())),
+        })
+    }
+
+    /// The WorldEdit CUI settings while the mod is on (ADR-0107).
+    #[must_use]
+    pub fn worldedit_cui(&self) -> Option<CuiSettings> {
+        let cui = self
+            .registry
+            .mods()
+            .find(|view| view.meta.id.as_str() == WORLDEDIT_CUI_ID && view.enabled)?;
+        let color = |key| {
+            let hex: &str = cui.settings.text(key);
+            u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0xff_ffff)
+        };
+        Some(CuiSettings {
+            paint: CuiPaint {
+                colors: CUI_COLORS.map(color),
+                grid: cui
+                    .settings
+                    .bool("grid")
+                    .then(|| cui.settings.number("grid_spacing")),
+            },
+            line_width: cui.settings.number("line_width"),
+            through_blocks: cui.settings.bool("through_blocks"),
         })
     }
 
@@ -517,6 +565,56 @@ mod tests {
             .expect("the mod exists");
         assert_eq!(runtime.biped_style(), BipedStyle::V1_8);
         assert_eq!(runtime.legacy_animations(), LegacyAnimations::default());
+    }
+
+    #[test]
+    fn the_worldedit_cui_options_survive_a_restart_and_a_bad_table_is_repaired() {
+        use umicraft_builtin_mods::SettingValue;
+        let mut runtime = ModsRuntime::new(&ModsOptions::default());
+        assert_eq!(runtime.worldedit_cui(), None, "off by default");
+        let registry = runtime.registry_mut();
+        registry
+            .set_enabled(WORLDEDIT_CUI_ID, true)
+            .expect("the mod exists");
+        let defaults = runtime.worldedit_cui().expect("on");
+        for (key, value) in [
+            ("outline_color", SettingValue::Text("#010203".into())),
+            ("grid_color", SettingValue::Text("#040506".into())),
+            ("first_color", SettingValue::Text("#070809".into())),
+            ("second_color", SettingValue::Text("#0a0b0c".into())),
+            ("point_color", SettingValue::Text("#0d0e0f".into())),
+            ("grid_spacing", SettingValue::Number(4.0)),
+            ("through_blocks", SettingValue::Bool(false)),
+            ("line_width", SettingValue::Number(3.5)),
+        ] {
+            runtime
+                .registry_mut()
+                .set_setting(WORLDEDIT_CUI_ID, key, &value)
+                .expect("the setting exists");
+        }
+        let chosen = CuiSettings {
+            paint: CuiPaint {
+                colors: [0x010203, 0x040506, 0x070809, 0x0a0b0c, 0x0d0e0f],
+                grid: Some(4.0),
+            },
+            line_width: 3.5,
+            through_blocks: false,
+        };
+        assert_eq!(runtime.worldedit_cui(), Some(chosen));
+        runtime
+            .registry_mut()
+            .set_setting(WORLDEDIT_CUI_ID, "grid", &SettingValue::Bool(false))
+            .expect("the setting exists");
+        let text = toml::to_string(&runtime.config()).expect("serializes");
+        let restarted = ModsRuntime::new(&toml::from_str(&text).expect("parses"));
+        assert_eq!(restarted.worldedit_cui().map(|c| c.paint.grid), Some(None));
+        assert_eq!(restarted.worldedit_cui().map(|c| c.line_width), Some(3.5));
+
+        let bad: ModsOptions = toml::from_str(
+            "[worldedit_cui]\nenabled = true\n[worldedit_cui.settings]\nline_width = \"wide\"\noutline_color = 7\n",
+        )
+        .expect("parses");
+        assert_eq!(ModsRuntime::new(&bad).worldedit_cui(), Some(defaults));
     }
 
     #[test]

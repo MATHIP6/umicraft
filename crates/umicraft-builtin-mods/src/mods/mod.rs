@@ -23,6 +23,7 @@ mod no_hurt_cam;
 mod ping;
 mod potion_effects;
 mod toggle_sprint;
+mod worldedit_cui;
 mod zoom;
 
 use crate::traits::BuiltinMod;
@@ -49,6 +50,7 @@ pub fn all() -> Vec<Box<dyn BuiltinMod>> {
         Box::new(no_hurt_cam::NoHurtCam),
         Box::new(legacy_animations::LegacyAnimations),
         Box::new(capes::Capes),
+        Box::new(worldedit_cui::WorldEditCui),
         Box::new(toggle_sprint::ToggleSprint::default()),
     ]
 }

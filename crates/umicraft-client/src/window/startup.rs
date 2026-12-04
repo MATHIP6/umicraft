@@ -394,6 +394,7 @@ impl App {
             f3_chord_used: false,
             show_hitboxes: false,
             show_chunk_borders: false,
+            hide_selection: false,
             debug_screen: DebugScreen::new(),
             game_menu: GameMenu::new(),
             menu_action: None,

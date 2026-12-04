@@ -5113,6 +5113,7 @@ dependencies = [
  "umicraft-packext",
  "umicraft-protocol",
  "umicraft-render",
+ "umicraft-testkit",
  "umicraft-ui",
  "umicraft-world",
  "webbrowser",

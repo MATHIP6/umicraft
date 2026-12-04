@@ -130,6 +130,8 @@ pub struct Observed {
     pub client_settings: Option<(String, u8, u8, bool, u8)>,
     /// `MC|Brand` payload without the channel.
     pub brand: Option<Vec<u8>>,
+    /// The other plugin messages the client sent, as `(channel, payload)`.
+    pub plugin_messages: Vec<(String, Vec<u8>)>,
     /// Teleport answers as `(x, y, z, yaw, pitch, on_ground)`.
     pub placements: Vec<(f64, f64, f64, f32, f32, bool)>,
     /// `Encryption Response` packets received.
@@ -504,7 +506,13 @@ async fn run_play(
                         });
                     }
                     Ok(PlayServerbound::Brand(packet)) => {
-                        observe(observed, |state| state.brand = Some(packet.data));
+                        observe(observed, |state| {
+                            if packet.channel == "MC|Brand" {
+                                state.brand = Some(packet.data);
+                            } else {
+                                state.plugin_messages.push((packet.channel, packet.data));
+                            }
+                        });
                     }
                     Ok(_other) => {
                         // The M3 serverbound packets (movement, interaction)
