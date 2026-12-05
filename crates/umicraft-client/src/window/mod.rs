@@ -16,7 +16,7 @@ use umicraft_core::lang::Lang;
 use umicraft_render::{Camera, Overlay, Renderer};
 use umicraft_ui::game_menu::{GameMenu, GameMenuAction};
 use umicraft_ui::menus::PanoramaTextures;
-use umicraft_ui::{debug_screen::DebugScreen, Ui};
+use umicraft_ui::Ui;
 use winit::event_loop::{ControlFlow, EventLoop};
 use winit::window::Window;
 
@@ -194,8 +194,6 @@ struct App {
     show_chunk_borders: bool,
     /// The WorldEdit selection is hidden by its key (ADR-0107).
     hide_selection: bool,
-    /// The acceptance screen shown while [`Screen::Debug`] is current.
-    debug_screen: DebugScreen,
     /// The menu shown while [`Screen::GameMenu`] is current.
     game_menu: GameMenu,
     /// The entry the player clicked in the last UI frame, applied by `redraw`.

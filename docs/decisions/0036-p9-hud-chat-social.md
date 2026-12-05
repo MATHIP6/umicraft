@@ -57,3 +57,5 @@ as in vanilla). The Umicraft debug screen (`Screen::Debug`) moves from F2 to
 **F4**: *approved by the owner (2026-11-02)*.
 F2 stays free for the vanilla screenshot (not implemented). The former F4
 resource reload is dropped; F3+T still reloads the resources.
+
+> 2026-12-04: the F4 debug screen was removed from the game (ADR-0108).

@@ -354,7 +354,6 @@ impl App {
         inventory_facts: ScreenFacts,
     ) -> Option<Done> {
         match screen {
-            Screen::Debug => self.debug_screen.show(&mut self.ui, atlas),
             Screen::GameMenu => {
                 self.menu_action = self.game_menu.show(&mut self.ui, atlas, &self.lang)
             }
