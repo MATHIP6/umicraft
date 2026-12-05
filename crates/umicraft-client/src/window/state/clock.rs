@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use crate::debug::fps_meter::FpsMeter;
 use crate::debug::metrics::FrameMetricsWindow;
 
-/// The frame times the F3 graph keeps.
+/// The frame times the frame graph keeps.
 const FRAME_HISTORY: usize = 120;
 
 /// The timing of the displayed frames.
@@ -47,7 +47,7 @@ impl FrameClock {
     }
 
     /// Starts a frame at `now`: the time since the last one, the smoothed
-    /// frame time, the FPS, the allocation counters and, when the F3 graph
+    /// frame time, the FPS, the allocation counters and, when the frame graph
     /// shows, the frame time history. Returns the seconds since the last
     /// frame.
     pub(in crate::window) fn tick(&mut self, now: Instant, keep_history: bool) -> f32 {

@@ -420,6 +420,9 @@ pub struct OtherOptions {
     pub lagometer: bool,
     /// A compact "fps, chunks, entities, updates" line without F3.
     pub show_fps: bool,
+    /// The frame-time bar graph in the bottom corner, a debugging aid that
+    /// stays off unless asked for.
+    pub frame_graph: bool,
 }
 
 #[cfg(test)]

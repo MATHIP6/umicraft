@@ -159,9 +159,10 @@ impl ApplicationHandler for App {
                     .set_modifiers(state.shift_key(), state.control_key());
             }
             WindowEvent::CursorMoved { position, .. } => {
-                // Keep the pointer current even while the UI is closed: F4 can
-                // open the screen before the next mouse movement, and the first
-                // click must use the physical cursor, not the initial origin.
+                // Keep the pointer current even while the UI is closed: a key
+                // can open a screen before the next mouse movement, and the
+                // first click must use the physical cursor, not the initial
+                // origin.
                 self.input.pointer = (position.x as f32, position.y as f32);
                 self.ui_input.pointer_moved(position);
                 self.inventory_pointer(position);

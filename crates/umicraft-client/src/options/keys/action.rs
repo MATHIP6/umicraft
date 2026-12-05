@@ -10,7 +10,7 @@ use winit::keyboard::KeyCode;
 
 use super::Binding;
 
-/// What a key can be bound to. `F1`, `F3`, `F4` and `Escape` are fixed.
+/// What a key can be bound to. `F1`, `F3` and `Escape` are fixed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
     /// Attack or break the block (vanilla `key.attack`).

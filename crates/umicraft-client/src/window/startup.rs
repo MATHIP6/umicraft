@@ -14,7 +14,7 @@ use umicraft_core::lang::Lang;
 use umicraft_game::chat::{ChatInput, SentHistory};
 use umicraft_render::{Camera, HudState, Overlay, Renderer, SkyImage, SkyTextures};
 use umicraft_ui::game_menu::GameMenu;
-use umicraft_ui::{debug_screen::DebugScreen, FontAtlas, Rect, Ui};
+use umicraft_ui::{FontAtlas, Rect, Ui};
 
 use super::server_pack_control;
 use super::world_pictures::WorldPictures;
@@ -396,7 +396,6 @@ impl App {
             show_hitboxes: false,
             show_chunk_borders: false,
             hide_selection: false,
-            debug_screen: DebugScreen::new(),
             game_menu: GameMenu::new(),
             menu_action: None,
             menu_command: None,

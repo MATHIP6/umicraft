@@ -965,6 +965,13 @@ pub static VIDEO_SPECS: &[OptionSpec] = &[
         Immediate
     ),
     toggle!(
+        "frameGraph",
+        "umicraft.options.frameGraph",
+        Other,
+        other.frame_graph,
+        Immediate
+    ),
+    toggle!(
         "fullscreen",
         "options.fullscreen",
         Other,
@@ -1012,6 +1019,16 @@ mod tests {
         for spec in VIDEO_SPECS {
             assert!((spec.get)(&video) < spec.positions, "{}", spec.id);
         }
+    }
+
+    #[test]
+    fn the_frame_graph_is_off_by_default_and_toggled_on_the_other_page() {
+        let spec = spec("frameGraph").expect("listed");
+        assert_eq!(spec.page, VideoPage::Other);
+        let mut video = VideoOptions::default();
+        assert!(!video.other.frame_graph);
+        (spec.set)(&mut video, 1);
+        assert!(video.other.frame_graph);
     }
 
     #[test]
