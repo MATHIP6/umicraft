@@ -46,7 +46,7 @@ discord-rich-presence = "1.1.0"
 # The 1 ms timer period (`timer_resolution`) and the thread priorities
 # (`thread_priority`); both are no-ops elsewhere.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Media",
     "Win32_System_Threading",
 ] }
