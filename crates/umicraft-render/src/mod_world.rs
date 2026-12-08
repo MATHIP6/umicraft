@@ -96,10 +96,7 @@ impl FillRenderer {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(false),
-                depth_compare: Some(match depth {
-                    LineDepth::Tested => wgpu::CompareFunction::LessEqual,
-                    LineDepth::Ignored => wgpu::CompareFunction::Always,
-                }),
+                depth_compare: Some(depth.compare()),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
@@ -160,8 +157,9 @@ impl ModWorldRenderer {
         camera_layout: &wgpu::BindGroupLayout,
         format: wgpu::TextureFormat,
     ) -> Self {
-        let line =
-            |depth| LineRenderer::with_depth(device, camera_layout, format, MAX_MOD_LINES, depth);
+        let line = |depth| {
+            LineRenderer::with_depth(device, camera_layout, format, MAX_MOD_LINES, depth, 1.0)
+        };
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mod world fill shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("world_fill.wgsl").into()),

@@ -33,6 +33,7 @@ use crate::cave_graph::CaveGraph;
 use crate::chunk_pass::QuadIndices;
 use crate::clouds::CloudRenderer;
 use crate::dynamic_blocks::MovingBlocksPass;
+use crate::dynamic_lights::{DynamicLightSet, GpuLight, MAX_DYNAMIC_LIGHTS};
 use crate::entity_mask::EntityMaskRenderer;
 use crate::entity_pass::EntityRenderer;
 use crate::environment::RenderEnvironment;
@@ -41,6 +42,7 @@ use crate::frame_pacing::FramePacingTracker;
 use crate::gpu_timer::{DrawCallStats, GpuTimer};
 use crate::hires_blocks::HiresBlocks;
 use crate::items::{DynamicMesh, GlintPass, IconAtlas, WorldGlint};
+use crate::layer_set::LayerSet;
 use crate::lightmap::{self, TorchFlicker};
 use crate::mod_world::ModWorldRenderer;
 use crate::motion_blur::MotionBlur;
@@ -61,17 +63,20 @@ mod draw;
 mod entities;
 mod frame;
 mod icons;
+mod indirect;
 mod init;
 mod pipelines;
 mod readback;
 mod resources;
 mod scene;
 mod stats;
+mod submit;
 mod surface;
 mod terrain;
 #[cfg(test)]
 mod tests;
 mod textures;
+mod uploads;
 
 pub(crate) use pipelines::{
     create_gpu_mesh_pass, create_overlay_pipeline, draw_gpu_pass, draw_gpu_pass_buffers,
@@ -129,17 +134,22 @@ pub(crate) struct CameraUniform {
     fog_end: f32,
     /// 1.8 brightness gamma in `0..=1` (Moody → Bright).
     gamma: f32,
-    /// Explicit tail padding: the WGSL `Camera` struct is 112 bytes.
     /// Exponential fog density (water, lava); above zero it replaces the
     /// linear band (`fog_amount` in `fog.wgsl`).
     fog_density: f32,
-    _pad: f32,
+    /// `1.0` when the fog is measured by depth along the view instead of the
+    /// distance to the eye (`FogParams::planar`); fills the 112-byte WGSL
+    /// `Camera` struct.
+    fog_planar: f32,
     /// Integer world offset the matrix is relative to: shaders subtract it
     /// from every position, which keeps f32 exact far from the origin.
     origin: [f32; 3],
-    _pad_origin: f32,
+    /// How many of `lights` are on (`0` with Dynamic Lights off).
+    light_count: u32,
     /// The vanilla lightmap, `[sky * 16 + block]` (see [`crate::lightmap`]).
     lightmap: [[f32; 4]; lightmap::ENTRIES],
+    /// The dynamic lights of the frame, relative to `origin`.
+    lights: [GpuLight; MAX_DYNAMIC_LIGHTS],
 }
 
 impl CameraUniform {
@@ -160,11 +170,12 @@ impl CameraUniform {
             fog_end: HAND_FOG_FREE * 2.0,
             gamma: 0.0,
             fog_density: 0.0,
-            _pad: 0.0,
+            fog_planar: 0.0,
             origin: [0.0; 3],
-            _pad_origin: 0.0,
+            light_count: 0,
             // GUI items are drawn without the lightmap.
             lightmap: lightmap::unlit(),
+            lights: [GpuLight::NONE; MAX_DYNAMIC_LIGHTS],
         }
     }
 }
@@ -200,7 +211,8 @@ pub struct Renderer {
     /// The last captured frame, waiting for [`Renderer::take_capture`].
     captured: Option<Result<Image, RenderError>>,
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    /// The queue; frames are submitted and presented on its thread (P3-1b).
+    queue: submit::SubmitQueue,
     width: u32,
     height: u32,
     depth_view: wgpu::TextureView,
@@ -218,8 +230,15 @@ pub struct Renderer {
     terrain_solid_pipeline: wgpu::RenderPipeline,
     /// The index buffer every chunk pass is drawn with (F2-2d).
     quad_indices: QuadIndices,
-    /// Which layers of the bound block array need the alpha test.
+    /// Which layers of the bound block array need the alpha test: the
+    /// texture's own flags (`atlas_cutout`) minus `opaque_layers`.
     cutout: Vec<bool>,
+    /// Which layers of the bound block array have a texel under the alpha
+    /// test, as read from the pixels.
+    atlas_cutout: Vec<bool>,
+    /// Layers drawn without the alpha test whatever their texels: the leaves
+    /// of the "Trees: Fast" option (ADR-0089).
+    opaque_layers: Vec<u32>,
     /// Bumped whenever `cutout` changes; chunk passes sorted with an older
     /// one are drawn whole with the alpha test until they are uploaded again.
     cutout_epoch: u32,
@@ -231,11 +250,30 @@ pub struct Renderer {
     /// connectivity of the others.
     cave_graph: CaveGraph,
     cave_culling: bool,
+    /// Facing culling of the opaque terrain (perf 3, P3-2f).
+    face_culling: bool,
+    /// Chunks meshed, re-meshed or removed since the cave graph last saw them,
+    /// patched into it instead of a new fill (perf 3, P3-1d).
+    cave_changed: Vec<umicraft_world::ChunkPos>,
+    /// The vertex pages the opaque chunk passes live in (perf 3, P3-2b).
+    arena: crate::arena::VertexArena,
+    /// The same for the translucent passes: apart, so the far-to-near list
+    /// changes page, and multi-draw, as seldom as possible.
+    translucent_arena: crate::arena::VertexArena,
+    /// The visible terrain runs as indirect draws (perf 3, P3-2c).
+    indirect: indirect::IndirectDraws,
+    /// Whether the terrain is drawn with multi-draws, when the adapter can.
+    multi_draw: bool,
+    /// Texture writes staged for the next frame encoder (perf 3, P3-1c).
+    /// Behind a lock so a write needs only `&self`, like `Queue::write_texture`.
+    uploads: std::sync::Mutex<uploads::Uploads>,
     /// Bumped whenever a chunk mesh is added, replaced or removed.
     chunks_version: u64,
     /// What the visible lists were last built from: the view, the loaded meshes and
     /// the options, so a frame where none changed keeps them (perf 2, D1).
     visible_key: Option<(glam::Mat4, glam::DVec3, u64, i32, bool)>,
+    /// The atlas layers drawn by the visible chunks, built with the lists.
+    visible_layers: LayerSet,
     /// Terrain pipeline for water, glass and leaves: no depth write, straight
     /// alpha blending. Drawn after every opaque chunk.
     terrain_transparent_pipeline: wgpu::RenderPipeline,
@@ -280,6 +318,11 @@ pub struct Renderer {
     cloud_ticks: f64,
     /// The torch flicker of the lightmap, stepped once per client tick.
     torch_flicker: TorchFlicker,
+    /// The pack's lightmaps by dimension, which replace the computed ones.
+    custom_lightmaps:
+        Option<std::sync::Arc<umicraft_packext::colors::lightmap::DimensionLightmaps>>,
+    /// The dynamic lights of the frame (empty with the option off).
+    dynamic_lights: DynamicLightSet,
     /// Rain and snow, drawn before the translucent terrain.
     weather: WeatherRenderer,
     particles: ParticleRenderer,
@@ -377,6 +420,15 @@ pub struct Renderer {
     mod_world: ModWorldRenderer,
     /// The entities the mods marked for the mask of their post passes (API 1.4).
     entity_mask: EntityMaskRenderer,
+    /// The region lines (a WorldEdit selection) where they are in view and,
+    /// faded, where blocks hide them.
+    region_lines: [LineRenderer; 2],
+    /// What `region_lines` hold, to upload a change only.
+    region: Option<std::sync::Arc<[crate::outline::DebugLine]>>,
+    /// The width in pixels `region_lines` hold their lines at.
+    region_width: f32,
+    /// Whether the hidden parts of the region lines are drawn.
+    region_through: bool,
     /// The blur of the game behind a menu, and whether a menu asks for it.
     scene_blur: SceneBlur,
     /// The motion blur of the world (the Motion Blur mod).
@@ -409,4 +461,18 @@ pub struct Renderer {
     last_present_us: std::cell::Cell<u32>,
     /// Frame pacing and swapchain diagnostics tracker.
     frame_pacing: FramePacingTracker,
+    /// The frame in flight resolved GPU timestamps: map them once it lands.
+    timer_awaits_submit: bool,
+    /// The render thread's part of the frame in flight's pacing record.
+    pending_present: Option<PendingPresent>,
+    /// The GPU submission of the last frame that landed.
+    previous_submission: Option<wgpu::SubmissionIndex>,
+}
+
+/// What the render thread measured of a frame handed to the submit thread;
+/// the rest comes back in its [`submit::Landing`].
+#[derive(Debug, Clone, Copy)]
+struct PendingPresent {
+    acquire_us: u32,
+    encode_us: u32,
 }

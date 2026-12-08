@@ -1,8 +1,12 @@
 name: CI
 
 on:
+  # Branches only: a release tag runs these checks through release.yml, which
+  # calls this workflow before publishing (ADR-0099).
   push:
+    branches: ["**"]
   pull_request:
+  workflow_call:
 
 jobs:
   checks:
@@ -20,6 +24,34 @@ jobs:
       - run: cargo test --workspace
       - uses: taiki-e/install-action@cargo-deny
       - run: cargo deny check licenses bans
+
+  # The launcher ships for Windows (ADR-0099, ADR-0101): it must build, pass
+  # clippy and its tests there too, not only when a release is cut.
+  launcher-windows:
+    name: launcher on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p umicraft-launcher --all-targets -- -D warnings
+      - run: cargo test -p umicraft-launcher
+
+  # The Linux packaging (ADR-0101): lint the scripts, validate the menu entry
+  # and the AppStream file, and install, update and uninstall with install.sh
+  # in a throwaway home directory. The Flatpak itself is built at release.
+  launcher-linux-install:
+    name: launcher install script
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y desktop-file-utils appstream
+      - run: shellcheck crates/umicraft-launcher/linux/install.sh crates/umicraft-launcher/linux/test-install.sh crates/umicraft-launcher/linux/flatpak/build.sh
+      - run: desktop-file-validate crates/umicraft-launcher/linux/io.github.MATHIP6.Umicraft.desktop
+      - run: appstreamcli validate --no-net crates/umicraft-launcher/linux/io.github.MATHIP6.Umicraft.metainfo.xml
+      - run: crates/umicraft-launcher/linux/test-install.sh
 
   # Spec §3 rule 3: no Mojang assets in the repository or in the releases.
   # The assets are downloaded by the user at first run (spec AST-1) or read
@@ -57,6 +89,8 @@ jobs:
             "crates/umicraft-assets/client-pack/umicraft/font/hd/24.png MIT OR Apache-2.0, Umicraft project owner"
             "crates/umicraft-assets/client-pack/umicraft/font/hd/32.png MIT OR Apache-2.0, Umicraft project owner"
             "crates/umicraft-assets/client-pack/umicraft/textures/ui/settings.png MIT OR Apache-2.0, Umicraft contributors"
+            "crates/umicraft-launcher/assets/fonts/Inter-Regular.ttf OFL-1.1, The Inter Project Authors"
+            "crates/umicraft-launcher/assets/app-icon.png MIT OR Apache-2.0, Umicraft project owner"
           )
 
           is_allowed() {

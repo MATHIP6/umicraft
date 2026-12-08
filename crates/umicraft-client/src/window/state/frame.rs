@@ -3,6 +3,7 @@
 //! What a frame gathers from the world view before drawing it; the buffers
 //! are kept between frames so the hot path does not allocate.
 
+use std::time::Instant;
 use umicraft_render::HudState;
 
 use crate::options::{self};
@@ -19,6 +20,8 @@ pub(in crate::window) struct FrameScratch {
     /// The entities of this frame, interpolated once: the tab list, the name tags and
     /// the scene all read them (perf 2, B4).
     pub(in crate::window) entities: Vec<umicraft_game::entity::EntityRenderSnapshot>,
+    /// The Dynamic Lights of the entities, refreshed on OptiFine's schedule.
+    pub(in crate::window) dynamic_lights: crate::scene::dynamic_lights::DynamicLightCollector,
     /// The particle quads of the frame, rebuilt in place.
     pub(in crate::window) particle_sprites: Vec<umicraft_render::ParticleSprite>,
     /// The name tags of the frame, drawn by the renderer in the world pass.
@@ -29,4 +32,7 @@ pub(in crate::window) struct FrameScratch {
     pub(in crate::window) moving_blocks_mesh: umicraft_mesh::Mesh,
     /// The pose of the hand in the last frame, to tell the motion blur when it moves.
     pub(in crate::window) last_hand: Option<umicraft_game::hand::HandPose>,
+    /// The damage flash of the hearts in the tab list, and the instant its
+    /// clock (milliseconds, and ticks of 50 ms) counts from.
+    pub(in crate::window) tab_hearts: (umicraft_game::hud::tab_hearts::TabHearts, Instant),
 }

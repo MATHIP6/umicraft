@@ -39,7 +39,7 @@ pub use id::{ModCategory, ModId};
 pub use meta::ModMeta;
 pub use registry::{HudWidget, ModRegistry, ModView, RegistryError};
 pub use settings::{
-    format_hex_color, parse_hex_color, snap_slider, ModSettings, SettingDef, SettingKind,
-    SettingValue, SettingsError,
+    format_hex_color, parse_hex_color, snap_slider, ListItem, ListRow, ModSettings, SettingDef,
+    SettingKind, SettingValue, SettingsError, LIST_COLOR,
 };
 pub use traits::{BuiltinMod, HudSpec, ModInput};

@@ -9,7 +9,7 @@
 //! the repository or a release.
 
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use umicraft_assets::client_jar::ClientJar;
 use umicraft_assets::client_pack;
@@ -49,8 +49,31 @@ pub(crate) fn open_client_jar(install: &OfficialInstall) -> Result<ClientJar, As
     ClientJar::open(jar_path, OFFICIAL_1_8_8_JAR_SHA1, OFFICIAL_1_8_8_JAR_SIZE)
 }
 
-/// Discovers a verified client jar from an official installation or the Umicraft cache.
+/// The jar found by the first successful [`find_verified_jar`].
+static VERIFIED_JAR: Mutex<Option<ClientJar>> = Mutex::new(None);
+
+/// The verified client jar, from an official installation or the Umicraft
+/// cache.
+///
+/// Finding it costs 8-20 ms (reading the version JSON, then the size and
+/// SHA-1 check) and the start-up asked for it nine times, from three threads.
+/// The first success is kept and the lock makes concurrent callers wait for it
+/// instead of repeating the search; a failure is not kept, so the next call
+/// looks again (docs/perf-log.md, 2026-11-28).
 pub(crate) fn find_verified_jar() -> Result<ClientJar, AssetsError> {
+    // A poisoned lock only means another thread panicked after storing a
+    // jar or before storing none: the content is still valid.
+    let mut cached = VERIFIED_JAR.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(jar) = cached.as_ref() {
+        return Ok(jar.clone());
+    }
+    let jar = discover_verified_jar()?;
+    *cached = Some(jar.clone());
+    Ok(jar)
+}
+
+/// Looks for a verified client jar, without any cache.
+fn discover_verified_jar() -> Result<ClientJar, AssetsError> {
     if let Some(install) = OfficialInstall::from_env() {
         if let Ok(jar) = open_client_jar(&install) {
             return Ok(jar);

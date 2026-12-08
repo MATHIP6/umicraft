@@ -22,7 +22,7 @@ struct Camera {
 };
 
 struct Screen {
-    // x, y: viewport size in pixels.
+    // x, y: viewport size in pixels; w: alpha factor (z is unused).
     values: vec4<f32>,
 };
 
@@ -79,5 +79,5 @@ fn vs_main(
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    return in.color;
+    return vec4<f32>(in.color.rgb, in.color.a * screen.values.w);
 }

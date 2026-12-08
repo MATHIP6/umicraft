@@ -118,6 +118,43 @@ fn a_mod_without_settings_says_so() {
     assert!(has_text(&page, "umicraft.mods.no_settings"), "{page:?}");
 }
 
+#[test]
+fn a_list_setting_reports_the_whole_list() {
+    let rows: Vec<ListRowView> = ["a", "b"]
+        .map(|id| ListRowView {
+            id: id.into(),
+            label: format!("Item {id}"),
+            shown: true,
+            right: false,
+            label_color: "#e0e0e0".into(),
+            value_color: "#e0e0e0".into(),
+        })
+        .to_vec();
+    let mut listed = view();
+    listed.cards[0].settings = vec![setting(
+        "modules",
+        SettingControl::List {
+            columns: ["L".into(), "R".into()],
+            rows: rows.clone(),
+        },
+    )];
+    let mut screen = on_settings_page();
+    let page = texts(&mut screen, &listed);
+    assert!(has_text(&page, "Item b"), "{page:?}");
+    let scale = mods_layout(VIEWPORT).scale;
+    // Row 0 is the title of the list.
+    let up = part_rect(row(2), scale, Part::Up);
+    let outcome = show_view(&mut screen, &listed, click_at(up));
+    assert_eq!(
+        outcome,
+        Some(ModsOutcome::Set {
+            id: "fps".into(),
+            key: "modules".into(),
+            value: ModValue::List(vec![rows[1].clone(), rows[0].clone()])
+        })
+    );
+}
+
 /// A view whose first mod has more settings than the page can show.
 fn long_view() -> ModsView {
     let mut long = view();
@@ -138,11 +175,7 @@ fn wheel_over(area: Rect, delta: f32) -> UiInput {
 
 /// The settings page area, as the page lays it out.
 fn page_area() -> Rect {
-    let layout = mods_layout(VIEWPORT);
-    Rect {
-        y: layout.tabs.y,
-        ..layout.detail
-    }
+    mods_layout(VIEWPORT).detail
 }
 
 #[test]

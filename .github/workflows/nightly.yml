@@ -1,0 +1,74 @@
+# Nightly builds of main (ADR-0099).
+#
+# Every night, publishes main to the nightly channel when main moved since the
+# last nightly and the CI run of that commit succeeded. The version is
+# <workspace version>-nightly.YYYYMMDD+g<short sha>.
+
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+      version: ${{ steps.check.outputs.version }}
+      sha: ${{ steps.check.outputs.sha }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - id: check
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+          last="$(gh api "repos/$REPO/contents/channels/nightly.json?ref=gh-pages" \
+            -H "Accept: application/vnd.github.raw" 2>/dev/null | jq -r '.commit // empty' || true)"
+          if [ "$last" = "$sha" ]; then
+            echo "main has not moved since the last nightly ($sha)"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          green="$(gh run list --repo "$REPO" --workflow ci.yml --commit "$sha" \
+            --status success --json databaseId -q 'length')"
+          if [ "$green" = "0" ]; then
+            echo "no successful CI run for $sha: no nightly tonight"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          workspace="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+          # A nightly of an already released X.Y.Z would order below that stable
+          # release: the workspace version is bumped right after each stable tag.
+          if git ls-remote --exit-code --tags origin "refs/tags/v$workspace" > /dev/null; then
+            echo "::error::v$workspace is released: bump the workspace version before the next nightly"
+            exit 1
+          fi
+          version="$workspace-nightly.$(date -u +%Y%m%d)+g${sha:0:7}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=true" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    uses: ./.github/workflows/publish.yml
+    secrets: inherit
+    with:
+      version: ${{ needs.check.outputs.version }}
+      ref: ${{ needs.check.outputs.sha }}
+      tag: nightly
+      rolling: true

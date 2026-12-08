@@ -505,6 +505,9 @@ impl ModsScreen {
                 }
                 picked
             }
+            // shortcut: the dock has no room for an ordered list; no HUD widget
+            // has one yet, add rows here when one does.
+            SettingControl::List { .. } => None,
         }
     }
 }

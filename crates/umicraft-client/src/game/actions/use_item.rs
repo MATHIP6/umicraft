@@ -6,6 +6,7 @@ use umicraft_game::collision::Aabb;
 use umicraft_game::combat::body_size;
 use umicraft_game::combat::{ClickViewer, Pointed};
 use umicraft_game::editors::book::{WRITABLE_BOOK, WRITTEN_BOOK};
+use umicraft_game::entity::dragon_parts::owner_of_part;
 use umicraft_game::entity::{EntityId, EntityKind, EntityRecord};
 use umicraft_game::gamemode::GameMode;
 use umicraft_game::interaction::Outgoing;
@@ -70,9 +71,14 @@ enum UseStep {
 
 /// Runs `step` of the use button against `pointed`; `None` without a world.
 fn use_click(game: &mut Game, pointed: &Pointed, step: UseStep) -> Option<UseOutput> {
-    let entity = pointed
-        .entity()
-        .and_then(|hit| Some((game.entities.entities().get(&hit.id)?, hit)));
+    // A part of a dragon is clicked through its dragon, under its own id.
+    let entity = pointed.entity().and_then(|hit| {
+        let entities = game.entities.entities();
+        let record = entities
+            .get(&hit.id)
+            .or_else(|| owner_of_part(hit.id, entities))?;
+        Some((record, hit))
+    });
     let (Some(state), Some(world)) = (game.state.as_ref(), game.world.as_ref()) else {
         return None;
     };

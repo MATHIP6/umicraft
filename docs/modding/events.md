@@ -50,9 +50,10 @@ Every string and byte view is borrowed for the duration of the call: copy it to 
 ## Screen names
 
 Stable snake_case names, never changed or reused: `chat`, `inventory`,
-`creative_inventory`, `game_menu`, `options`, `pack_prompt`, `sign`, `book`, `debug`,
+`creative_inventory`, `game_menu`, `options`, `pack_prompt`, `sign`, `book`,
 `title`, `loading`, `server_list`, `server_edit`, `confirm_delete`, `accounts`,
-`connecting`, `disconnected`, `stats`, `achievements`, `mods`.
+`connecting`, `disconnected`, `stats`, `achievements`, `mods`. `debug` is retired: the
+F4 debug screen it named was removed, and the name is never given to another screen.
 
 No screen (the game owns the input) fires neither event: going from `none` to `chat`
 fires only `SCREEN_OPENED chat`, and back only `SCREEN_CLOSED chat`. A server container

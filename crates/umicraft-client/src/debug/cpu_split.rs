@@ -66,6 +66,13 @@ impl CpuSplit {
         }
     }
 
+    /// The raw stage times of the last finished frame, in microseconds, in
+    /// the order of [`STAGE_NAMES`] (for the slow-frame ring).
+    #[must_use]
+    pub fn frame_micros(&self) -> [f32; 4] {
+        self.frame
+    }
+
     /// The smoothed times for the F3 screen, `None` before the first frame.
     #[must_use]
     pub fn reading(&self) -> Option<CpuReading> {

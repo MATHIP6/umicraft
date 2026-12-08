@@ -18,7 +18,7 @@ use umicraft_modhost::CameraChain;
 use umicraft_render::{Camera, Overlay, Renderer};
 use umicraft_ui::game_menu::{GameMenu, GameMenuAction};
 use umicraft_ui::menus::PanoramaTextures;
-use umicraft_ui::{debug_screen::DebugScreen, Ui};
+use umicraft_ui::Ui;
 use winit::event_loop::{ControlFlow, EventLoop};
 use winit::window::Window;
 
@@ -26,6 +26,7 @@ use crate::args::Args;
 use crate::audio_bridge::AudioBridge;
 use crate::debug::cpu_split::CpuSplit;
 use crate::debug::mod_profile::ModProfiler;
+use crate::debug::spike_ring::SpikeRing;
 use crate::discord::Presence;
 use crate::error::ClientError;
 use crate::game::Session;
@@ -42,6 +43,7 @@ use crate::resources::entity_icons::EntityIcons;
 use crate::scene::item_world::WorldItems;
 use crate::screens::anvil_field::AnvilField;
 use crate::screens::creative::input::CreativeInput;
+use crate::screens::enchant_book::BookClock;
 use crate::screens::inventory::input::InventoryInput;
 use crate::screens::menu_flow::{MenuCommand, MenuFlow};
 use crate::screens::portrait::Spot;
@@ -78,6 +80,7 @@ mod startup;
 #[cfg(test)]
 mod tests;
 mod ui_frame;
+mod world_pictures;
 
 /// The render distance `--view-distance` has when it is not given. Any other
 /// value on the command line overrides the saved option.
@@ -108,11 +111,15 @@ pub fn run(args: Args) -> Result<(), ClientError> {
         options.video.render_distance = args.view_distance;
         options.clamp();
     }
+    // Before anything else is built: the asset thread is the longest chain of
+    // the start-up, so every millisecond it starts earlier is one the title
+    // screen appears earlier.
+    let loader = startup::AssetLoader::spawn(&args, &options);
     let lang = Arc::new(language::load(&options.language.code));
     language::install(Arc::clone(&lang));
     let event_loop = EventLoop::new().map_err(|error| ClientError::Window(error.to_string()))?;
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut app = App::new(args, options, options_path, lang)?;
+    let mut app = App::new(args, options, options_path, lang, loader)?;
     event_loop
         .run_app(&mut app)
         .map_err(|error| ClientError::Window(error.to_string()))?;
@@ -130,6 +137,8 @@ struct App {
     frame: FrameScratch,
     /// Where the CPU time of a frame goes, for F3.
     cpu: CpuSplit,
+    /// The slow frames, kept when `UMICRAFT_SPIKES` is set (perf 3, P3-0c).
+    spikes: Option<SpikeRing>,
     /// The zoom of the Zoom mod.
     zoom: Zoom,
     /// Whether the window has the focus; without it the frame rate is capped low.
@@ -182,6 +191,8 @@ struct App {
     ui: Ui,
     /// Whether the vanilla F3 text screen is shown (toggled by F3).
     show_f3: bool,
+    /// The slide of the Better F3 screen.
+    f3_slide: crate::debug::better_f3::F3Slide,
     /// Whether a chord was used since F3 went down; then its release leaves
     /// the text screen as it is.
     f3_chord_used: bool,
@@ -189,8 +200,8 @@ struct App {
     show_hitboxes: bool,
     /// Whether the chunk borders are drawn (F3 + G).
     show_chunk_borders: bool,
-    /// The acceptance screen shown while [`Screen::Debug`] is current.
-    debug_screen: DebugScreen,
+    /// The WorldEdit selection is hidden by its key (ADR-0107).
+    hide_selection: bool,
     /// The menu shown while [`Screen::GameMenu`] is current.
     game_menu: GameMenu,
     /// The entry the player clicked in the last UI frame, applied by `redraw`.
@@ -215,6 +226,8 @@ struct App {
     entity_icons: EntityIcons,
     /// Where the inventory screen put the player model in the last frame.
     portrait: Option<Spot>,
+    /// The book of the enchanting table screen while it is open.
+    screen_book: Option<BookClock>,
     /// The name field of the anvil screen.
     anvil_field: AnvilField,
     /// The open book or sign screen.

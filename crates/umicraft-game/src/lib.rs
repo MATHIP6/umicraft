@@ -45,6 +45,7 @@ pub mod combat;
 pub mod debug_f3;
 pub mod digging;
 pub mod editors;
+pub mod enchantments;
 pub mod entity;
 pub mod gamemode;
 pub mod hand;
@@ -79,6 +80,7 @@ pub mod sound;
 pub mod title;
 pub mod traffic;
 pub mod view;
+pub mod worldedit_cui;
 
 use glam::{DVec3, Vec3};
 
@@ -287,6 +289,17 @@ impl GameState {
     pub fn on_local_player_status(&mut self, status: i8) {
         self.sounds
             .local_player_status(status, self.player.position);
+    }
+
+    /// Queues the pop (or, for an experience orb, the chime) of an entity
+    /// the server says was picked up, at the entity.
+    pub fn on_item_collected(&mut self, orb: bool, pos: glam::DVec3) {
+        self.sounds.collect_item(orb, pos);
+    }
+
+    /// Queues one wing beat of an ender dragon at `pos`.
+    pub fn on_dragon_wings(&mut self, pos: glam::DVec3) {
+        self.sounds.dragon_wings(pos);
     }
 
     /// Queues the cue of a Sound Effect packet.
@@ -506,6 +519,16 @@ impl GameState {
         self.player.velocity.x *= reset.scale;
         self.player.velocity.z *= reset.scale;
         self.player.set_sprinting(false);
+    }
+
+    /// Stands the player at `feet` as it leaves its vehicle
+    /// (`Entity.mountEntity(null)`: `setLocationAndAngles` over the vehicle,
+    /// the previous position included, so it does not glide there).
+    pub fn dismount(&mut self, feet: DVec3) {
+        self.player.set_position(feet);
+        self.player.velocity = DVec3::ZERO;
+        self.previous_position = feet;
+        self.history.clear();
     }
 
     /// Puts the player on the seat of its vehicle instead of simulating it.

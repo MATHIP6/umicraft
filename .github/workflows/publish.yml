@@ -1,0 +1,253 @@
+# Builds, packages and publishes one release of a channel (ADR-0099).
+#
+# Called by release.yml (stable and beta tags) and nightly.yml. It:
+#   1. builds the client for every platform with UMICRAFT_BUILD_VERSION set;
+#   2. packages each build as a zip holding only the binary and the licenses
+#      (the code's, and the SIL OFL of the Inter font embedded in the client),
+#      and fails on any other file (spec §3 rule 3: no Mojang asset in releases);
+#   3. creates the GitHub release (or refreshes the rolling `nightly` release);
+#   4. writes, signs and verifies the channel manifest with umicraft-release;
+#   5. publishes the manifest and its signature to the gh-pages branch.
+#
+# Owner setup (docs/launcher.md): the UMICRAFT_RELEASE_SIGNING_KEY secret,
+# crates/umicraft-launcher/release-key.pub committed, GitHub Pages serving
+# the gh-pages branch.
+
+name: Publish release
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Full release version, e.g. 0.4.0-beta.1
+        required: true
+        type: string
+      ref:
+        description: Commit to build
+        required: true
+        type: string
+      tag:
+        description: Release tag (vX.Y.Z[-beta.N], or nightly)
+        required: true
+        type: string
+      rolling:
+        description: Refresh one release in place instead of creating it (nightly)
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+# One publication at a time: two runs must not push gh-pages concurrently.
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+            binary: umicraft-client
+          - os: windows-latest
+            platform: windows-x86_64
+            binary: umicraft-client.exe
+    runs-on: ${{ matrix.os }}
+    env:
+      UMICRAFT_BUILD_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: dist-${{ matrix.platform }}
+      # cpal links ALSA on Linux (see docs/decisions/0050-p11-audio.md).
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - run: cargo build --profile dist -p umicraft-client --bin umicraft-client
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Build metadata (+g<sha>) is left out of file names: '+' is not safe
+          # in every URL and the commit is in the manifest anyway.
+          name="umicraft-${UMICRAFT_BUILD_VERSION%%+*}-${{ matrix.platform }}.zip"
+          mkdir stage
+          cp "target/dist/${{ matrix.binary }}" LICENSE-MIT LICENSE-APACHE stage/
+          # The client embeds the Inter font; SIL OFL 1.1 requires its licence.
+          cp crates/umicraft-assets/client-pack/umicraft/font/OFL.txt stage/OFL-Inter.txt
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            pwsh -NoProfile -Command "Compress-Archive -Path stage/* -DestinationPath '$name'"
+          else
+            (cd stage && zip -9 "../$name" ./*)
+          fi
+          echo "ARCHIVE=$name" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+      TAG: ${{ inputs.tag }}
+      REF: ${{ inputs.ref }}
+      REPO: ${{ github.repository }}
+      UMICRAFT_RELEASE_SIGNING_KEY: ${{ secrets.UMICRAFT_RELEASE_SIGNING_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Check the owner setup
+        run: |
+          set -euo pipefail
+          if [ -z "$UMICRAFT_RELEASE_SIGNING_KEY" ]; then
+            echo "::error::the UMICRAFT_RELEASE_SIGNING_KEY secret is not set (docs/launcher.md)"
+            exit 1
+          fi
+          if [ ! -s crates/umicraft-launcher/release-key.pub ]; then
+            echo "::error::crates/umicraft-launcher/release-key.pub is missing (docs/launcher.md)"
+            exit 1
+          fi
+
+      # Spec §3 rule 3: a release archive holds the binary and the licenses,
+      # nothing else; any extra file fails the publication.
+      - name: Check the archive contents
+        run: |
+          set -euo pipefail
+          for archive in dist/*.zip; do
+            case "$archive" in
+              *-windows-x86_64.zip) binary=umicraft-client.exe ;;
+              *) binary=umicraft-client ;;
+            esac
+            expected="$(printf '%s\n' LICENSE-APACHE LICENSE-MIT OFL-Inter.txt "$binary" | sort)"
+            actual="$(unzip -Z1 "$archive" | sort)"
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::$archive does not hold exactly the binary and the licenses"
+              diff <(echo "$expected") <(echo "$actual") || true
+              exit 1
+            fi
+          done
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-tool
+      - name: Build umicraft-release
+        run: |
+          cargo build -p umicraft-launcher --bin umicraft-release
+          echo "$PWD/target/debug" >> "$GITHUB_PATH"
+
+      - name: Resolve the channel
+        run: |
+          set -euo pipefail
+          channel="$(umicraft-release channel "$VERSION")"
+          rolling="${{ inputs.rolling }}"
+          # A tag never publishes to nightly, and the rolling release only does.
+          if [ "$rolling" = "true" ] && [ "$channel" != "nightly" ]; then
+            echo "::error::rolling publication of a $channel version"; exit 1
+          fi
+          if [ "$rolling" != "true" ] && [ "$channel" = "nightly" ]; then
+            echo "::error::tag $TAG has a nightly version"; exit 1
+          fi
+          echo "CHANNEL=$channel" >> "$GITHUB_ENV"
+
+      - name: Create the release
+        if: ${{ !inputs.rolling }}
+        run: |
+          set -euo pipefail
+          prerelease=()
+          [ "$CHANNEL" = "stable" ] || prerelease=(--prerelease)
+          gh release create "$TAG" dist/*.zip --repo "$REPO" --verify-tag \
+            --title "Umicraft $VERSION" --generate-notes "${prerelease[@]}"
+
+      - name: Refresh the rolling release
+        if: ${{ inputs.rolling }}
+        run: |
+          set -euo pipefail
+          git tag -f "$TAG" "$REF"
+          git push -f origin "refs/tags/$TAG"
+          if ! gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            gh release create "$TAG" --repo "$REPO" --prerelease --title "Umicraft nightly" \
+              --notes "Automatic build of main. Unstable: use the launcher's nightly channel."
+          fi
+          # New files first: the published manifest still points at the old ones.
+          gh release upload "$TAG" dist/*.zip --repo "$REPO" --clobber
+
+      - name: Write, sign and verify the manifest
+        run: |
+          set -euo pipefail
+          mkdir -p site/channels
+          archives=()
+          for archive in dist/*.zip; do
+            case "$archive" in
+              *-linux-x86_64.zip) platform=linux-x86_64 ;;
+              *-windows-x86_64.zip) platform=windows-x86_64 ;;
+              *) echo "::error::unknown archive $archive"; exit 1 ;;
+            esac
+            archives+=(--archive "$platform=$archive")
+          done
+          manifest="site/channels/$CHANNEL.json"
+          umicraft-release manifest \
+            --version "$VERSION" \
+            --commit "$(git rev-parse "$REF")" \
+            --date "$(date -u +%F)" \
+            --min-launcher "${{ vars.UMICRAFT_MIN_LAUNCHER || '0.1.0' }}" \
+            --notes-url "https://github.com/$REPO/releases/tag/$TAG" \
+            --url-base "https://github.com/$REPO/releases/download/$TAG" \
+            "${archives[@]}" \
+            --out "$manifest"
+          umicraft-release sign "$manifest"
+          # Against the key the launcher is built with: a secret that does not
+          # match it fails here, not on the players' machines.
+          umicraft-release verify "$manifest" "$CHANNEL" crates/umicraft-launcher/release-key.pub
+
+      - name: Publish the manifest to gh-pages
+        run: |
+          set -euo pipefail
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if git ls-remote --exit-code --heads "$remote" gh-pages > /dev/null; then
+            git clone --depth 1 --branch gh-pages "$remote" pages
+          else
+            git init -b gh-pages pages
+            git -C pages remote add origin "$remote"
+          fi
+          mkdir -p pages/channels
+          touch pages/.nojekyll
+          cp site/channels/"$CHANNEL".json site/channels/"$CHANNEL".json.sig pages/channels/
+          cd pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          # A re-run that produced the same files has nothing to commit.
+          git diff --cached --quiet || git commit -m "channels: $CHANNEL $VERSION"
+          git push origin gh-pages
+
+      - name: Remove the previous nightly files
+        if: ${{ inputs.rolling }}
+        run: |
+          set -euo pipefail
+          current="umicraft-${VERSION%%+*}-"
+          gh release view "$TAG" --repo "$REPO" --json assets -q '.assets[].name' |
+            while IFS= read -r asset; do
+              case "$asset" in
+                "$current"*) ;;
+                *) gh release delete-asset "$TAG" "$asset" --repo "$REPO" --yes ;;
+              esac
+            done

@@ -79,7 +79,7 @@ impl KeyBindings {
         Action::ALL
             .iter()
             .copied()
-            .filter(move |action| self.get(*action) == binding)
+            .filter(move |action| binding != Binding::Unbound && self.get(*action) == binding)
     }
 
     /// The `[keys]` section: action id to key or `MouseN` name.

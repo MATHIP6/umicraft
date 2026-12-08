@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use umicraft_game::entity::{wrap_degrees, EntityRenderSnapshot};
+use umicraft_game::entity::{wrap_degrees, EntityId, EntityRenderSnapshot};
 use umicraft_game::gamemode::GameMode;
 use umicraft_game::piston::MovingBlocks;
 use umicraft_game::server::block_entities::EntityTable;
@@ -26,6 +26,13 @@ impl WorldView {
     #[must_use]
     pub fn precipitation(&self) -> Arc<PrecipitationField> {
         Arc::clone(&self.view.weather.precipitation)
+    }
+
+    /// The id of the biome at the player in the newest frame, `None` while
+    /// its column is not loaded (the custom sky filters on it).
+    #[must_use]
+    pub fn sky_biome(&self) -> Option<u8> {
+        self.view.sky_biome
     }
 
     /// How far through its life the elder guardian apparition is at
@@ -62,9 +69,9 @@ impl WorldView {
     }
 
     /// The full-screen overlays of the frame at `now`, for
-    /// `Renderer::set_screen_overlays`. `fancy` is the graphics setting, which
-    /// the vignette needs.
-    pub fn screen_overlays(&mut self, now: Instant, fancy: bool) -> ScreenOverlays {
+    /// `Renderer::set_screen_overlays`. `vignette` says whether the vignette is
+    /// drawn (the Vignette option resolved against Graphics).
+    pub fn screen_overlays(&mut self, now: Instant, vignette: bool) -> ScreenOverlays {
         let Some(state) = self.view.sample(now) else {
             return ScreenOverlays::default();
         };
@@ -76,7 +83,7 @@ impl WorldView {
             pitch_degrees: state.pitch.to_degrees(),
             partial_tick: self.view.partial_tick(now),
         };
-        let vignette = fancy.then(|| {
+        let vignette = vignette.then(|| {
             self.view
                 .vignette
                 .step(fog.light_brightness, inputs.border_danger)
@@ -206,6 +213,16 @@ impl WorldView {
         builder.refresh(&self.mod_entities, self.mod_local.as_ref(), eye, alpha);
     }
 
+    /// A tracked entity at the newest tick in world coordinates, for a
+    /// portrait such as the horse of a horse window.
+    #[must_use]
+    pub fn entity_body(&self, id: EntityId) -> Option<EntityRenderSnapshot> {
+        self.entities
+            .iter()
+            .find(|entity| entity.id == id)
+            .map(|entity| entity.interpolate(1.0, glam::DVec3::ZERO))
+    }
+
     /// The body of the local player at the newest tick, once a frame arrived.
     #[must_use]
     pub fn local_body(&self) -> Option<EntityRenderSnapshot> {
@@ -244,7 +261,7 @@ impl WorldView {
 
     /// The maps the server sent, as of the newest frame.
     #[must_use]
-    pub fn maps(&self) -> &MapStore {
+    pub fn maps(&self) -> &Arc<MapStore> {
         &self.maps
     }
 

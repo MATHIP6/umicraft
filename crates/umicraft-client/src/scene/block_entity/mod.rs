@@ -21,6 +21,7 @@ mod banner_patterns;
 mod banner_texture;
 mod beacon;
 mod book;
+pub(crate) use book::facing;
 mod book_state;
 mod chest;
 mod end_portal;
@@ -43,7 +44,8 @@ use umicraft_ui::FontAtlas;
 use umicraft_world::LightLevel;
 
 pub(crate) use flower_pot::push_pot_plants;
-pub(crate) use item::{entity_item_mesh, is_entity_item};
+pub(crate) use item::{entity_item_mesh, is_entity_item, ENDER_CHEST, TRAPPED_CHEST};
+pub(crate) use spawner::{mob_pose, spin_degrees};
 
 use crate::scene::entity::SkinLookup;
 pub(crate) use banner_texture::{compose as compose_banner, BannerDesign, Image};

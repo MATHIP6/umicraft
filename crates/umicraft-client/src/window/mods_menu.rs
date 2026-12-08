@@ -311,6 +311,7 @@ impl App {
                 self.options.mods = self.mods.config();
                 self.save_options();
                 self.send_legacy_animations();
+                self.send_worldedit_cui();
             }
             Ok(false) => {}
             Err(error) => tracing::warn!(%error, "ignored a change of the mods menu"),
@@ -361,6 +362,13 @@ impl App {
     /// Tells the game thread which 1.7 animations to run (ADR-0079).
     pub(super) fn send_legacy_animations(&self) {
         self.send_event(GameEvent::LegacyAnimations(self.mods.legacy_animations()));
+    }
+
+    /// Tells the game thread whether the WorldEdit CUI mod is on and how its
+    /// lines look (ADR-0107).
+    pub(super) fn send_worldedit_cui(&self) {
+        let paint = self.mods.worldedit_cui().map(|cui| cui.paint);
+        self.send_event(GameEvent::WorldEditCui(paint));
     }
 
     /// Hands a key to the mods menu. Escape closes it from the list; on the

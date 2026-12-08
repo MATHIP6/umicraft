@@ -17,6 +17,25 @@ pub enum ModValue {
     Number(f32),
     /// The key of a choice, or a `#rrggbb` color.
     Text(String),
+    /// The rows of an ordered list, in their new order.
+    List(Vec<ListRowView>),
+}
+
+/// One row of an ordered list setting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListRowView {
+    /// Identifier sent back with the list.
+    pub id: String,
+    /// Translated name.
+    pub label: String,
+    /// Whether it is on.
+    pub shown: bool,
+    /// In the right column rather than the left one.
+    pub right: bool,
+    /// `#rrggbb` of its labels.
+    pub label_color: String,
+    /// `#rrggbb` of its values.
+    pub value_color: String,
 }
 
 /// How a setting is edited, with its current state.
@@ -47,6 +66,13 @@ pub enum SettingControl {
     /// A button reading this text, which reports a click and holds no value (the
     /// buttons of external mods, API 1.2).
     Button(String),
+    /// Items to show or hide, order, put in a column and color.
+    List {
+        /// Translated letters of the left and the right column.
+        columns: [String; 2],
+        /// The items, in order.
+        rows: Vec<ListRowView>,
+    },
 }
 
 /// One setting of a mod.

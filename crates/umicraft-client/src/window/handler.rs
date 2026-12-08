@@ -18,8 +18,10 @@ use super::startup::upload_sky_textures;
 use super::App;
 use crate::discord::Status;
 use crate::error::ClientError;
+use crate::resources::game_files::GameFiles;
 use crate::resources::ui_font::{self};
 use crate::screens::Screen;
+use crate::version::version_line;
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -32,7 +34,7 @@ impl ApplicationHandler for App {
             .fullscreen
             .then_some(Fullscreen::Borderless(None));
         let attributes = Window::default_attributes()
-            .with_title("Umicraft M3")
+            .with_title(version_line())
             .with_fullscreen(fullscreen_mode)
             .with_inner_size(LogicalSize::new(
                 f64::from(self.args.width),
@@ -65,18 +67,36 @@ impl ApplicationHandler for App {
                 );
                 wgpu::Backends::all()
             }
+            // Direct3D 12 on Windows: the Vulkan driver of Intel's integrated
+            // GPUs crashes the process (igvk64.dll) and loses the device on
+            // some machines. Every backend when no Direct3D 12 adapter answers,
+            // and elsewhere.
+            None if cfg!(windows) => {
+                tracing::info!("Graphics backend selection: DirectX 12 (Windows default)");
+                wgpu::Backends::DX12
+            }
             None => {
                 tracing::info!("Graphics backend selection: auto (all backends enabled)");
                 wgpu::Backends::all()
             }
         };
+        let windows_default = self.args.backend.is_none() && cfg!(windows);
 
-        let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(
-            event_loop.owned_display_handle(),
-        ));
-        descriptor.backends = backends;
-        let instance = wgpu::Instance::new(descriptor);
-        let mut renderer = match Renderer::new_windowed(instance, window.clone()) {
+        let instance_for = |backends: wgpu::Backends| {
+            let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle_from_env(
+                Box::new(event_loop.owned_display_handle()),
+            );
+            descriptor.backends = backends;
+            wgpu::Instance::new(descriptor)
+        };
+        let created = match Renderer::new_windowed(instance_for(backends), window.clone()) {
+            Err(error) if windows_default => {
+                tracing::warn!(%error, "Direct3D 12 failed; trying every backend");
+                Renderer::new_windowed(instance_for(wgpu::Backends::all()), window.clone())
+            }
+            created => created,
+        };
+        let mut renderer = match created {
             Ok(renderer) => renderer,
             Err(error) => {
                 self.exit_error = Some(error.to_string());
@@ -101,7 +121,8 @@ impl ApplicationHandler for App {
 
         // Minimal procedural fallback setup & sky textures for instant responsive frame
         renderer.use_procedural_blocks();
-        upload_sky_textures(&mut renderer);
+        // The packs are not loaded yet: the jar's sky until they are.
+        upload_sky_textures(&mut renderer, &GameFiles::jar_only());
 
         self.install_post_passes(&mut renderer);
         self.renderer = Some(renderer);
@@ -134,9 +155,10 @@ impl ApplicationHandler for App {
                     .set_modifiers(state.shift_key(), state.control_key());
             }
             WindowEvent::CursorMoved { position, .. } => {
-                // Keep the pointer current even while the UI is closed: F4 can
-                // open the screen before the next mouse movement, and the first
-                // click must use the physical cursor, not the initial origin.
+                // Keep the pointer current even while the UI is closed: a key
+                // can open a screen before the next mouse movement, and the
+                // first click must use the physical cursor, not the initial
+                // origin.
                 self.input.pointer = (position.x as f32, position.y as f32);
                 self.ui_input.pointer_moved(position);
                 self.inventory_pointer(position);
@@ -270,6 +292,9 @@ impl ApplicationHandler for App {
     /// Runs once when the event loop ends normally, which is the only place the
     /// crash sentinel may be disarmed: a panic or crash never reaches it.
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(spikes) = self.spikes.as_ref() {
+            tracing::info!(target: "umicraft::spikes", "{}", spikes.report());
+        }
         // Shutdown-quiescence rule (ADR-0086, F3.3): `umi_mod_shutdown` frees the
         // closures the buses call, so every dispatcher must be gone first. Dropping
         // the session joins the game thread (and its bus); the render bus goes next.

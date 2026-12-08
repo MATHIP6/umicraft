@@ -7,7 +7,10 @@ use std::time::{Duration, Instant};
 
 use umicraft_game::inventory::HOTBAR_START;
 use umicraft_mesh::item::ItemMesh;
-use umicraft_render::{NoIcons, RenderEnvironment, Renderer, ScreenOverlays, SkyState};
+use umicraft_render::{
+    FogKind, FogMedium, FogSettings, NoIcons, RenderEnvironment, Renderer, ScreenOverlays,
+    SkyDetails, SkyState,
+};
 use winit::event_loop::ActiveEventLoop;
 
 use super::mods_menu;
@@ -17,17 +20,23 @@ use super::BACKGROUND_FPS;
 use crate::audio_bridge::listener::listener_of;
 use crate::audio_bridge::music::MusicWorld;
 use crate::debug::cpu_split::Stage;
+use crate::debug::lagometer::compact_line;
 use crate::debug::metrics::InputLatencyMetrics;
 use crate::game::GameEvent;
 use crate::hud::dials::DialInputs;
+use crate::options::video_sections::FogChoice;
+use crate::options::video_spec::Effect;
 use crate::options::{self};
 use crate::resources::item_icons::IconSource;
+use crate::resources::sky::CustomSkyFrame;
 use crate::scene::block_entity::{mesh_block_entities, BlockEntityScene};
 use crate::scene::item_world::{entity_items, push_held_item, WorldItems};
 use crate::scene::map::map_id_of;
-use crate::screens::portrait::{carry, turned_towards};
+use crate::screens::enchant_book::{book_vertices, BookClock};
+use crate::screens::portrait::{carry, turned_towards, Subject};
 use crate::screens::Screen;
 use crate::world_view::WorldView;
+use umicraft_game::inventory::enchant_book::BookTick;
 
 /// The frame-rate cap in force: the option, and at most [`BACKGROUND_FPS`] without
 /// the focus.
@@ -43,6 +52,30 @@ pub(super) fn frame_cap(max_fps: u32, focused: bool) -> u32 {
 fn held_stack(world: &WorldView) -> Option<&umicraft_protocol::packets::play::ItemStack> {
     let selected = usize::from(world.hud().selected_slot).min(8);
     world.window_view().player_slots[HOTBAR_START + selected].as_ref()
+}
+
+/// Blocks the clouds rise at full Cloud Height (OptiFine's `ofCloudsHeight * 128`).
+const CLOUD_LIFT_RANGE: f32 = 128.0;
+
+/// Copies the Details options that shape the sky, fog, clouds and rain into
+/// the frame's environment, where the render passes read them.
+fn apply_details(environment: &mut RenderEnvironment, video: &options::VideoOptions) {
+    let details = &video.details;
+    environment.sky_details = SkyDetails {
+        sky: details.sky,
+        stars: details.stars,
+        sun_moon: details.sun_moon,
+    };
+    environment.fog_settings = FogSettings {
+        kind: match details.fog {
+            FogChoice::Fast => FogKind::Fast,
+            FogChoice::Fancy => FogKind::Fancy,
+            FogChoice::Off => FogKind::Off,
+        },
+        start: details.fog_start,
+    };
+    environment.cloud_lift = details.cloud_height * CLOUD_LIFT_RANGE;
+    environment.draw_precipitation = details.rain.fancy(video.fancy_graphics).is_some();
 }
 
 impl App {
@@ -66,8 +99,13 @@ impl App {
             self.world.as_mut(),
             self.renderer.as_mut(),
         ) else {
+            // Out of a world no cart rolls.
+            self.audio.sync_loops(&[]);
             return;
         };
+        let performance = &self.options.video.performance;
+        world.set_upload_budget(performance.upload_budget());
+        world.set_dynamic_updates(performance.dynamic_updates);
         world.sync(session.frames(), session.chunks(), renderer);
         let video = &self.options.video;
         world.update_camera(
@@ -81,6 +119,7 @@ impl App {
         );
         world.focus_on(&self.camera);
         self.audio.play_cues(&world.take_sounds());
+        self.audio.sync_loops(world.loops());
         self.audio
             .set_listener(listener_of(self.camera.position(), self.camera.yaw));
         let step = lifecycle_step(self.screen, world.placed(), world.ended());
@@ -105,6 +144,12 @@ impl App {
         self.audio.update_music(now, world, &self.options.sound);
     }
 
+    /// Whether the frame-time graph is drawn: the Frame Graph option is on
+    /// and F1 has not hidden the HUD.
+    pub(super) fn frame_graph_shown(&self) -> bool {
+        self.show_overlay && self.options.video.other.frame_graph
+    }
+
     /// Builds the frame-time graph; the rest of the HUD is drawn by the UI
     /// pass (`build_ui_frame`).
     fn build_overlay(&mut self) {
@@ -113,7 +158,7 @@ impl App {
             .as_ref()
             .map_or((self.args.width, self.args.height), Renderer::size);
         self.overlay.clear();
-        if !self.show_overlay || !self.world_visible() {
+        if !self.frame_graph_shown() || !self.world_visible() {
             return;
         }
         let graph_width = 240.0_f32.min(width as f32 - 20.0);
@@ -127,6 +172,37 @@ impl App {
                 self.clock.frame_times.make_contiguous(),
             );
         }
+    }
+
+    /// Fills the HUD data of the Show FPS line and the Lagometer, or clears
+    /// it. The graph is a part of the F3 screen; the line shows without it.
+    fn update_perf_hud(&mut self) {
+        let other = &self.options.video.other;
+        let (Some(world), true) = (self.world.as_ref(), self.world_visible()) else {
+            self.frame.hud.fps_line = None;
+            self.frame.hud.lagometer = None;
+            return;
+        };
+        self.frame.hud.fps_line = other.show_fps.then(|| {
+            let chunks = self
+                .renderer
+                .as_ref()
+                .map_or(0, Renderer::visible_chunk_count);
+            compact_line(
+                self.clock.fps,
+                chunks,
+                world.drawn_counts().0,
+                world.meshes_uploaded(),
+            )
+        });
+        self.frame.hud.lagometer = (other.lagometer && self.show_f3).then(|| {
+            let timers = world.lagometer();
+            let mut view = self.frame.hud.lagometer.take().unwrap_or_default();
+            timers.frame.copy_into(&mut view.frame);
+            timers.sync.copy_into(&mut view.sync);
+            timers.upload.copy_into(&mut view.upload);
+            view
+        });
     }
 
     /// Steps the compass and the clock and writes their new frames into the
@@ -158,7 +234,13 @@ impl App {
         umicraft_core::profile_scope!("redraw");
         let now = Instant::now();
         self.cpu.start(now);
-        let elapsed = self.clock.tick(now, self.show_overlay);
+        let elapsed = self.clock.tick(now, self.frame_graph_shown());
+        if let Some(spikes) = self.spikes.as_mut() {
+            spikes.frame_started(elapsed * 1000.0);
+        }
+        if let Some(world) = self.world.as_mut() {
+            world.note_frame(Duration::from_secs_f32(elapsed));
+        }
         // Phase E.9: the game thread takes network events once per frame.
         if let Some(session) = self.session.as_ref() {
             session.note_frame(Duration::from_secs_f32(elapsed));
@@ -179,12 +261,19 @@ impl App {
             .map(|world| world.environment(now, self.options.video.render_distance))
             .unwrap_or_default();
         environment.gamma = self.options.video.gamma;
+        apply_details(&mut environment, &self.options.video);
+        environment.colors = self.assets.world_colors.overrides(
+            self.world.is_some(),
+            self.world.as_ref().and_then(WorldView::sky_biome),
+            self.camera.eye().y as f32,
+        );
         self.update_server_pack();
         self.update_music(now);
         self.process_completions();
         self.update_death_screen(now);
         self.update_container_cursor();
         self.build_overlay();
+        self.update_perf_hud();
 
         if self.exit_error.is_some() {
             // The session ended (the server disconnected): leave the loop.
@@ -226,16 +315,19 @@ impl App {
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
-        let effects = self.options_menu.video_applier.apply(
+        let effect = self.options_menu.video_applier.apply(
             &self.options.video,
             self.window.as_deref(),
             renderer,
             self.assets.entity_textures.as_ref(),
+            &self.assets.leaf_layers,
         );
-        if effects.reload_atlas {
-            self.reload_resources();
-        } else if effects.remesh {
-            self.send_event(GameEvent::ReMeshAll);
+        match effect {
+            Effect::ReloadResources => self.reload_resources(),
+            Effect::ReMesh => {
+                self.send_event(GameEvent::ReMeshAll);
+            }
+            Effect::Immediate => {}
         }
         // The renderer leaves `self` while the scene is handed to it, so the
         // steps can read the rest of the window state alongside it.
@@ -274,6 +366,10 @@ impl App {
         };
         self.cpu.lap(Stage::Render);
         self.cpu.finish();
+        if let Some(spikes) = self.spikes.as_mut() {
+            let uploads = self.world.as_ref().map_or(0, WorldView::meshes_uploaded);
+            spikes.frame_ended(self.cpu.frame_micros(), uploads);
+        }
         let present_us = renderer.presentation_time_us();
         let captured = renderer.take_capture();
         self.record_input_latency(present_us);
@@ -296,6 +392,30 @@ impl App {
         self.clock.schedule_next(budget, Instant::now());
     }
 
+    /// Evaluates the pack's custom sky layers for this frame and hands them to
+    /// the renderer. The Custom Sky option off (or no world) gives the vanilla
+    /// sky.
+    fn update_custom_sky(
+        &mut self,
+        renderer: &mut Renderer,
+        environment: RenderEnvironment,
+        elapsed: f32,
+    ) {
+        let frame = CustomSkyFrame {
+            dimension: i32::from(environment.dimension),
+            world_time: environment.world_time,
+            celestial_angle: SkyState::at(environment).celestial_angle,
+            rain: environment.rain_strength,
+            thunder: environment.thunder_strength,
+            biome_id: self.world.as_ref().and_then(WorldView::sky_biome),
+            eye_block_y: self.camera.eye().y.floor() as i64,
+            frame_seconds: elapsed,
+        };
+        let enabled = self.world.is_some() && self.options.video.quality.custom_sky;
+        let (has_layers, frames) = self.assets.custom_sky.evaluate(enabled, &frame);
+        renderer.set_custom_sky(has_layers, frames);
+    }
+
     /// Hands the renderer what this frame shows besides the entities: the
     /// environment, the clouds, rain and particles, the screen overlays, the
     /// border, the animated textures, the selection, the blurs, the name tags,
@@ -311,11 +431,21 @@ impl App {
         // One environment per frame: the sky and the fog read the same clock
         // and interpolation fraction as the camera.
         renderer.set_environment(environment);
+        renderer.set_dynamic_lights(self.frame.dynamic_lights.update(
+            self.options.video.dynamic_lights,
+            now,
+            &self.frame.entities,
+            self.camera.eye(),
+            environment.fog.medium == FogMedium::Water,
+        ));
+        self.update_custom_sky(renderer, environment, elapsed);
         renderer.set_cloud_mode(self.options.video.cloud_mode());
         // 20 client ticks per second drive the cloud drift.
         renderer.set_cloud_ticks((now - self.clock.started).as_secs_f64() * 20.0);
         if let Some(world) = self.world.as_ref() {
-            renderer.set_precipitation(world.precipitation(), self.options.video.fancy_graphics);
+            let video = &self.options.video;
+            let fancy = video.details.rain.fancy(video.fancy_graphics);
+            renderer.set_precipitation(world.precipitation(), fancy.unwrap_or(false));
             world.particle_sprites_into(
                 &mut self.frame.particle_sprites,
                 environment.partial_tick,
@@ -324,28 +454,43 @@ impl App {
             );
             renderer.set_particles(&self.frame.particle_sprites);
         }
-        renderer.set_screen_overlays(
-            self.world
-                .as_mut()
-                .map_or_else(ScreenOverlays::default, |world| {
-                    world.screen_overlays(now, self.options.video.fancy_graphics)
-                }),
-        );
+        renderer.set_screen_overlays(self.world.as_mut().map_or_else(
+            ScreenOverlays::default,
+            |world| {
+                let video = &self.options.video;
+                world.screen_overlays(now, video.details.vignette.is_fancy(video.fancy_graphics))
+            },
+        ));
         renderer.set_world_border(
             self.world.as_ref().and_then(WorldView::border),
             (now - self.clock.started).as_secs_f64(),
         );
         renderer.set_glint_time((now - self.clock.started).as_secs_f32());
-        self.assets
-            .texture_animator
-            .advance(Duration::from_secs_f32(elapsed), |layer, pixels| {
+        // Smart Animations: with the world on screen, only the textures of the
+        // chunks drawn last frame are uploaded. A screen over the world (the
+        // inventory shows block icons) keeps them all running.
+        let smart = self.options.video.performance.smart_animations && self.screen == Screen::None;
+        self.assets.texture_animator.advance(
+            Duration::from_secs_f32(elapsed),
+            |layer| !smart || renderer.layer_in_view(layer),
+            |layer, pixels| {
                 renderer.write_block_layer(layer, pixels);
-            });
+            },
+        );
         renderer.set_selection_outline(self.world.as_ref().map_or(&[], WorldView::selection));
         renderer.set_debug_lines(&self.debug_lines());
         let gui_scale = umicraft_render::gui_scale(width, height) as f32;
         self.mod_world
             .upload(self.camera.render_origin(), gui_scale, renderer);
+        let cui = self.mods.worldedit_cui();
+        renderer.set_region_lines(
+            self.world
+                .as_ref()
+                .filter(|_| cui.is_some() && !self.hide_selection)
+                .and_then(WorldView::region),
+            cui.map_or(0.0, |cui| cui.line_width),
+            cui.is_some_and(|cui| cui.through_blocks),
+        );
         // The mods menu blurs the game behind it to keep the focus on itself.
         let blur = mods_menu::background_blur(self.screen, &self.menu);
         renderer.set_background_blur(blur);
@@ -407,6 +552,7 @@ impl App {
             entity_textures.set_camera_position(self.camera.relative_eye());
             entity_textures.set_hand_swing(hand.swing);
             entity_textures.set_biped_style(style);
+            entity_textures.set_skin_layers(self.mods.skin_layers());
             entity_textures.set_capes(
                 self.mods.capes(),
                 local_body
@@ -525,14 +671,26 @@ impl App {
         }
     }
 
-    /// Draws the player into the portrait of the inventory screen, turned
-    /// towards the mouse.
+    /// Draws the player (or the horse of a horse window) into the portrait of
+    /// the inventory screen, turned towards the mouse; on the enchanting
+    /// screen, the book.
     fn draw_portrait(&mut self, renderer: &mut Renderer) {
-        if let (Some(spot), Some(textures), Some(body)) = (
-            self.portrait,
-            self.assets.entity_textures.as_ref(),
-            self.world.as_ref().and_then(|world| world.local_body()),
-        ) {
+        if self.portrait.map(|spot| spot.subject) == Some(Subject::EnchantingBook) {
+            self.draw_screen_book(renderer);
+            return;
+        }
+        self.screen_book = None;
+        let body = self
+            .portrait
+            .zip(self.world.as_ref())
+            .and_then(|(spot, world)| match spot.subject {
+                Subject::LocalPlayer => world.local_body(),
+                Subject::Entity(id) => world.entity_body(id),
+                Subject::EnchantingBook => None,
+            });
+        if let (Some(spot), Some(textures), Some(body)) =
+            (self.portrait, self.assets.entity_textures.as_ref(), body)
+        {
             let mouse = spot.mouse_offset(self.input.pointer);
             let posed = turned_towards(body, mouse);
             let matrix = spot.placement.matrix(mouse);
@@ -550,6 +708,30 @@ impl App {
             }
             textures.render_portrait(&posed, matrix, &held, renderer);
         }
+    }
+
+    /// Steps and draws the book of the enchanting table screen into the
+    /// portrait: it opens while a row has a cost and turns its pages when the
+    /// item changes (`GuiEnchantment.func_147068_g`).
+    fn draw_screen_book(&mut self, renderer: &mut Renderer) {
+        let (Some(world), Some(textures)) =
+            (self.world.as_ref(), self.assets.entity_textures.as_ref())
+        else {
+            return;
+        };
+        let Some(container) = world.window_view().container.as_ref() else {
+            return;
+        };
+        let now = Instant::now();
+        let tick = BookTick {
+            item: container.slots.first().and_then(Option::as_ref),
+            offers: container.properties.iter().take(3).any(|&level| level != 0),
+        };
+        let pose = self
+            .screen_book
+            .get_or_insert_with(|| BookClock::new(now))
+            .pose_at(now, tick);
+        textures.render_book(&book_vertices(pose), renderer);
     }
 
     /// Records the input latency of the frame for F3: how long the game
@@ -576,5 +758,53 @@ impl App {
                 input_to_frame_ms,
                 presentation_time_ms: present_us as f32 / 1000.0,
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::options::video_sections::RainChoice;
+    use crate::options::VideoOptions;
+
+    fn applied(video: &VideoOptions) -> RenderEnvironment {
+        let mut environment = RenderEnvironment::DEFAULT;
+        apply_details(&mut environment, video);
+        environment
+    }
+
+    #[test]
+    fn the_defaults_draw_everything_with_the_optifine_fog() {
+        let environment = applied(&VideoOptions::default());
+        assert_eq!(environment.sky_details, SkyDetails::ALL);
+        assert_eq!(environment.fog_settings.kind, FogKind::Fast);
+        assert_eq!(environment.fog_settings.start, 0.8);
+        assert_eq!(environment.cloud_lift, 0.0);
+        assert!(environment.draw_precipitation);
+    }
+
+    #[test]
+    fn the_details_reach_the_environment() {
+        let mut video = VideoOptions::default();
+        video.details.sky = false;
+        video.details.stars = false;
+        video.details.sun_moon = false;
+        video.details.fog = FogChoice::Off;
+        video.details.fog_start = 0.4;
+        video.details.cloud_height = 0.5;
+        video.details.rain = RainChoice::Off;
+        let environment = applied(&video);
+        assert_eq!(
+            environment.sky_details,
+            SkyDetails {
+                sky: false,
+                stars: false,
+                sun_moon: false
+            }
+        );
+        assert_eq!(environment.fog_settings.kind, FogKind::Off);
+        assert_eq!(environment.fog_settings.start, 0.4);
+        assert_eq!(environment.cloud_lift, 64.0);
+        assert!(!environment.draw_precipitation);
     }
 }

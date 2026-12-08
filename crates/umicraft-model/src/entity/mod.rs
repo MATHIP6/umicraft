@@ -7,11 +7,14 @@
 //! registry ([`TextureSlot`], [`MeshLayer`]) are defined here.
 
 mod armor;
+mod armor_stand;
 mod banner;
 mod bat;
 mod blaze;
 mod book;
 mod cape;
+mod cem;
+mod cem_parts;
 mod chest;
 mod chicken;
 pub mod child;
@@ -31,6 +34,7 @@ mod rabbit;
 mod sheep;
 mod sign;
 mod silverfish;
+mod skin_voxels;
 mod slime;
 mod snowman;
 mod spider;
@@ -40,11 +44,14 @@ mod wither;
 mod wolf;
 
 pub use armor::ArmorMaterial;
+pub use armor_stand::{ArmorStandModel, ArmorStandPose, ARMOR_LEG_PIVOT_Y};
 pub use banner::{banner_sway, BannerModel};
 pub use bat::BatModel;
 pub use blaze::BlazeModel;
 pub use book::{BookModel, BookPose};
 pub use cape::CapeModel;
+pub use cem::CemRig;
+pub use cem_parts::CemMob;
 pub use chest::{chest_facing_degrees, ChestModel};
 pub use chicken::ChickenModel;
 pub use creeper::CreeperModel;
@@ -63,6 +70,7 @@ pub use rabbit::RabbitModel;
 pub use sheep::SheepModel;
 pub use sign::{sign_text_transform, standing_sign_degrees, wall_sign_degrees, SignModel};
 pub use silverfish::SilverfishModel;
+pub use skin_voxels::{SkinVoxels, VoxelPart};
 pub use slime::SlimeModel;
 pub use snowman::SnowmanModel;
 pub use spider::SpiderModel;
@@ -765,6 +773,8 @@ pub enum TextureSlot {
     IronGolem,
     /// Snowman / Snow Golem texture.
     Snowman,
+    /// Armour stand texture (`armorstand/wood.png`).
+    ArmorStand,
     /// Wolf texture.
     Wolf,
     /// Mooshroom cow texture.
@@ -843,6 +853,12 @@ pub enum TextureSlot {
     HorseSkeleton,
     /// The skin of a player, by the index the texture cache gave it.
     Skin(u32),
+    /// The texture of a custom entity model of a resource pack (CEM), by the
+    /// index the model registry gave it.
+    Cem(u32),
+    /// An alternative texture of a mob from a resource pack (Random
+    /// Entities), by the index the registry gave it.
+    Random(u32),
     /// The cape of a player, by the index the texture cache gave it.
     Cape(u32),
     /// One frame of a third-party cape (ADR-0081), by the index the cape

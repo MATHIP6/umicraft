@@ -2,7 +2,35 @@
 //! The description of a setting: what the settings page shows and what is valid.
 
 use super::rules::{parse_hex_color, snap_slider};
-use super::SettingValue;
+use super::{ListRow, SettingValue};
+
+/// The color a list row has until the player picks one (the vanilla F3 text).
+pub const LIST_COLOR: &str = "#e0e0e0";
+
+/// One thing an ordered list setting can show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListItem {
+    /// Saved in the config file. Never change it once released.
+    pub id: &'static str,
+    /// Language key of the name.
+    pub label_key: &'static str,
+    /// Whether it is on until the player says otherwise.
+    pub shown: bool,
+    /// Whether it starts in the right column.
+    pub right: bool,
+}
+
+impl ListItem {
+    fn default_row(&self) -> ListRow {
+        ListRow {
+            id: self.id.to_owned(),
+            shown: self.shown,
+            right: self.right,
+            label: LIST_COLOR.to_owned(),
+            value: LIST_COLOR.to_owned(),
+        }
+    }
+}
 
 /// The shape of a setting and its default.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -35,6 +63,11 @@ pub enum SettingKind {
         /// Initial color.
         default: &'static str,
     },
+    /// Items the player shows or hides, orders, puts in a column and colors.
+    List {
+        /// Every item, in the initial order.
+        items: &'static [ListItem],
+    },
 }
 
 /// One option of a mod.
@@ -59,6 +92,9 @@ impl SettingDef {
                 SettingValue::Text(options.get(default).copied().unwrap_or_default().to_owned())
             }
             SettingKind::Color { default } => SettingValue::Text(default.to_owned()),
+            SettingKind::List { items } => {
+                SettingValue::List(items.iter().map(ListItem::default_row).collect())
+            }
         }
     }
 
@@ -83,9 +119,37 @@ impl SettingDef {
             (SettingKind::Color { .. }, SettingValue::Text(t)) if parse_hex_color(t).is_some() => {
                 value.clone()
             }
+            (SettingKind::List { items }, SettingValue::List(rows)) => {
+                SettingValue::List(sanitize_rows(items, rows))
+            }
             _ => self.default_value(),
         }
     }
+}
+
+/// Keeps the saved order of the known items, once each, repairs their colors and
+/// appends the items the file does not name (a newer version has more).
+fn sanitize_rows(items: &[ListItem], rows: &[ListRow]) -> Vec<ListRow> {
+    let mut out: Vec<ListRow> = Vec::with_capacity(items.len());
+    for row in rows {
+        let known = items.iter().any(|item| item.id == row.id);
+        if !known || out.iter().any(|kept| kept.id == row.id) {
+            continue;
+        }
+        let mut row = row.clone();
+        for color in [&mut row.label, &mut row.value] {
+            if parse_hex_color(color).is_none() {
+                LIST_COLOR.clone_into(color);
+            }
+        }
+        out.push(row);
+    }
+    for item in items {
+        if !out.iter().any(|kept| kept.id == item.id) {
+            out.push(item.default_row());
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -120,6 +184,50 @@ mod tests {
         label_key: "k",
         kind: SettingKind::Toggle { default: true },
     };
+
+    const ITEMS: &[ListItem] = &[
+        ListItem {
+            id: "a",
+            label_key: "k.a",
+            shown: true,
+            right: false,
+        },
+        ListItem {
+            id: "b",
+            label_key: "k.b",
+            shown: false,
+            right: true,
+        },
+    ];
+    const LIST: SettingDef = SettingDef {
+        key: "rows",
+        label_key: "k",
+        kind: SettingKind::List { items: ITEMS },
+    };
+
+    #[test]
+    fn a_list_keeps_the_saved_order_and_repairs_the_rest() {
+        let row = |id: &str, label: &str| ListRow {
+            id: id.to_owned(),
+            shown: true,
+            right: false,
+            label: label.to_owned(),
+            value: "#123456".to_owned(),
+        };
+        let saved = SettingValue::List(vec![
+            row("b", "red"),
+            row("ghost", "#ffffff"),
+            row("b", "#ffffff"),
+        ]);
+        let SettingValue::List(rows) = LIST.sanitize(&saved) else {
+            panic!("a list stays a list");
+        };
+        assert_eq!(rows, [row("b", LIST_COLOR), ITEMS[0].default_row()]);
+        assert_eq!(
+            LIST.sanitize(&SettingValue::Bool(true)),
+            LIST.default_value()
+        );
+    }
 
     #[test]
     fn defaults_follow_the_kind() {

@@ -101,6 +101,10 @@ pub struct TextStyle {
     pub rotation: f32,
     /// The typeface; [`FontFace::Game`] by default.
     pub face: FontFace,
+    /// Shear every glyph one GUI unit at the top and bottom, as the italic
+    /// style of `FontRenderer.renderChar` does: the top edge moves right
+    /// and the bottom edge left by `scale` pixels.
+    pub italic: bool,
 }
 
 impl TextStyle {
@@ -112,7 +116,15 @@ impl TextStyle {
             color,
             rotation: 0.0,
             face: FontFace::Game,
+            italic: false,
         }
+    }
+
+    /// The same style sheared like vanilla italic text when `italic`.
+    #[must_use]
+    pub const fn with_italic(mut self, italic: bool) -> Self {
+        self.italic = italic;
+        self
     }
 
     /// The same style turned by `radians` around the text origin.
@@ -155,6 +167,22 @@ pub enum DrawCommand {
         rect: Rect,
         /// Corner radius in physical pixels, clamped to half the shorter side.
         radius: f32,
+        /// Straight-alpha RGBA colour.
+        color: Color,
+    },
+    /// Stroke the edge of a rounded rectangle, `width` pixels thick and
+    /// inwards from the edge, leaving the inside untouched.
+    ///
+    /// Unlike a rounded fill drawn under another one, it does not add to a
+    /// translucent fill laid over it, so a card keeps the colour of its fill
+    /// and gets a border of its own.
+    RoundedRing {
+        /// Rectangle whose edge is stroked, in physical pixels.
+        rect: Rect,
+        /// Corner radius in physical pixels, clamped to half the shorter side.
+        radius: f32,
+        /// Thickness of the stroke in physical pixels.
+        width: f32,
         /// Straight-alpha RGBA colour.
         color: Color,
     },
@@ -392,6 +420,18 @@ impl DrawList {
         let color = self.faded(color);
         self.commands.push(DrawCommand::Polygon {
             points: points.into(),
+            color,
+        });
+    }
+
+    /// Appends the stroke of a rounded rectangle's edge: `width` pixels thick,
+    /// inwards from the edge, with corners rounded by `radius` pixels.
+    pub fn rounded_ring(&mut self, rect: Rect, radius: f32, width: f32, color: Color) {
+        let color = self.faded(color);
+        self.commands.push(DrawCommand::RoundedRing {
+            rect,
+            radius,
+            width,
             color,
         });
     }

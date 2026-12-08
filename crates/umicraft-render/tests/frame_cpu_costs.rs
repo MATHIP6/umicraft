@@ -118,6 +118,41 @@ fn per_frame_cpu_costs() {
             .expect("render");
     });
 
+    // One tick of block animations (perf 3, P3-1c): nine 16x16 layers with
+    // their mip chains, as `TextureAnimator` writes them, then a frame that
+    // records their copies (alone they would only pile up in the belt).
+    let (side, layer_count) = (16, 256);
+    renderer
+        .set_block_atlas(
+            side,
+            side,
+            layer_count,
+            &vec![128; (side * side * 4 * layer_count) as usize],
+        )
+        .expect("block atlas");
+    let frame_pixels = vec![200; (side * side * 4) as usize];
+    let render_and_tick = micros(|| {
+        for layer in 0..9 {
+            renderer.write_block_layer(layer, &frame_pixels);
+        }
+        renderer.render(&camera, &overlay).expect("render");
+    });
+
+    // Uploading one meshed terrain column (stone up to y = 64 with a bumpy
+    // top): the cost the facing sort of P3-2f adds to every mesh upload.
+    let pos = umicraft_world::ChunkPos::new(0, 0);
+    let mut column = umicraft_world::ChunkColumn::new(pos);
+    for z in 0..16 {
+        for x in 0..16 {
+            for y in 0..=60 + (x * 7 + z * 3) % 5 {
+                column.set_block(x, y, z, umicraft_world::BlockState::new(1, 0));
+            }
+        }
+    }
+    let snapshot = umicraft_mesh::ChunkSnapshot::from_columns(pos, [std::sync::Arc::new(column)]);
+    let mesh = umicraft_mesh::mesh_chunk(pos, &snapshot);
+    let upload = micros(|| renderer.upload_mesh(pos, &mesh));
+
     // The tessellation alone, which a cache would save while the list is the
     // same as the last frame's.
     let mut pass = umicraft_render::UiPass::new(WIDTH, HEIGHT);
@@ -137,4 +172,9 @@ fn per_frame_cpu_costs() {
     println!("set_nametags (8 tags)                  {nametags:8.1} us");
     println!("render, no UI list                     {plain:8.1} us");
     println!("render_with_ui (180 commands)          {with_ui:8.1} us");
+    println!("render + one animation tick            {render_and_tick:8.1} us");
+    println!(
+        "upload_mesh ({} quads)               {upload:8.1} us",
+        mesh.opaque_face_count()
+    );
 }

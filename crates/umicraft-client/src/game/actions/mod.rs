@@ -64,6 +64,8 @@ pub(super) fn handle_input(game: &mut Game, update: InputUpdate, _queue: &mut Co
     if update.toggle_perspective {
         game.controls.perspective_presses = game.controls.perspective_presses.saturating_add(1);
     }
+    // Every click counts: two inside one tick are two attacks, as the
+    // mouse event loop of `Minecraft.runTick` makes them.
     game.controls.attack_presses = game
         .controls
         .attack_presses

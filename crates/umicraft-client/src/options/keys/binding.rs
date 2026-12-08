@@ -25,6 +25,8 @@ pub enum Binding {
     /// A mouse button, from `0` (left, "Button 1"), `1` (right), `2`
     /// (middle) then the side buttons.
     Mouse(u8),
+    /// No key: the default of an optional action.
+    Unbound,
 }
 
 impl Binding {
@@ -50,6 +52,7 @@ impl Binding {
         match self {
             Self::Key(key) => !is_reserved(key) && key_name(key).is_some(),
             Self::Mouse(index) => index < MAX_BUTTON,
+            Self::Unbound => true,
         }
     }
 
@@ -59,6 +62,7 @@ impl Binding {
         match self {
             Self::Key(key) => key_name(key).map(str::to_string),
             Self::Mouse(index) => Some(format!("{MOUSE_PREFIX}{}", u32::from(index) + 1)),
+            Self::Unbound => None,
         }
     }
 
@@ -81,6 +85,8 @@ impl Binding {
     pub fn label(self, lang: &Lang) -> String {
         match self {
             Self::Key(key) => key_label(key),
+            // The reference writes the name of key code 0.
+            Self::Unbound => "NONE".to_string(),
             Self::Mouse(index) => {
                 let number = (u32::from(index) + 1).to_string();
                 lang.tr_args("key.mouseButton", &[&number])

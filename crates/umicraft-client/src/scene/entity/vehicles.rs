@@ -20,7 +20,8 @@ use umicraft_model::entity::{ChestModel, ModelBox, ModelPart, ModelVertex, Textu
 use umicraft_render::EntityVertex;
 
 use super::transform::x_mirror;
-use crate::scene::item_world::objects::{cart_block, Pose, CHEST};
+use crate::scene::block_entity::{mob_pose, spin_degrees, ENDER_CHEST, TRAPPED_CHEST};
+use crate::scene::item_world::objects::{cart_block, cart_jitter, cart_spawner_frame, Pose, CHEST};
 
 /// How high above the position of the entity the model is drawn.
 const BOAT_LIFT: f32 = 0.25;
@@ -106,6 +107,7 @@ pub(crate) fn wobble(ent: &EntityRenderSnapshot) -> f32 {
         amplitude,
         direction,
         damage,
+        ..
     } = ent.meta.variant
     else {
         return 0.0;
@@ -139,7 +141,12 @@ pub(super) fn add_vehicle(
         EntityKind::EnderCrystal => return add_crystal(batches, ent, light),
         _ => return,
     };
-    let placed = Mat4::from_translation(ent.position + Vec3::new(0.0, lift, 0.0))
+    let jitter = if ent.kind == EntityKind::Minecart {
+        cart_jitter(ent.id.0)
+    } else {
+        Vec3::ZERO
+    };
+    let placed = Mat4::from_translation(ent.position + jitter + Vec3::new(0.0, lift, 0.0))
         * Mat4::from_rotation_y((180.0 - ent.yaw).to_radians())
         * Mat4::from_rotation_z(tilt)
         * Mat4::from_rotation_x(wobble(ent).to_radians())
@@ -150,17 +157,65 @@ pub(super) fn add_vehicle(
         placed,
         light,
     );
-    // A chest minecart carries a chest, which the item pass cannot draw: it
-    // is a block entity with its own model.
+    // A chest in a cart (its own, or a tile a command set) is a block entity
+    // with its own model, which the item pass cannot draw
+    // (`TileEntityRendererChestHelper.renderByItem`).
     if let Some((item, Pose::Block(frame))) = cart_block(ent) {
-        if item.item_id == CHEST {
+        if let Some(sheet) = chest_sheet(item.item_id) {
             push(
-                batches.entry(TextureSlot::Chest).or_default(),
+                batches.entry(sheet).or_default(),
                 ChestModel::emit_mesh(),
                 frame,
                 light,
             );
         }
+    }
+    if let Some(frame) = cart_spawner_frame(ent) {
+        add_spawner_pig(batches, ent, frame, light);
+    }
+}
+
+/// The texture of the chest block `block_id` draws with, `None` for a block
+/// that is not a chest.
+fn chest_sheet(block_id: i16) -> Option<TextureSlot> {
+    match block_id {
+        CHEST => Some(TextureSlot::Chest),
+        TRAPPED_CHEST => Some(TextureSlot::ChestTrapped),
+        ENDER_CHEST => Some(TextureSlot::ChestEnder),
+        _ => None,
+    }
+}
+
+/// The mob that spins in a spawner cart (`RenderMinecartMobSpawner`): always
+/// a pig, since the client's spawner logic never learns the cart's mob and
+/// keeps its default `Pig`. It spins at the corner of the block frame, with
+/// no centring, as the reference draws it.
+fn add_spawner_pig(
+    batches: &mut HashMap<TextureSlot, Vec<EntityVertex>>,
+    ent: &EntityRenderSnapshot,
+    frame: Mat4,
+    light: u32,
+) {
+    let mut pig = EntityRenderSnapshot::new(ent.id, EntityKind::Pig, Vec3::ZERO);
+    pig.age = ent.age;
+    let matrix = frame * mob_pose(spin_degrees(f64::from(ent.age)));
+    for (slot, vertices) in super::mesh_entities(&[pig]) {
+        batches
+            .entry(slot)
+            .or_default()
+            .extend(vertices.into_iter().map(|vertex| {
+                EntityVertex {
+                    position: matrix
+                        .transform_point3(Vec3::from(vertex.position))
+                        .to_array(),
+                    normal: matrix
+                        .transform_vector3(Vec3::from(vertex.normal))
+                        .normalize_or_zero()
+                        .to_array(),
+                    light,
+                    ..vertex
+                }
+            }));
     }
 }
 
@@ -231,6 +286,7 @@ fn add_crystal(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use umicraft_game::entity::meta::CartMeta;
     use umicraft_game::entity::EntityId;
 
     fn at(kind: EntityKind, yaw: f32, pitch: f32) -> EntityRenderSnapshot {
@@ -264,6 +320,38 @@ mod tests {
             vertices(&at(EntityKind::Minecart, 0.0, 0.0), TextureSlot::Minecart).len(),
             6 * 36
         );
+    }
+
+    #[test]
+    fn a_cart_draws_the_chest_of_its_custom_tile_with_its_own_sheet() {
+        use umicraft_protocol::packets::play::metadata::WatchedObject;
+        use umicraft_protocol::packets::play::Metadata;
+
+        for (block, sheet) in [
+            (54_i32, TextureSlot::Chest),
+            (146, TextureSlot::ChestTrapped),
+            (130, TextureSlot::ChestEnder),
+        ] {
+            let mut cart = at(EntityKind::Minecart, 0.0, 0.0);
+            cart.meta.apply(
+                EntityKind::Minecart,
+                &Metadata {
+                    objects: vec![
+                        WatchedObject {
+                            type_id: 2,
+                            index: 20,
+                            value: block.to_be_bytes().to_vec(),
+                        },
+                        WatchedObject {
+                            type_id: 0,
+                            index: 22,
+                            value: vec![1],
+                        },
+                    ],
+                },
+            );
+            assert!(!vertices(&cart, sheet).is_empty(), "{block}");
+        }
     }
 
     #[test]
@@ -318,6 +406,7 @@ mod tests {
                 amplitude,
                 direction: 1,
                 damage,
+                cart: CartMeta::default(),
             };
             ent
         };
@@ -333,6 +422,7 @@ mod tests {
             amplitude: 10,
             direction: -1,
             damage: 20.0,
+            cart: CartMeta::default(),
         };
         assert!((wobble(&other) + rolled).abs() < 1e-4);
         // The boat is turned by it.
@@ -401,6 +491,14 @@ mod tests {
                 cart
             },
             place(4, EntityKind::Minecart, 3.2, 90.0, 30.0),
+            // A player seated in the second boat (`rider_feet`: 0.3 and 0.35
+            // down, 0.4 along the boat's yaw).
+            {
+                let mut rider = place(20, EntityKind::Player, -0.8, 0.0, 0.0);
+                rider.position += Vec3::new(0.0, -0.65, 0.4);
+                rider.riding = true;
+                rider
+            },
             place(5, EntityKind::EnderCrystal, 5.2, 0.0, 0.0),
         ];
         // Orbs of growing value, a few ticks apart in colour.

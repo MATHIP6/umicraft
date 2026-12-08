@@ -19,6 +19,7 @@ use super::surface::{
 };
 use super::textures::{create_font_bind_group, create_terrain_bind_group};
 use super::Renderer;
+use super::{indirect, submit, uploads};
 use super::{DEFAULT_MIPMAP_LEVELS, OVERLAY_MIN_BYTES};
 use crate::adapter::AdapterSummary;
 use crate::batch_buffer::BatchBuffer;
@@ -27,6 +28,7 @@ use crate::cave_graph::CaveGraph;
 use crate::chunk_pass::{cutout_layers, QuadIndices};
 use crate::clouds::CloudRenderer;
 use crate::dynamic_blocks::MovingBlocksPass;
+use crate::dynamic_lights::DynamicLightSet;
 use crate::entity_mask::EntityMaskRenderer;
 use crate::entity_pass::EntityRenderer;
 use crate::environment::RenderEnvironment;
@@ -35,6 +37,7 @@ use crate::frame_pacing::FramePacingTracker;
 use crate::gpu_timer::{DrawCallStats, GpuTimer};
 use crate::hires_blocks::HiresBlocks;
 use crate::items::{DynamicMesh, GlintPass, IconAtlas, WorldGlint};
+use crate::layer_set::LayerSet;
 use crate::lightmap::TorchFlicker;
 use crate::mod_world::ModWorldRenderer;
 use crate::motion_blur::MotionBlur;
@@ -49,6 +52,10 @@ use crate::sky::SkyRenderer;
 use crate::texture::{fallback_texture_data, TEXTURE_SIZE};
 use crate::ui_pass::{self, UiPass};
 use crate::weather::WeatherRenderer;
+
+/// Bytes of one page of the chunk vertex arena: about 1.5 M vertices, the
+/// opaque geometry of a few hundred columns (perf 3, P3-2b).
+const ARENA_PAGE_BYTES: u64 = 64 << 20;
 
 impl Renderer {
     /// Creates a renderer that presents to `window`.
@@ -132,11 +139,27 @@ impl Renderer {
     pub fn new_offscreen(width: u32, height: u32) -> Result<Self, RenderError> {
         let width = width.max(1);
         let height = height.max(1);
-        // From the environment, so `WGPU_BACKEND` picks the backend here as it
-        // does for the window.
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let adapter = request_adapter(&instance, None)?;
+        // Direct3D 12 on Windows, as the window uses: the Vulkan driver of
+        // Intel's integrated GPUs (igvk64.dll) crashes the process here, so
+        // `--bench-scene` and the screenshots died without a word on a UHD
+        // 610. Every backend when no Direct3D 12 adapter answers. The
+        // environment still wins: `WGPU_BACKEND` picks the backend.
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        if cfg!(windows) {
+            descriptor.backends = wgpu::Backends::DX12;
+        }
+        let instance = wgpu::Instance::new(descriptor.with_env());
+        let (instance, adapter) = match request_adapter(&instance, None) {
+            Ok(adapter) => (instance, adapter),
+            Err(_) if cfg!(windows) => {
+                let instance = wgpu::Instance::new(
+                    wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
+                );
+                let adapter = request_adapter(&instance, None)?;
+                (instance, adapter)
+            }
+            Err(error) => return Err(error),
+        };
         let (device, queue) = request_device(&adapter)?;
         Self::create(
             instance,
@@ -319,6 +342,10 @@ impl Renderer {
         let mod_world = ModWorldRenderer::new(&device, &camera_layout, format);
         let entity_mask =
             EntityMaskRenderer::new(&device, &camera_layout, entity_renderer.texture_layout());
+        let region_lines = [
+            LineRenderer::new(&device, &camera_layout, format, MAX_DEBUG_LINES),
+            LineRenderer::through(&device, &camera_layout, format, MAX_DEBUG_LINES),
+        ];
         let weather = WeatherRenderer::new(&device, &queue, &camera_layout, format);
         let particles = ParticleRenderer::new(&device, &queue, &terrain_layout, format);
         let screen = ScreenRenderer::new(&device, &queue, &terrain_layout, format);
@@ -382,6 +409,9 @@ impl Renderer {
         let world_glint = WorldGlint::new(&device, &terrain_layout, format);
 
         let gpu_timer = GpuTimer::new(&device, &queue);
+        let uploads = std::sync::Mutex::new(uploads::Uploads::new(&device));
+        let arena = crate::arena::VertexArena::new(&device, ARENA_PAGE_BYTES);
+        let translucent_arena = crate::arena::VertexArena::new(&device, ARENA_PAGE_BYTES);
         Ok(Self {
             adapter,
             gpu_timer,
@@ -392,7 +422,7 @@ impl Renderer {
             capture_requested: false,
             captured: None,
             device,
-            queue,
+            queue: submit::SubmitQueue::new(queue, submit::SubmitQueue::threaded_from_env()),
             width,
             height,
             depth_view,
@@ -408,11 +438,21 @@ impl Renderer {
                 (TEXTURE_SIZE * TEXTURE_SIZE * 4) as usize,
             ),
             cutout: cutout_layers(&block_data, (TEXTURE_SIZE * TEXTURE_SIZE * 4) as usize),
+            atlas_cutout: cutout_layers(&block_data, (TEXTURE_SIZE * TEXTURE_SIZE * 4) as usize),
+            opaque_layers: Vec::new(),
             cutout_epoch: 0,
             cave_graph: CaveGraph::default(),
             cave_culling: true,
+            face_culling: true,
+            cave_changed: Vec::new(),
+            uploads,
+            arena,
+            translucent_arena,
+            indirect: Default::default(),
+            multi_draw: indirect::multi_draw_from_env(),
             chunks_version: 0,
             visible_key: None,
+            visible_layers: LayerSet::default(),
             chunk_scratch: Vec::new(),
             terrain_transparent_pipeline,
             crack_pipeline,
@@ -435,6 +475,8 @@ impl Renderer {
             clouds,
             cloud_ticks: 0.0,
             torch_flicker: TorchFlicker::new(),
+            custom_lightmaps: None,
+            dynamic_lights: DynamicLightSet::default(),
             weather,
             particles,
             particle_sprites: Vec::new(),
@@ -485,6 +527,10 @@ impl Renderer {
             debug_lines,
             mod_world,
             entity_mask,
+            region_lines,
+            region: None,
+            region_width: 0.0,
+            region_through: false,
             scene_blur,
             motion_blur: MotionBlur::new(format),
             background_blur: false,
@@ -503,6 +549,9 @@ impl Renderer {
             last_draw_calls: std::cell::Cell::new(DrawCallStats::default()),
             last_present_us: std::cell::Cell::new(0),
             frame_pacing: FramePacingTracker::new(),
+            timer_awaits_submit: false,
+            pending_present: None,
+            previous_submission: None,
         })
     }
 }

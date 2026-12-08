@@ -414,6 +414,19 @@ impl UiPass {
                     );
                     self.push_polygon(points, *color, atlas);
                 }
+                DrawCommand::RoundedRing {
+                    rect,
+                    radius,
+                    width,
+                    color,
+                } => {
+                    self.flush_batch_if_needed(
+                        UiBatchKind::Font,
+                        &mut current_kind,
+                        &mut batch_start,
+                    );
+                    self.push_rounded_ring(*rect, (*radius, *width), *color, atlas);
+                }
                 DrawCommand::VerticalGradient { rect, top, bottom } => {
                     self.flush_batch_if_needed(
                         UiBatchKind::Font,
@@ -753,6 +766,61 @@ impl UiPass {
         }
     }
 
+    /// Tessellates the stroke of a rounded rectangle: a band `width` pixels
+    /// thick inwards from the edge, with a one-pixel antialiasing ramp on both
+    /// of its sides, so the inside of the shape is left alone. A stroke
+    /// thinner than a pixel is drawn one pixel thick, as faint as it is thin.
+    fn push_rounded_ring(
+        &mut self,
+        rect: Rect,
+        (radius, width): (f32, f32),
+        color: [f32; 4],
+        atlas: &FontAtlas,
+    ) {
+        let (Some(rect), Some(clip)) = (drawable(rect), self.clip) else {
+            return;
+        };
+        if width.is_nan() || width <= 0.0 {
+            return;
+        }
+        let shape = RoundedShape::new(rect, radius);
+        let uv = white_texel_uv(atlas);
+        let edge = -FRINGE;
+        let band = -(width.max(2.0 * FRINGE)) + FRINGE;
+        let vertex = |index: usize, offset: f32, opaque: bool| {
+            let position = shape.outline_point(index, offset);
+            if opaque {
+                FringeVertex::opaque_at(position)
+            } else {
+                FringeVertex::clear_at(position)
+            }
+        };
+        let count = shape.outline_len();
+        for index in 0..count {
+            let next = (index + 1) % count;
+            let rows = [
+                (FRINGE, false),
+                (edge, true),
+                (band, true),
+                (band - 2.0 * FRINGE, false),
+            ];
+            for pair in rows.windows(2) {
+                let (from, to) = (pair[0], pair[1]);
+                self.emit_polygon(
+                    &[
+                        vertex(index, from.0, from.1),
+                        vertex(index, to.0, to.1),
+                        vertex(next, to.0, to.1),
+                        vertex(next, from.0, from.1),
+                    ],
+                    color,
+                    uv,
+                    clip,
+                );
+            }
+        }
+    }
+
     /// Clips the convex `corners` to `clip` and appends the result as a
     /// triangle fan, scaling the alpha of `color` by each vertex.
     fn emit_polygon(
@@ -848,8 +916,9 @@ impl UiPass {
                 continue;
             };
             let quad = glyph_quad(cursor, glyph, atlas, scale);
-            if style.rotation != 0.0 {
-                self.push_turned_glyph(quad, (position, style.rotation), glyph, color, clip);
+            if style.rotation != 0.0 || style.italic {
+                let corners = glyph_corners(quad, style, position);
+                self.push_corner_glyph(corners, glyph, color, clip);
                 cursor[0] += glyph.pen.trunc() * scale;
                 continue;
             }
@@ -868,18 +937,16 @@ impl UiPass {
         }
     }
 
-    /// A glyph of turned text: its quad turned around the text origin. The
+    /// A glyph of turned or sheared text, given by its four corners. The
     /// clip only culls glyphs whose bounding box is outside it; a glyph that
     /// straddles the clip edge is drawn whole.
-    fn push_turned_glyph(
+    fn push_corner_glyph(
         &mut self,
-        quad: Rect,
-        (origin, radians): ([f32; 2], f32),
+        corners: [[f32; 2]; 4],
         glyph: &Glyph,
         color: [f32; 4],
         clip: Rect,
     ) {
-        let corners = turned_corners(quad, origin, radians);
         let xs = corners.map(|c| c[0]);
         let ys = corners.map(|c| c[1]);
         let low = |v: [f32; 4]| v.into_iter().fold(f32::INFINITY, f32::min);
@@ -1123,15 +1190,19 @@ fn glyph_quad(cursor: [f32; 2], glyph: &Glyph, atlas: &FontAtlas, scale: f32) ->
     )
 }
 
-/// The corners of `quad` (top-left first, clockwise) turned by `radians`
-/// around `origin`.
-fn turned_corners(quad: Rect, origin: [f32; 2], radians: f32) -> [[f32; 2]; 4] {
-    let (sin, cos) = radians.sin_cos();
+/// The corners of a glyph `quad` (top-left first, clockwise) after the
+/// italic shear and the turn of `style` around `origin`.
+///
+/// Source: `FontRenderer.renderChar` moves the top corners one unit right and
+/// the bottom corners one unit left for an italic glyph.
+fn glyph_corners(quad: Rect, style: &TextStyle, origin: [f32; 2]) -> [[f32; 2]; 4] {
+    let shear = if style.italic { style.scale } else { 0.0 };
+    let (sin, cos) = style.rotation.sin_cos();
     [
-        [quad.x, quad.y],
-        [quad.right(), quad.y],
-        [quad.right(), quad.bottom()],
-        [quad.x, quad.bottom()],
+        [quad.x + shear, quad.y],
+        [quad.right() + shear, quad.y],
+        [quad.right() - shear, quad.bottom()],
+        [quad.x - shear, quad.bottom()],
     ]
     .map(|[x, y]| {
         let (dx, dy) = (x - origin[0], y - origin[1]);
@@ -1175,11 +1246,46 @@ mod tests {
     #[test]
     fn a_quarter_turn_swaps_the_axes_of_a_quad() {
         let quad = umicraft_ui::Rect::new(10.0, 10.0, 8.0, 4.0);
-        let corners = turned_corners(quad, [10.0, 10.0], std::f32::consts::FRAC_PI_2);
+        let style = TextStyle::new(1.0, COLOR).rotated(std::f32::consts::FRAC_PI_2);
+        let corners = glyph_corners(quad, &style, [10.0, 10.0]);
         // The top-right corner (+8, 0) goes to (0, +8): text turned
         // clockwise on a y-down screen runs downwards.
         assert!((corners[1][0] - 10.0).abs() < 1e-4 && (corners[1][1] - 18.0).abs() < 1e-4);
         assert!((corners[3][0] - 6.0).abs() < 1e-4 && (corners[3][1] - 10.0).abs() < 1e-4);
+    }
+
+    /// `FontRenderer.renderChar`: an italic glyph leans right, the top edge
+    /// one unit right and the bottom edge one unit left of an upright one.
+    #[test]
+    fn an_italic_glyph_leans_one_unit_each_way() {
+        let quad = umicraft_ui::Rect::new(10.0, 10.0, 8.0, 8.0);
+        let style = TextStyle::new(2.0, COLOR).with_italic(true);
+        let corners = glyph_corners(quad, &style, [10.0, 10.0]);
+        assert_eq!(corners[0], [12.0, 10.0]);
+        assert_eq!(corners[1], [20.0, 10.0]);
+        assert_eq!(corners[2], [16.0, 18.0]);
+        assert_eq!(corners[3], [8.0, 18.0]);
+    }
+
+    #[test]
+    fn italic_text_is_drawn_and_wider_than_upright_text() {
+        let span = |italic: bool| {
+            let mut list = DrawList::new();
+            let style = TextStyle::new(2.0, COLOR).with_italic(italic);
+            list.text([10.0, 40.0], "IIII", style);
+            let mut pass = UiPass::new(128, 128);
+            pass.rebuild(&list, &atlas());
+            let xs: Vec<f32> = pass
+                .overlay
+                .vertices()
+                .iter()
+                .map(|v| v.position[0])
+                .collect();
+            let low = xs.iter().copied().fold(f32::INFINITY, f32::min);
+            let high = xs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            high - low
+        };
+        assert!(span(true) > span(false));
     }
 
     #[test]
@@ -1777,6 +1883,49 @@ mod tests {
                 count: 180
             }]
         );
+    }
+
+    /// Regression: the border of a card was drawn as clipped strips, which left
+    /// the corners without an arc. The ring follows the rounded outline all the
+    /// way round and leaves the inside alone.
+    #[test]
+    fn a_rounded_ring_follows_the_corners_and_leaves_the_inside_empty() {
+        let mut list = DrawList::new();
+        list.rounded_ring(Rect::new(10.0, 10.0, 40.0, 30.0), 4.0, 1.0, COLOR);
+        let mut pass = UiPass::new(100, 100);
+        pass.rebuild(&list, &atlas());
+        // 20 outline points, three bands of two triangles each.
+        assert_eq!(pass.vertex_count(), 20 * 3 * 6);
+        // Signed distance to the rounded rectangle: every vertex is within the
+        // stroke and its ramps, none deeper inside.
+        let sdf = |[x, y]: [f32; 2]| {
+            let (cx, cy) = (30.0, 25.0);
+            let (qx, qy) = ((x - cx).abs() - (20.0 - 4.0), (y - cy).abs() - (15.0 - 4.0));
+            qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - 4.0
+        };
+        for vertex in pass.vertices() {
+            let distance = sdf(pixel(vertex.position));
+            assert!((-1.6..=0.6).contains(&distance), "{distance}");
+        }
+        // The arc of the top-left corner is there: a vertex on it, off both
+        // straight edges.
+        let on_arc = pass
+            .vertices()
+            .iter()
+            .map(|vertex| pixel(vertex.position))
+            .any(|[x, y]| {
+                x > 10.5 && x < 13.0 && y > 10.5 && y < 13.0 && (x - 14.0).hypot(y - 14.0) > 3.0
+            });
+        assert!(on_arc, "the corner has its arc");
+    }
+
+    #[test]
+    fn a_ring_without_width_draws_nothing() {
+        let mut list = DrawList::new();
+        list.rounded_ring(Rect::new(10.0, 10.0, 40.0, 30.0), 4.0, 0.0, COLOR);
+        let mut pass = UiPass::new(100, 100);
+        pass.rebuild(&list, &atlas());
+        assert_eq!(pass.vertex_count(), 0);
     }
 
     #[test]

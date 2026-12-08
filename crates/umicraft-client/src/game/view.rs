@@ -54,7 +54,8 @@ pub(super) fn debug_world(game: &Game) -> crate::debug::world::DebugWorld {
         return crate::debug::world::DebugWorld::default();
     };
     let feet = state.position();
-    crate::debug::world::collect(
+    let moved = state.interpolated(1.0).position - state.interpolated(0.0).position;
+    let mut facts = crate::debug::world::collect(
         world,
         &crate::debug::world::DebugInputs {
             loaded_entities: game.entities.len(),
@@ -63,7 +64,7 @@ pub(super) fn debug_world(game: &Game) -> crate::debug::world::DebugWorld {
             target: game.target().map(|hit| hit.block),
             // A client that has not seen the packet assumes normal.
             difficulty: game.server.difficulty().unwrap_or(2),
-            world_time: game.world_time,
+            world_time: game.clock.time(),
             tick_micros: game.metrics.last_tick_micros,
             net_event_micros: game.metrics.last_net_micros,
             input_processing_micros: game.metrics.last_input_processing_us,
@@ -76,7 +77,18 @@ pub(super) fn debug_world(game: &Game) -> crate::debug::world::DebugWorld {
             net_queue_depth: game.metrics.net_queue_len,
             dirty_chunks: game.dirty.len(),
         },
-    )
+    );
+    // 20 ticks per second.
+    facts.speed = moved.x.hypot(moved.z) * 20.0;
+    facts.dimension = Some(game.dimension);
+    facts.server_brand = game.server.server_brand().map(str::to_owned);
+    facts
+}
+
+/// The id of the biome at `position`, `None` without a loaded column.
+pub(super) fn biome_at(game: &Game, position: DVec3) -> Option<u8> {
+    let block = BlockPos::new(position.x.floor() as i32, 0, position.z.floor() as i32);
+    game.world.as_ref().and_then(|world| world.biome(block))
 }
 
 /// The base temperature of the biome at `position`, which the sky takes its

@@ -61,7 +61,7 @@ pub(crate) fn generate_chain(base: &[u8], width: u32, height: u32, levels: u32) 
                     ]
                 };
                 let block = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
-                next.extend_from_slice(&blend(&block, see_through, &table));
+                next.extend_from_slice(&blend(&block, see_through, table));
             }
         }
         chain.push(next);
@@ -148,8 +148,14 @@ fn has_see_through_texel(base: &[u8], checked: usize) -> bool {
 }
 
 /// `(float) Math.pow(value / 255.0F, 2.2)` for every byte value.
-fn gamma_table() -> [f32; 256] {
-    std::array::from_fn(|value| (f64::from(value as f32 / 255.0)).powf(GAMMA) as f32)
+/// `value ^ GAMMA` for every byte value, computed once: an animation tick
+/// builds nine mip chains, and 256 `powf` per chain cost more than the
+/// blending itself (perf 3, P3-1c).
+fn gamma_table() -> &'static [f32; 256] {
+    static TABLE: std::sync::LazyLock<[f32; 256]> = std::sync::LazyLock::new(|| {
+        std::array::from_fn(|value| (f64::from(value as f32 / 255.0)).powf(GAMMA) as f32)
+    });
+    &TABLE
 }
 
 /// `blendColors` for the four texels of one 2x2 block.
@@ -264,8 +270,8 @@ mod tests {
         let strong = [[0u8; 4], [0; 4], [0; 4], [255, 255, 255, 255]];
         let faint = [[0u8; 4], [0; 4], [0; 4], [255, 255, 255, 100]];
         let table = gamma_table();
-        assert_eq!(blend(&strong, true, &table)[3], 135);
-        assert_eq!(blend(&faint, true, &table)[3], 0);
+        assert_eq!(blend(&strong, true, table)[3], 135);
+        assert_eq!(blend(&faint, true, table)[3], 0);
     }
 
     #[test]

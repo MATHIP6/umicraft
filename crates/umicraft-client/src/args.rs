@@ -11,6 +11,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::options::RENDER_DISTANCE;
+
 /// The acceptance camera views for `--block-demo`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DemoView {
@@ -98,7 +100,7 @@ options:
   --username NAME --uuid UUID --accessToken TOKEN
                       launcher session: log in to online-mode servers
                       (also UMICRAFT_USERNAME, UMICRAFT_UUID, UMICRAFT_ACCESS_TOKEN)
-  --view-distance N   requested chunk view distance, 2-16 (default: 8)
+  --view-distance N   requested chunk view distance, 2-32 (default: 8)
   --screenshot PATH   render one offscreen PNG to PATH instead of opening a window
   --collect-secs N    world collection time for screenshots (default: 8)
   --headless          run a scripted session without a window and print a report
@@ -134,6 +136,15 @@ options:
   --bench-workers N   mesh workers of --bench-stream (default 0: automatic)
   --bench-stream      with --bench-scene: load the world as one burst of chunks
                       through the real mesh pool and report the frames meanwhile
+  --bench-flight      fly 192 blocks at 16 blocks/s over the --bench-scene world at
+                      --view-distance, chunks streamed in and out through the real
+                      mesh pool, and report frame times, lows, GPU time and draws
+  --bench-ab SWITCH   with --bench-flight: then compare SWITCH off and on in
+                      alternating blocks (B A A B) at the end of the flight;
+                      SWITCH: cave-culling, face-culling, multi-draw
+  --bench-pipelined   with --bench-flight: overlap each frame's CPU work with the
+                      previous frame's GPU work, as a game does, instead of
+                      waiting for the GPU after every frame
   --entity-demo       mesh and report the M8 acceptance entities (Steve, Alex,
                       Zombie, Cow, Item); no server or GPU unless --screenshot is given
   --mob NAME          render a single mob by name (e.g. creeper, zombie, cow, or 'list')
@@ -276,8 +287,16 @@ pub struct Args {
     /// Whether the benchmark loads its world as a burst of chunks through the
     /// real meshing pipeline and measures the frames meanwhile (F2-4).
     pub bench_stream: bool,
-    /// Mesh workers of `--bench-stream`; `0` is automatic.
+    /// Mesh workers of `--bench-stream` and `--bench-flight`; `0` is automatic.
     pub bench_workers: u8,
+    /// Whether the benchmark flies over the scene with chunks streamed in and
+    /// out (perf 3, P3-0a).
+    pub bench_flight: bool,
+    /// The renderer switch `--bench-ab` compares after the flight (P3-0b).
+    pub bench_ab: Option<crate::demos::bench_flight::BenchSwitch>,
+    /// Whether `--bench-flight` keeps one frame in flight on the GPU instead
+    /// of waiting for it after every frame.
+    pub bench_pipelined: bool,
     /// Whether the server-less M8 entity acceptance run is requested.
     pub entity_demo: bool,
     /// Specific mob name to view or screenshot in entity demo (e.g. "creeper", "cow").
@@ -382,6 +401,9 @@ impl Args {
         let mut bench_no_cave_culling = false;
         let mut bench_stream = false;
         let mut bench_workers = 0_u8;
+        let mut bench_flight = false;
+        let mut bench_ab = None;
+        let mut bench_pipelined = false;
         let mut entity_demo = false;
         let mut mob = None;
         let mut dump_mobs = None;
@@ -501,6 +523,31 @@ impl Args {
                     bench_stream = true;
                     index += 1;
                 }
+                "--bench-flight" => {
+                    bench_flight = true;
+                    bench_scene = true;
+                    index += 1;
+                }
+                "--bench-ab" => {
+                    let value = words.get(index + 1).ok_or_else(help)?;
+                    let switch =
+                        crate::demos::bench_flight::BenchSwitch::parse(value).ok_or_else(|| {
+                            format!(
+                                "--bench-ab takes one of: {}, got {value}\n{USAGE}",
+                                crate::demos::bench_flight::BenchSwitch::NAMES
+                            )
+                        })?;
+                    bench_ab = Some(switch);
+                    bench_flight = true;
+                    bench_scene = true;
+                    index += 2;
+                }
+                "--bench-pipelined" => {
+                    bench_pipelined = true;
+                    bench_flight = true;
+                    bench_scene = true;
+                    index += 1;
+                }
                 "--bench-no-cave-culling" => {
                     bench_no_cave_culling = true;
                     index += 1;
@@ -607,9 +654,11 @@ impl Args {
         if port == Some(0) {
             return Err(format!("port must be 1-65535\n{USAGE}"));
         }
-        if !(2..=16).contains(&view_distance) {
+        if !RENDER_DISTANCE.contains(&view_distance) {
             return Err(format!(
-                "--view-distance must be 2-16, got {view_distance}\n{USAGE}"
+                "--view-distance must be {}-{}, got {view_distance}\n{USAGE}",
+                RENDER_DISTANCE.start(),
+                RENDER_DISTANCE.end()
             ));
         }
         if !(0.2..=300.0).contains(&collect_secs) {
@@ -684,6 +733,9 @@ impl Args {
             bench_no_cave_culling,
             bench_stream,
             bench_workers,
+            bench_flight,
+            bench_ab,
+            bench_pipelined,
             entity_demo,
             mob,
             dump_mobs,
@@ -971,10 +1023,20 @@ mod tests {
     }
 
     #[test]
+    fn the_usage_names_the_range_of_the_render_distance_option() {
+        let range = format!("{}-{}", RENDER_DISTANCE.start(), RENDER_DISTANCE.end());
+        assert!(USAGE.contains(&format!("chunk view distance, {range}")));
+        let top = RENDER_DISTANCE.end().to_string();
+        assert!(Args::parse(&words(&["host", "25565", "--view-distance", &top])).is_ok());
+    }
+
+    #[test]
     fn rejects_bad_values() {
         assert!(Args::parse(&words(&["host", "0"])).is_err());
         assert!(Args::parse(&words(&["host", "70000"])).is_err());
         assert!(Args::parse(&words(&["host", "25565", "--view-distance", "1"])).is_err());
+        let past_the_end = (RENDER_DISTANCE.end() + 1).to_string();
+        assert!(Args::parse(&words(&["host", "25565", "--view-distance", &past_the_end])).is_err());
         assert!(Args::parse(&words(&["host", "25565", "--width", "0"])).is_err());
         assert!(Args::parse(&words(&["host", "25565", "--unknown"])).is_err());
         assert!(Args::parse(&words(&["host", "25565", "--name"])).is_err());
@@ -1100,6 +1162,30 @@ mod tests {
             Some(std::path::PathBuf::from("target/mobs"))
         );
         assert_eq!(args.mode(), Mode::EntityDemo);
+    }
+
+    #[test]
+    fn parses_the_bench_flight_and_its_ab_switch() {
+        let args = Args::parse(&words(&["--bench-flight", "--view-distance", "16"]))
+            .expect("the flight needs no server");
+        assert!(args.bench_flight && args.bench_scene);
+        assert_eq!((args.mode(), args.bench_ab), (Mode::BenchScene, None));
+
+        let args = Args::parse(&words(&["--bench-ab", "cave-culling"])).expect("a known switch");
+        assert!(args.bench_flight);
+        assert_eq!(
+            args.bench_ab,
+            Some(crate::demos::bench_flight::BenchSwitch::CaveCulling)
+        );
+        let args = Args::parse(&words(&["--bench-ab", "face-culling"])).expect("a known switch");
+        assert_eq!(
+            args.bench_ab,
+            Some(crate::demos::bench_flight::BenchSwitch::FaceCulling)
+        );
+        assert!(Args::parse(&words(&["--bench-ab", "warp-drive"])).is_err());
+        let args = Args::parse(&words(&["--bench-pipelined"])).expect("pipelined flight");
+        assert!(args.bench_pipelined && args.bench_flight);
+        assert!(Args::parse(&words(&["--bench-ab"])).is_err());
     }
 
     #[test]

@@ -12,24 +12,25 @@ use crate::modern::{TOGGLE_HEIGHT, TOGGLE_WIDTH};
 
 use super::color::{parse_hex, same_color, PRESETS};
 use super::motion::Motion;
-use super::style::{card_fill, hover_level, Paint};
+use super::ordered_list;
+use super::style::{bordered, hover_level, Paint, DIVIDER, ROW_DIVIDER, SURFACE_1, TOGGLE_SCALE};
 use super::view::{ModValue, SettingControl, SettingView};
 
 /// Height of one row, in GUI units.
-pub(super) const ROW_HEIGHT: f32 = 20.0;
+pub(super) const ROW_HEIGHT: f32 = 26.0;
 /// Space between two rows, in GUI units.
-const ROW_GAP: f32 = 2.0;
+const ROW_GAP: f32 = 0.0;
 /// Space between the row edge and its content.
-const PAD: f32 = 5.0;
+const PAD: f32 = 7.0;
 /// Width of the slider track.
-const SLIDER_WIDTH: f32 = 90.0;
+const SLIDER_WIDTH: f32 = 100.0;
 /// Width reserved for the value shown next to a slider.
-const VALUE_WIDTH: f32 = 22.0;
+const VALUE_WIDTH: f32 = 26.0;
 /// Width of the button that cycles through the options of a choice.
 const CHOICE_WIDTH: f32 = 84.0;
 /// Edge of a color swatch and the space between two.
-const SWATCH: f32 = 9.0;
-const SWATCH_GAP: f32 = 2.0;
+const SWATCH: f32 = 11.0;
+const SWATCH_GAP: f32 = 3.0;
 
 /// The digits after the point needed to show multiples of `step`, at most 3.
 fn decimals(step: f32) -> usize {
@@ -44,6 +45,18 @@ fn decimals(step: f32) -> usize {
 /// A slider value as text, with the digits its step needs.
 pub(super) fn format_value(value: f32, step: f32) -> String {
     format!("{value:.*}", decimals(step))
+}
+
+/// The rows `settings` take: one each, plus one per item of an ordered list
+/// under its title.
+pub(super) fn row_count(settings: &[SettingView]) -> usize {
+    settings
+        .iter()
+        .map(|setting| match &setting.control {
+            SettingControl::List { rows, .. } => 1 + rows.len(),
+            _ => 1,
+        })
+        .sum()
 }
 
 /// Height of `count` rows with the gaps between them, in GUI units.
@@ -68,7 +81,7 @@ pub(super) fn row_rect(area: Rect, scale: f32, index: usize) -> Rect {
 
 /// A rectangle `width` x `height` GUI units, ending at the right padding of
 /// `row` and centred on it vertically, at `shift` GUI units left of that end.
-fn at_right(row: Rect, scale: f32, (width, height): (f32, f32), shift: f32) -> Rect {
+pub(super) fn at_right(row: Rect, scale: f32, (width, height): (f32, f32), shift: f32) -> Rect {
     Rect::new(
         row.right() - (PAD + shift + width) * scale,
         row.y + (row.height - height * scale) * 0.5,
@@ -79,7 +92,12 @@ fn at_right(row: Rect, scale: f32, (width, height): (f32, f32), shift: f32) -> R
 
 /// The switch of a toggle row.
 pub(super) fn toggle_track(row: Rect, scale: f32) -> Rect {
-    at_right(row, scale, (TOGGLE_WIDTH, TOGGLE_HEIGHT), 0.0)
+    at_right(
+        row,
+        scale,
+        (TOGGLE_WIDTH * TOGGLE_SCALE, TOGGLE_HEIGHT * TOGGLE_SCALE),
+        0.0,
+    )
 }
 
 /// The track of a slider row, left of its value.
@@ -124,20 +142,36 @@ pub(super) fn settings_panel(
         ..area
     };
     ui.push_clip(area);
-    for (index, setting) in settings.iter().enumerate() {
-        let mut row = row_rect(top, paint.scale, index);
-        // The rows come in one after the other, rising into place.
-        let (opacity, rise) = motion.row(index);
-        row.y += rise * paint.scale;
-        if row.bottom() < area.y || row.y > area.bottom() {
-            continue;
-        }
-        ui.draw().set_opacity(opacity);
-        ui.draw()
-            .rounded_rect(row, theme::RADIUS * paint.scale, card_fill(0.0));
+    let group = Rect {
+        height: content_height(row_count(settings)) * paint.scale,
+        ..top
+    };
+    let group_colors = (SURFACE_1, DIVIDER);
+    bordered(ui, group, 6.0 * paint.scale, group_colors);
+    let mut index = 0;
+    for setting in settings {
         ui.push_id(&setting.key);
         let key = format!("set/{mod_id}/{}", setting.key);
-        let value = control(ui, paint, row, setting, (drag, (&key, &mut *motion)));
+        let mut value = None;
+        if let Some(row) = enter_row(ui, paint, (area, top), (index, &*motion)) {
+            value = control(ui, paint, row, setting, (drag, (&key, &mut *motion)));
+        }
+        index += 1;
+        if let SettingControl::List { columns, rows } = &setting.control {
+            for (at, item) in rows.iter().enumerate() {
+                if let Some(row) = enter_row(ui, paint, (area, top), (index, &*motion)) {
+                    ui.push_id(&item.id);
+                    let key = format!("{key}/{}", item.id);
+                    let list = (columns, rows.as_slice(), at);
+                    let edited = ordered_list::row(ui, paint, row, list, (&key, &mut *motion));
+                    value = edited
+                        .map(|rows| RowEdit::Set(ModValue::List(rows)))
+                        .or(value);
+                    ui.pop_id();
+                }
+                index += 1;
+            }
+        }
         ui.pop_id();
         if let Some(value) = value {
             changed = Some((setting.key.clone(), value));
@@ -146,6 +180,34 @@ pub(super) fn settings_panel(
     ui.draw().set_opacity(motion.panel_opacity());
     ui.pop_clip();
     changed
+}
+
+/// Starts row number `index`: its entrance and the line above it. `None` when
+/// it is out of `area`.
+fn enter_row(
+    ui: &mut Ui,
+    paint: Paint<'_>,
+    (area, top): (Rect, Rect),
+    (index, motion): (usize, &Motion),
+) -> Option<Rect> {
+    let mut row = row_rect(top, paint.scale, index);
+    // The rows come in one after the other, rising into place.
+    let (opacity, rise) = motion.row(index);
+    row.y += rise * paint.scale;
+    if row.bottom() < area.y || row.y > area.bottom() {
+        return None;
+    }
+    ui.draw().set_opacity(opacity);
+    if index > 0 {
+        let line = Rect::new(
+            row.x + PAD * paint.scale,
+            row.y,
+            row.width - 2.0 * PAD * paint.scale,
+            1.0,
+        );
+        ui.draw().rect(line, ROW_DIVIDER);
+    }
+    Some(row)
 }
 
 /// Draws the label and the control of one row.
@@ -216,6 +278,11 @@ fn control(
                 .clicked;
             clicked.then_some(RowEdit::Press)
         }
+        // The title of the list; its items have their own rows below.
+        SettingControl::List { .. } => {
+            paint.text(ui, &setting.label, (left, middle), label);
+            None
+        }
     }
 }
 
@@ -234,10 +301,10 @@ fn swatches(ui: &mut Ui, paint: Paint<'_>, row: Rect, current: &str) -> Option<M
                 rect.width + 2.0 * scale,
                 rect.height + 2.0 * scale,
             );
-            ui.draw().rounded_rect(ring, 2.0 * scale, theme::TEXT);
+            ui.draw().rounded_rect(ring, 3.0 * scale, theme::ACCENT);
         }
         let fill = parse_hex(preset).unwrap_or(theme::TEXT);
-        ui.draw().rounded_rect(rect, 1.5 * scale, fill);
+        ui.draw().rounded_rect(rect, 2.0 * scale, fill);
         if response.clicked {
             ui.note_button_press();
             picked = Some(ModValue::Text((*preset).to_owned()));

@@ -20,7 +20,7 @@ use crate::error::AssetsResult;
 use crate::http::{Endpoints, HttpClient};
 use crate::install::OfficialInstall;
 use crate::manifest::VersionManifest;
-use crate::objects::{AssetIndex, Downloader, FetchMode, FetchReport};
+use crate::objects::{AssetIndex, Downloader, FetchMode, FetchReport, OFFICIAL_INDEX_SHA1};
 use crate::progress::Progress;
 
 /// Target version required by Umicraft.
@@ -102,6 +102,35 @@ pub fn find_existing_jar(cache: &AssetCache) -> Option<ClientJar> {
     None
 }
 
+/// Whether every object of the 1.8 asset index is already on this machine, in the
+/// Umicraft `cache` or in the official installation `install`.
+///
+/// Together with [`find_existing_jar`] this tells whether [`run_setup`] has
+/// anything left to download, without touching the network. Only the presence
+/// of each object is checked; their hashes are checked when they are read.
+#[must_use]
+pub fn objects_complete(cache: &AssetCache, install: Option<&OfficialInstall>) -> bool {
+    let in_cache = AssetIndex::load_cached(cache).is_some_and(|index| {
+        index
+            .entries()
+            .iter()
+            .all(|(_, object)| cache.has_object(&object.hash))
+    });
+    in_cache
+        || install.is_some_and(|install| {
+            install
+                .read_index(OFFICIAL_INDEX_SHA1)
+                .ok()
+                .and_then(|bytes| AssetIndex::parse(&bytes).ok())
+                .is_some_and(|index| {
+                    index
+                        .entries()
+                        .iter()
+                        .all(|(_, object)| install.object_path(&object.hash).is_some())
+                })
+        })
+}
+
 /// Orchestrates the complete asset download flow to `cache`.
 ///
 /// Progress updates are reported via `progress`, and stage changes are reported
@@ -160,4 +189,56 @@ where
 
     on_step(SetupStep::Completed);
     Ok((jar, report))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_cache(name: &str) -> AssetCache {
+        let root = std::env::temp_dir().join(format!(
+            "umicraft-objects-complete-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let cache = AssetCache::new(root);
+        cache.ensure_dirs().unwrap_or_else(|e| panic!("{e}"));
+        cache
+    }
+
+    const HASH_A: &str = "aa00000000000000000000000000000000000001";
+    const HASH_B: &str = "bb00000000000000000000000000000000000002";
+
+    #[test]
+    fn objects_complete_needs_every_object_of_the_cached_index() {
+        let cache = temp_cache("cache");
+        assert!(!objects_complete(&cache, None), "no index yet");
+
+        let index = format!(
+            r#"{{"objects":{{"a":{{"hash":"{HASH_A}","size":1}},"b":{{"hash":"{HASH_B}","size":1}}}}}}"#
+        );
+        std::fs::write(cache.indexes_dir().join("1.8.json"), index)
+            .unwrap_or_else(|e| panic!("{e}"));
+        cache
+            .store_object(HASH_A, b"a")
+            .unwrap_or_else(|e| panic!("{e}"));
+        let partial = objects_complete(&cache, None);
+        cache
+            .store_object(HASH_B, b"b")
+            .unwrap_or_else(|e| panic!("{e}"));
+        let complete = objects_complete(&cache, None);
+        let _ = std::fs::remove_dir_all(cache.root());
+
+        assert!(!partial, "one object is missing");
+        assert!(complete);
+    }
+
+    #[test]
+    fn an_official_install_without_the_index_is_not_complete() {
+        let cache = temp_cache("official");
+        let install = OfficialInstall::new(cache.root().join(".minecraft"));
+        let complete = objects_complete(&cache, Some(&install));
+        let _ = std::fs::remove_dir_all(cache.root());
+        assert!(!complete);
+    }
 }

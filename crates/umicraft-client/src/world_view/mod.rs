@@ -23,7 +23,7 @@
 
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use umicraft_game::entity::EntityFrameData;
 use umicraft_game::inventory::WindowView;
@@ -33,11 +33,13 @@ use umicraft_game::server::block_entities::SignTable;
 use umicraft_game::server::chest_lids::ChestLids;
 use umicraft_game::server::maps::MapStore;
 use umicraft_game::sound::cue::SoundCue;
+use umicraft_game::sound::looping::LoopingSound;
 use umicraft_mesh::{BlockEntityRef, Vertex};
 use umicraft_render::{HudState, OutlineBox};
 use umicraft_ui::menus::ConnectStage;
 use umicraft_world::{ChunkMap, LightLevel};
 
+use crate::debug::lagometer::Lagometer;
 use crate::error::ClientError;
 use crate::game::{ChunkEvent, GameStatus, RenderEvent, TextScreenRequest};
 use crate::meshing::pool::MeshPool;
@@ -55,12 +57,13 @@ mod meshing;
 mod pacing;
 mod scene;
 mod session;
+mod stillness;
 #[cfg(test)]
 mod tests;
 mod view;
 
 pub use meshing::MeshTarget;
-use meshing::UPLOAD_BUDGET_BYTES;
+use meshing::UPLOAD_BUDGET;
 pub use pacing::{SnapshotPacingStats, SnapshotPacingTracker};
 use view::View;
 
@@ -74,8 +77,17 @@ pub struct WorldView {
     /// The chunks waiting for a free mesh worker, nearest first, and the ones
     /// with a job in flight for the current generation.
     queue: MeshQueue,
-    /// The vertex bytes [`WorldView::collect`] uploads per call, at most.
-    upload_budget: usize,
+    /// How long [`WorldView::collect`] uploads per call, at most (one mesh at
+    /// least).
+    upload_budget: Duration,
+    /// Whether a still player gets a larger budget (Dynamic Updates).
+    dynamic_updates: bool,
+    /// When the camera last moved or turned.
+    stillness: stillness::Stillness,
+    /// The frame, sync and upload timers of the Lagometer.
+    lagometer: Lagometer,
+    /// How many meshes the last sync uploaded.
+    meshes_uploaded: usize,
     /// A fixed limit of jobs in flight, for tests; `None` derives it from the
     /// workers.
     max_in_flight: Option<usize>,
@@ -88,6 +100,8 @@ pub struct WorldView {
     /// Monotonically incremented each time `hud` is updated or cleared, so the
     /// render thread can skip cloning `HudState` on unchanged frames.
     hud_revision: u64,
+    /// The lines of the WorldEdit selection, as the game thread last sent them.
+    selection_lines: Option<Arc<[umicraft_render::DebugLine]>>,
     window_view: WindowView,
     /// The newest creative screen snapshot, once one was published.
     creative: Option<CreativeView>,
@@ -124,6 +138,8 @@ pub struct WorldView {
     pack_requests: Vec<ServerPackRequest>,
     /// The body of the local player in the newest frame.
     local_body: Option<Arc<EntityFrameData>>,
+    /// The looping sounds of the newest frame.
+    loops: Arc<[LoopingSound]>,
     /// The light at the eye of the local player in the latest frame.
     hand_light: LightLevel,
     /// Selection outline boxes from the latest frame.
@@ -170,12 +186,17 @@ impl WorldView {
             pool: MeshPool::new(worker_count, terrain)?,
             generation: 0,
             queue: MeshQueue::default(),
-            upload_budget: UPLOAD_BUDGET_BYTES,
+            upload_budget: UPLOAD_BUDGET,
+            dynamic_updates: false,
+            stillness: stillness::Stillness::default(),
+            lagometer: Lagometer::default(),
+            meshes_uploaded: 0,
             max_in_flight: None,
             faces: ChunkMap::default(),
             block_entities: ChunkMap::default(),
             hud: HudState::default(),
             hud_revision: 1,
+            selection_lines: None,
             window_view: empty_window_view(),
             creative: None,
             status: GameStatus::default(),
@@ -193,6 +214,7 @@ impl WorldView {
             mod_local: None,
             mod_hand: None,
             local_body: None,
+            loops: Arc::from([]),
             text_request: None,
             pack_requests: Vec::new(),
             hand_light: LightLevel::FULL_SKY,
@@ -221,6 +243,7 @@ impl WorldView {
         target: &mut impl MeshTarget,
     ) {
         umicraft_core::profile_scope!("WorldView::sync");
+        let started = Instant::now();
         let mut frame_events = 0;
         while let Ok(event) = frames.try_recv() {
             if matches!(event, RenderEvent::Frame(_)) {
@@ -246,6 +269,12 @@ impl WorldView {
         // in a later one, after any reset this call applied.
         self.collect(target);
         self.dispatch();
+        self.lagometer.sync.push(started.elapsed());
+    }
+
+    /// Records the duration of the frame that just ended for the Lagometer.
+    pub fn note_frame(&mut self, elapsed: Duration) {
+        self.lagometer.frame.push(elapsed);
     }
 
     fn apply(&mut self, event: RenderEvent, target: &mut impl MeshTarget) {
@@ -257,6 +286,7 @@ impl WorldView {
                 self.mod_local.clone_from(&frame.mod_local);
                 self.mod_hand = frame.mod_hand;
                 self.local_body = Some(Arc::clone(&frame.local_body));
+                self.loops = Arc::clone(&frame.loops);
                 self.hand_light = frame.hand_light;
                 self.selection = Arc::clone(&frame.selection);
                 self.maps = Arc::clone(&frame.maps);
@@ -275,6 +305,7 @@ impl WorldView {
             }
             RenderEvent::LookSlot(slot) => self.view.look_slot = Some(slot),
             RenderEvent::Sounds(cues) => self.sounds.extend(cues),
+            RenderEvent::Selection(lines) => self.selection_lines = Some(lines),
             RenderEvent::Hud(hud) => {
                 self.hud = *hud;
                 self.hud_revision = self.hud_revision.wrapping_add(1);
@@ -311,6 +342,24 @@ impl WorldView {
         }
     }
 
+    /// The lines of the WorldEdit selection, if the game thread sent any.
+    #[must_use]
+    pub fn region(&self) -> Option<&Arc<[umicraft_render::DebugLine]>> {
+        self.selection_lines.as_ref()
+    }
+
+    /// Sets how long one frame uploads chunk meshes at most: the Chunk
+    /// Updates option (ADR-0089, phase 3; a time since perf 3 P3-4c).
+    pub fn set_upload_budget(&mut self, budget: Duration) {
+        self.upload_budget = budget;
+    }
+
+    /// Turns the Dynamic Updates option on or off: a player who stands still
+    /// gets a larger upload budget.
+    pub fn set_dynamic_updates(&mut self, enabled: bool) {
+        self.dynamic_updates = enabled;
+    }
+
     /// Forgets everything of a finished session: the meshes, the camera
     /// history, the HUD, the inventory, the statistics and the end reason.
     /// The mesh workers and the terrain stay, so the next session starts
@@ -322,6 +371,7 @@ impl WorldView {
         self.hud_revision = self.hud_revision.wrapping_add(1);
         self.window_view = empty_window_view();
         self.creative = None;
+        self.selection_lines = None;
         self.status = GameStatus::default();
         self.stats.clear();
         self.stats_loading = false;
@@ -331,6 +381,7 @@ impl WorldView {
         self.connect_stage = ConnectStage::Connecting;
         self.frames = 0;
         self.local_body = None;
+        self.loops = Arc::from([]);
         self.text_request = None;
         self.pack_requests.clear();
         self.hand_light = LightLevel::FULL_SKY;

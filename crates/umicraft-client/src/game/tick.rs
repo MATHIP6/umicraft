@@ -6,6 +6,7 @@ use std::sync::mpsc::SyncSender;
 use std::time::Instant;
 
 use umicraft_game::collision::{boat_box, WithEntities, WithMovingBlocks};
+use umicraft_game::entity::boat::RiderInput;
 use umicraft_game::entity::{EntityId, EntityKind};
 use umicraft_game::gamemode::GameMode;
 use umicraft_game::input::RawInput;
@@ -23,11 +24,15 @@ use super::actions::use_item::run_use;
 use super::body::follow_body;
 use super::combat;
 use super::commands::{command_of, CommandQueue};
+use super::game_loop::handle_event;
 use super::hud::tick_hud_view;
 use super::messages::{ChunkEvent, RenderEvent};
 use super::mod_world::lend;
 use super::movement::report_movement;
-use super::particles::{spawn_ambient_particles, spawn_local_crumbs, spawn_mob_particles};
+use super::particles::{
+    spawn_ambient_particles, spawn_impact_particles, spawn_local_crumbs, spawn_mob_particles,
+    spawn_spawner_particles,
+};
 use super::publish::{
     publish_chunks, publish_frame, publish_sounds, publish_status, publish_text_screens,
 };
@@ -78,6 +83,38 @@ pub(super) fn gather_solid_entities(game: &mut Game) {
     );
 }
 
+/// Runs the boats the client drives (MCP `EntityBoat.onUpdate` while not
+/// `isBoatEmpty`): the one the local player rides takes its keys. They bump
+/// into the other boats and the moving blocks, not into each other.
+fn drive_boats(game: &mut Game, intent: &InputIntent) {
+    let Some(world) = game.world.as_ref() else {
+        return;
+    };
+    let rider = game.vehicle.map(|_| RiderInput {
+        forward: intent.forward,
+        strafe: intent.strafe,
+        yaw: intent.yaw,
+    });
+    game.boat_obstacles.clear();
+    game.boat_obstacles.extend(
+        game.entities
+            .entities()
+            .values()
+            .filter(|entity| entity.kind == EntityKind::Boat && !entity.boat.driven)
+            .map(|boat| boat_box(boat.position)),
+    );
+    game.entities.drive_boats(
+        rider,
+        &WithMovingBlocks {
+            world: &WithEntities {
+                world,
+                boxes: &game.boat_obstacles,
+            },
+            moving: game.server.moving_blocks(),
+        },
+    );
+}
+
 pub(super) fn apply_perspective_presses(game: &mut Game) {
     for _ in 0..std::mem::take(&mut game.controls.perspective_presses) {
         game.perspective = game.perspective.next();
@@ -96,12 +133,19 @@ pub(super) fn tick(
     let tick_start = Instant::now();
     game.metrics.start_tick();
     game.status_data.ticks += 1;
+    // `WorldClient.tick`: the time of day moves on between `Time Update`s.
+    game.clock.tick();
     apply_perspective_presses(game);
     // MCP `Minecraft.runTick`: `updateController` syncs the slot, the hotbar
     // keys then select the next one, the drop key sends its packets, then
     // come the clicks (each syncing the slot before its controller packet)
     // and the pick-block.
     sync_held_item(game, queue);
+    // `GuiScreen.handleInput` comes next: the clicks and the lines of the
+    // screens, so their packets go before the movement packet of the tick.
+    for event in std::mem::take(&mut game.screen_actions) {
+        handle_event(game, event, queue, frames);
+    }
     run_hotbar_keys(game);
     for kind in std::mem::take(&mut game.hotbar.drops) {
         if let Some(outgoing) = drop_item(game.gamemode, kind) {
@@ -185,6 +229,9 @@ pub(super) fn tick(
     // true) and the physics sinks the player there instead of pulling it
     // down (`BlockSource::is_column_loaded`).
     let ready = game.world_ready();
+    // The vehicle moves before its rider sits on it
+    // (`World.updateEntityWithOptionalForce`).
+    drive_boats(game, &intent);
     let seat = game
         .vehicle
         .and_then(|vehicle| game.entities.rider_feet(EntityId(vehicle)));
@@ -222,13 +269,25 @@ pub(super) fn tick(
             .set_viewer(EntityId(game.entity_id), state.position());
     }
     game.entities.tick();
+    let wing_beats: Vec<_> = game.entities.drain_wing_beats().collect();
+    if let Some(state) = game.state.as_mut() {
+        for pos in wing_beats {
+            state.on_dragon_wings(pos);
+        }
+    }
     if let Some(world) = game.world.as_ref() {
         game.entities.tick_objects(world);
     }
+    spawn_impact_particles(game);
     spawn_mob_particles(game);
+    spawn_spawner_particles(game);
     spawn_local_crumbs(game);
     if let Some(world) = game.world.as_ref() {
         game.particles.tick(world);
+    }
+    let sounds = game.particles.drain_sounds();
+    if let Some(state) = game.state.as_mut().filter(|_| !sounds.is_empty()) {
+        state.queue_sound_cues(sounds);
     }
     combat::tick_emitters(game);
     spawn_ambient_particles(game);
@@ -247,6 +306,7 @@ pub(super) fn tick(
     publish_chunks(game, chunks);
 
     publish_frame(game, frames, tick_time);
+    game.cui.publish(frames);
     publish_sounds(game, frames);
     tick_hud_view(game);
     if let Some(strength) = game.hud_view.take_jump() {

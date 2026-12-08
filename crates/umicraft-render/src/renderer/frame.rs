@@ -5,9 +5,11 @@
 
 use umicraft_ui::DrawList;
 
-use super::Renderer;
+use super::submit::Job;
 use super::{CameraUniform, HAND_FOG_FREE, OVERLAY_MIN_BYTES};
+use super::{PendingPresent, Renderer};
 use crate::camera::Camera;
+use crate::dynamic_lights;
 use crate::error::RenderError;
 use crate::items::IconProvider;
 use crate::lightmap::{self, LightmapParams};
@@ -82,6 +84,7 @@ impl Renderer {
         );
         self.upload_overlay(overlay);
         self.prepare_visible_chunks(camera);
+        self.indirect.upload(&self.device, &self.queue);
         // The motion blur of this frame, unless a menu already blurs the game.
         self.motion_blur.prepare(
             &self.device,
@@ -101,6 +104,7 @@ impl Renderer {
     fn write_camera(&mut self, camera: &Camera, sky: &SkyState, flicker: f32) {
         let [fog_start, fog_end, fog_density] = sky.fog.world.uniform();
         let origin = camera.render_origin();
+        let (lights, light_count) = dynamic_lights::pack(&self.dynamic_lights, origin);
         let uniform = CameraUniform {
             view_proj: camera.view_projection_from(origin).to_cols_array_2d(),
             camera_pos: camera.relative_eye().to_array(),
@@ -110,18 +114,19 @@ impl Renderer {
             fog_end,
             gamma: self.environment.gamma,
             fog_density,
-            _pad: 0.0,
+            fog_planar: f32::from(u8::from(sky.fog.planar)),
             origin: origin.as_vec3().to_array(),
-            _pad_origin: 0.0,
+            light_count,
             lightmap: if self.fullbright {
                 lightmap::unlit()
             } else {
-                lightmap::colors(&LightmapParams::of(
+                lightmap::frame_colors(
+                    &LightmapParams::of(&self.environment, sky.sun_brightness, flicker),
                     &self.environment,
-                    sky.sun_brightness,
-                    flicker,
-                ))
+                    self.custom_lightmaps.as_deref(),
+                )
             },
+            lights,
         };
         let uniform_bytes = bytemuck::bytes_of(&uniform);
         if self
@@ -158,6 +163,9 @@ impl Renderer {
             fog_end: HAND_FOG_FREE * 2.0,
             fog_density: 0.0,
             origin: [0.0; 3],
+            // The hand lives in camera space, where the lights' offsets from
+            // the render origin mean nothing.
+            light_count: 0,
             ..uniform
         };
         let hand_bytes = bytemuck::bytes_of(&hand_uniform);
@@ -217,6 +225,8 @@ impl Renderer {
         sky_state: &SkyState,
     ) -> Result<(), RenderError> {
         umicraft_core::profile_scope!("render_window");
+        // The previous frame is presented before this one takes a texture.
+        self.land();
         let acquire_start = std::time::Instant::now();
         let frame = {
             let surface = self
@@ -229,50 +239,54 @@ impl Renderer {
             .elapsed()
             .as_micros()
             .min(u128::from(u32::MAX)) as u32;
+        // A suboptimal texture (X11 reports it for a surface that no longer
+        // matches the window) is still drawn and presented; the surface is
+        // reconfigured after the present, once no texture of it is alive.
+        let suboptimal = matches!(frame, wgpu::CurrentSurfaceTexture::Suboptimal(_));
         match frame {
-            wgpu::CurrentSurfaceTexture::Success(frame) => {
+            wgpu::CurrentSurfaceTexture::Success(frame)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
                 let encode_start = std::time::Instant::now();
                 let view = frame
                     .texture
                     .create_view(&wgpu::TextureViewDescriptor::default());
-                let mut encoder =
-                    self.device
-                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                            label: Some("frame encoder"),
-                        });
+                // Holds the copies staged since the last frame, before the passes.
+                let mut encoder = self.uploads().frame_encoder();
                 self.begin_gpu_timing();
                 self.draw(&view, overlay, &mut encoder, sky_state);
                 let encode_us = encode_start.elapsed().as_micros().min(u128::from(u32::MAX)) as u32;
-
-                let submit_start = std::time::Instant::now();
-                self.submit_timed(encoder);
-                let submit_us = submit_start.elapsed().as_micros().min(u128::from(u32::MAX)) as u32;
-
-                self.capture_frame(&frame.texture);
-                if let Some(window) = &self.window {
-                    window.pre_present_notify();
-                }
-                let present_start = std::time::Instant::now();
-                self.queue.present(frame);
-                let present_now = std::time::Instant::now();
-                let present_us = present_now
-                    .saturating_duration_since(present_start)
-                    .as_micros()
-                    .min(u128::from(u32::MAX)) as u32;
-                self.last_present_us.set(present_us);
-
-                self.frame_pacing.record_present(
-                    present_now,
+                self.resolve_gpu_timing(&mut encoder);
+                self.pending_present = Some(PendingPresent {
                     acquire_us,
                     encode_us,
-                    submit_us,
-                    present_us,
-                );
-                Ok(())
-            }
-            wgpu::CurrentSurfaceTexture::Suboptimal(_) => {
-                self.frame_pacing.suboptimal_count += 1;
-                self.reconfigure_surface()?;
+                });
+                let window = self.window.clone();
+                if self.capture_requested && self.can_capture() {
+                    // The copy must follow the frame's commands and precede its present.
+                    self.queue.submit_later(Job {
+                        encoder: Some(encoder),
+                        frame: None,
+                        window: None,
+                    });
+                    self.capture_frame(&frame.texture);
+                    self.queue.submit_later(Job {
+                        encoder: None,
+                        frame: Some(frame),
+                        window,
+                    });
+                } else {
+                    self.queue.submit_later(Job {
+                        encoder: Some(encoder),
+                        frame: Some(frame),
+                        window,
+                    });
+                }
+                if suboptimal {
+                    self.frame_pacing.suboptimal_count += 1;
+                    // Reconfigure once the texture is presented and gone.
+                    self.queue.wait();
+                    self.reconfigure_surface()?;
+                }
                 Ok(())
             }
             wgpu::CurrentSurfaceTexture::Outdated => {
@@ -302,18 +316,19 @@ impl Renderer {
         overlay: &Overlay,
         sky_state: &SkyState,
     ) -> Result<(), RenderError> {
+        self.land();
         self.begin_gpu_timing();
         let Some(target) = self.offscreen.as_ref() else {
             return Err(RenderError::NotOffscreen);
         };
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("offscreen encoder"),
-            });
+        let mut encoder = self.uploads().frame_encoder();
         self.draw(&target.view, overlay, &mut encoder, sky_state);
-        self.submit_timed(encoder);
-        self.last_present_us.set(0);
+        self.resolve_gpu_timing(&mut encoder);
+        self.queue.submit_later(Job {
+            encoder: Some(encoder),
+            frame: None,
+            window: None,
+        });
         Ok(())
     }
 
@@ -323,14 +338,40 @@ impl Renderer {
         }
     }
 
-    /// Submits the frame and collects the finished GPU timings.
-    fn submit_timed(&mut self, mut encoder: wgpu::CommandEncoder) {
+    /// Writes the frame's GPU timestamps into its readback slot; the slot is
+    /// mapped once the frame lands ([`Renderer::land`]).
+    fn resolve_gpu_timing(&mut self, encoder: &mut wgpu::CommandEncoder) {
         if let Some(timer) = self.gpu_timer.as_mut() {
-            timer.resolve(&mut encoder);
+            timer.resolve(encoder);
+            self.timer_awaits_submit = true;
         }
-        self.queue.submit(Some(encoder.finish()));
-        if let Some(timer) = self.gpu_timer.as_mut() {
-            timer.after_submit(&self.device);
+    }
+
+    /// Waits for the frame in flight and collects what it left: its GPU
+    /// timestamps (mapped now that their copy is submitted) and its pacing
+    /// record.
+    fn land(&mut self) {
+        let landing = self.queue.take_landing();
+        if std::mem::take(&mut self.timer_awaits_submit) {
+            if let Some(timer) = self.gpu_timer.as_mut() {
+                timer.after_submit(&self.device);
+            }
+        }
+        let Some(landing) = landing else {
+            return;
+        };
+        self.last_present_us.set(landing.present_us);
+        if landing.submission.is_some() {
+            self.previous_submission = landing.submission;
+        }
+        if let Some(pending) = self.pending_present.take() {
+            self.frame_pacing.record_present(
+                landing.done_at,
+                pending.acquire_us,
+                pending.encode_us,
+                landing.submit_us,
+                landing.present_us,
+            );
         }
     }
 
@@ -340,9 +381,24 @@ impl Renderer {
         }
     }
 
+    /// Blocks until the GPU finished the frame before the one just rendered,
+    /// as a swapchain with a frame latency of one does: the CPU work of a
+    /// frame overlaps the GPU work of the previous one. For benchmarks that
+    /// measure frames as a game draws them (`--bench-pipelined`).
+    pub fn wait_previous_frame(&self) {
+        if let Some(index) = self.previous_submission.clone() {
+            // A failed poll means the device is lost; the next draw reports it.
+            let _ = self.device.poll(wgpu::PollType::Wait {
+                submission_index: Some(index),
+                timeout: None,
+            });
+        }
+    }
+
     /// Blocks until the GPU finished every submitted frame, for benchmarks
     /// that time a whole frame.
     pub fn wait_idle(&self) {
+        self.queue.wait();
         // A failed poll means the device is lost; the next draw reports it.
         let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
     }

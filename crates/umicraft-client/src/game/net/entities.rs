@@ -6,6 +6,8 @@
 use glam::DVec3;
 use umicraft_game::combat::HitStar;
 use umicraft_game::entity::{EntityFlags, EntityId, EntityItem, EntityKind, EntityStore};
+use umicraft_game::nbt::Nbt;
+use umicraft_game::particles::FireworkExplosion;
 use umicraft_protocol::packets::play::clientbound::{
     Animation, AttachEntity, CollectItem, DestroyEntities, EntityEquipment, EntityHeadLook,
     EntityLook, EntityLookMove, EntityMetadata, EntityRelativeMove, EntityStatus, EntityTeleport,
@@ -36,6 +38,10 @@ pub(in crate::game) const DROPPED_ITEM_WATCHER: u8 = 10;
 /// Data watcher of the stack inside an item frame (MCP `EntityItemFrame`, 8).
 pub(in crate::game) const FRAME_ITEM_WATCHER: u8 = 8;
 
+/// Data watcher of the rocket item of a firework (MCP `EntityFireworkRocket`,
+/// watcher 8), whose `Fireworks` NBT lists the explosions.
+pub(in crate::game) const ROCKET_ITEM_WATCHER: u8 = 8;
+
 /// Data watcher of the rotation step inside an item frame (MCP
 /// `EntityItemFrame`, 9); only the low three bits are meaningful.
 pub(in crate::game) const FRAME_ROTATION_WATCHER: u8 = 9;
@@ -58,6 +64,11 @@ pub(in crate::game) fn apply_item_metadata(
             }
             if let Some(rotation) = metadata.get_byte(FRAME_ROTATION_WATCHER) {
                 entities.set_frame_rotation(id, rotation);
+            }
+        }
+        Some(EntityKind::FireworkRocket) => {
+            if let Some(stack) = metadata.get_item_stack(ROCKET_ITEM_WATCHER) {
+                entities.set_item(id, EntityItem::from_stack(&stack));
             }
         }
         _ => {}
@@ -216,17 +227,21 @@ pub(super) fn spawn_object(game: &mut Game, packet: &SpawnObject) {
 }
 
 /// MCP `handleCollectItem`: the collected entity flies to the collector
-/// in three ticks and leaves the world. The pop is not played.
+/// in three ticks and leaves the world, with a pop (an orb chimes instead).
+/// An entity that is not known makes no sound.
 pub(super) fn collect_item(game: &mut Game, packet: &CollectItem) {
     let local = game
         .state
         .as_ref()
         .map_or(DVec3::ZERO, |state| state.position());
-    game.entities.collect(
+    let collected = game.entities.collect(
         EntityId(packet.collected_entity_id),
         EntityId(packet.collector_entity_id),
         local,
     );
+    if let (Some((kind, pos)), Some(state)) = (collected, game.state.as_mut()) {
+        state.on_item_collected(kind == EntityKind::XpOrb, pos);
+    }
 }
 
 /// MCP `handleSpawnGlobalEntity`: type 1 is a lightning bolt, the only
@@ -256,6 +271,14 @@ pub(super) fn spawn_painting(game: &mut Game, packet: &SpawnPainting) {
 
 /// `Destroy Entities`, which may take the local player's bobber.
 pub(super) fn destroy_entities(game: &mut Game, packet: &DestroyEntities) {
+    // `World.removeEntity`: the rider of a removed entity leaves it, the
+    // local player included (a boat that breaks under it).
+    if game
+        .vehicle
+        .is_some_and(|vehicle| packet.entity_ids.contains(&vehicle))
+    {
+        dismount_local(game);
+    }
     game.entities.destroy(&packet.entity_ids);
     if game
         .body
@@ -323,6 +346,10 @@ pub(super) fn apply_entity_metadata(game: &mut Game, packet: &EntityMetadata) {
             game.hud_dirty = true;
         }
         game.overlays.apply_metadata(&packet.metadata);
+        // The data watcher of `EntityPlayerSP` gets every entry, such as the
+        // arrows in the body (`LayerArrow`) drawn in the third person and the
+        // inventory portrait; the store has no record of the local player.
+        game.body.meta.apply(EntityKind::Player, &packet.metadata);
     }
     let id = EntityId(packet.entity_id);
     game.entities.apply_metadata(id, &packet.metadata);
@@ -337,18 +364,36 @@ pub(super) fn attach_entity(game: &mut Game, packet: &AttachEntity) {
     // MCP `NetHandlerPlayClient.handleEntityAttach`: leash 0 mounts
     // (vehicle -1 dismounts); only the local player's riding changes
     // the serverbound traffic. Passengers of other entities are P5.
-    if packet.leash == 0 && packet.entity_id == game.entity_id {
-        game.vehicle = (packet.vehicle_id != -1).then_some(packet.vehicle_id);
+    let target = (packet.vehicle_id != -1).then_some(EntityId(packet.vehicle_id));
+    match packet.leash {
+        // Leash 1 ties the entity to the holder (-1 frees it).
+        1 => game.entities.set_leash(EntityId(packet.entity_id), target),
+        // The local player is not in the store: boarding a boat hands it to
+        // the client's own simulation instead.
+        0 if packet.entity_id == game.entity_id => match target {
+            Some(vehicle) => {
+                game.vehicle = Some(vehicle.0);
+                game.entities.board(Some(vehicle));
+            }
+            None => dismount_local(game),
+        },
+        0 => game.entities.attach(EntityId(packet.entity_id), target),
+        _ => {}
     }
-    // Leash 1 ties the entity to the holder (-1 frees it).
-    if packet.leash == 1 {
-        let holder = (packet.vehicle_id != -1).then_some(EntityId(packet.vehicle_id));
-        game.entities.set_leash(EntityId(packet.entity_id), holder);
+}
+
+/// The local player leaves its vehicle (`Entity.mountEntity(null)`): it
+/// stands on top of the vehicle when the client tracks it, and the boat it
+/// rode stops taking its keys.
+fn dismount_local(game: &mut Game) {
+    let top = game
+        .vehicle
+        .and_then(|vehicle| game.entities.dismount_point(EntityId(vehicle)));
+    if let (Some(top), Some(state)) = (top, game.state.as_mut()) {
+        state.dismount(top);
     }
-    if packet.leash == 0 {
-        let vehicle = (packet.vehicle_id != -1).then_some(EntityId(packet.vehicle_id));
-        game.entities.attach(EntityId(packet.entity_id), vehicle);
-    }
+    game.vehicle = None;
+    game.entities.board(None);
 }
 
 /// Feeds a hurt of `entity` to the combat log of the combo counter mod.
@@ -386,8 +431,39 @@ pub(super) fn apply_entity_status(game: &mut Game, packet: &EntityStatus) {
         }
     }
     spawn_status_particles(game, EntityId(packet.entity_id), packet.status);
+    if packet.status == ROCKET_BURST_STATUS {
+        launch_firework(game, EntityId(packet.entity_id));
+    }
     game.entities
         .status(EntityId(packet.entity_id), packet.status);
+}
+
+/// `Entity Status` of a firework rocket that explodes (MCP
+/// `EntityFireworkRocket.handleStatusUpdate`).
+const ROCKET_BURST_STATUS: i8 = 17;
+
+/// MCP `EntityFireworkRocket.handleStatusUpdate(17)`: leaves a shell at the
+/// rocket that throws the explosions of its `Fireworks` tag.
+fn launch_firework(game: &mut Game, id: EntityId) {
+    let (Some(viewer), Some(rocket)) = (
+        game.state.as_ref().map(|state| state.position()),
+        game.entities.entities().get(&id),
+    ) else {
+        return;
+    };
+    if rocket.kind != EntityKind::FireworkRocket {
+        return;
+    }
+    let explosions = rocket
+        .item
+        .as_ref()
+        .and_then(|item| item.nbt.as_deref())
+        .and_then(|bytes| Nbt::parse(bytes).ok())
+        .and_then(|root| root.get("Fireworks").map(FireworkExplosion::list_from_nbt))
+        .unwrap_or_default();
+    let (position, motion) = (rocket.position, rocket.velocity.as_dvec3());
+    game.particles
+        .launch_firework(position, motion, explosions, viewer);
 }
 
 /// `Animation`: swings, hurts and the stars of a critical hit.

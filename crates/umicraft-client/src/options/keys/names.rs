@@ -92,6 +92,7 @@ pub(super) const BINDABLE: &[(&str, KeyCode)] = bindable_keys![
     Numpad8,
     Numpad9,
     F2,
+    F4,
     F5,
     F6,
     F7,
@@ -122,14 +123,11 @@ pub fn key_from_name(name: &str) -> Option<KeyCode> {
 }
 
 /// Whether the client keeps a key for itself: `Escape` closes screens, `F1`
-/// hides the HUD, `F3` opens the debug text and starts its combinations and
-/// `F4` toggles the Umicraft debug screen. `F2` (screenshot) is a binding.
+/// hides the HUD and `F3` opens the debug text and starts its combinations.
+/// `F2` (screenshot) is a binding.
 #[must_use]
 pub fn is_reserved(key: KeyCode) -> bool {
-    matches!(
-        key,
-        KeyCode::Escape | KeyCode::F1 | KeyCode::F3 | KeyCode::F4
-    )
+    matches!(key, KeyCode::Escape | KeyCode::F1 | KeyCode::F3)
 }
 
 /// The text shown for a key on the controls screen.

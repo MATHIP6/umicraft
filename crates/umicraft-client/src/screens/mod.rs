@@ -21,6 +21,7 @@ pub(crate) mod anvil_field;
 pub(crate) mod connection_end;
 pub(crate) mod creative;
 pub(crate) mod effect_list;
+pub(crate) mod enchant_book;
 pub(crate) mod inventory;
 pub(crate) mod menu_flow;
 pub(crate) mod menu_rows;
@@ -53,8 +54,6 @@ pub enum Screen {
     Sign,
     /// A book and quill or a written book.
     Book,
-    /// The Umicraft debug screen (F4; ADR-0036, F3 is the vanilla text screen).
-    Debug,
     /// The title screen the client starts on when no server is given.
     Title,
     /// The loading / splash screen shown while heavy assets load asynchronously.
@@ -98,7 +97,7 @@ impl Screen {
             Self::PackPrompt => "pack_prompt",
             Self::Sign => "sign",
             Self::Book => "book",
-            Self::Debug => "debug",
+            // "debug" named the F4 screen, now removed: retired, never reused.
             Self::Title => "title",
             Self::Loading => "loading",
             Self::ServerList => "server_list",
@@ -125,7 +124,6 @@ impl Screen {
                 | Self::PackPrompt
                 | Self::Sign
                 | Self::Book
-                | Self::Debug
                 | Self::Stats
                 | Self::Achievements
                 | Self::Mods
@@ -163,9 +161,7 @@ impl Screen {
     /// were opened from ([`Screen::Title`] or [`Screen::GameMenu`]). The
     /// server list leads to the title screen, its dialogs and the
     /// disconnected screen to the list, cancelling a connection to the list
-    /// and the statistics to the game menu. The title screen stays. The debug
-    /// screen is closed by F4 only, because Escape is a key its widgets may
-    /// consume.
+    /// and the statistics to the game menu. The title screen stays.
     #[must_use]
     pub const fn after_escape(self, options_origin: Self) -> Self {
         match self {
@@ -179,7 +175,6 @@ impl Screen {
             | Self::Book
             | Self::Mods => Self::None,
             Self::Options => options_origin,
-            Self::Debug => Self::Debug,
             Self::Loading => Self::Loading,
             Self::Title => Self::Title,
             Self::ServerList => Self::Title,
@@ -189,16 +184,6 @@ impl Screen {
             | Self::Connecting
             | Self::Disconnected => Self::ServerList,
             Self::Stats | Self::Achievements => Self::GameMenu,
-        }
-    }
-
-    /// The screen after a fresh F4 press: the debug screen opens over any
-    /// other screen and a second press closes it.
-    #[must_use]
-    pub const fn after_debug_toggle(self) -> Self {
-        match self {
-            Self::Debug => Self::None,
-            _ => Self::Debug,
         }
     }
 }
@@ -219,7 +204,6 @@ mod tests {
             Screen::PackPrompt,
             Screen::Sign,
             Screen::Book,
-            Screen::Debug,
             Screen::Title,
             Screen::Loading,
             Screen::ServerList,
@@ -253,7 +237,6 @@ mod tests {
             Screen::Options,
             Screen::Sign,
             Screen::Book,
-            Screen::Debug,
             Screen::Title,
             Screen::ServerList,
             Screen::ServerEdit,
@@ -276,7 +259,6 @@ mod tests {
         assert!(Screen::Inventory.uses_ui());
         assert!(Screen::GameMenu.uses_ui());
         assert!(Screen::Options.uses_ui());
-        assert!(Screen::Debug.uses_ui());
     }
 
     #[test]
@@ -298,7 +280,6 @@ mod tests {
             Screen::Options.after_escape(Screen::GameMenu),
             Screen::GameMenu
         );
-        assert_eq!(Screen::Debug.after_escape(Screen::GameMenu), Screen::Debug);
     }
 
     #[test]
@@ -306,13 +287,6 @@ mod tests {
         assert!(Screen::Mods.uses_ui());
         assert!(!Screen::Mods.is_menu(), "it opens over a game");
         assert_eq!(Screen::Mods.after_escape(Screen::GameMenu), Screen::None);
-    }
-
-    #[test]
-    fn f4_toggles_the_debug_screen_over_any_screen() {
-        assert_eq!(Screen::None.after_debug_toggle(), Screen::Debug);
-        assert_eq!(Screen::Chat.after_debug_toggle(), Screen::Debug);
-        assert_eq!(Screen::Debug.after_debug_toggle(), Screen::None);
     }
 
     #[test]

@@ -29,6 +29,7 @@ impl App {
                     || modifier_twin(key).is_some_and(|twin| self.input.keys.contains(&twin))
             }
             Binding::Mouse(index) => self.input.buttons.contains(&index),
+            Binding::Unbound => false,
         }
     }
 
@@ -92,6 +93,12 @@ impl App {
                 self.presses.drop_item = Some(self.drop_kind())
             }
             Action::TogglePerspective => self.presses.toggle_perspective = true,
+            Action::ToggleSelection if self.mods.worldedit_cui().is_some() => {
+                self.hide_selection = !self.hide_selection;
+            }
+            Action::ClearSelection => {
+                self.send_event(GameEvent::ClearSelection);
+            }
             Action::Screenshot => self.presses.screenshot = true,
             Action::Fullscreen => self.options.video.fullscreen = !self.options.video.fullscreen,
             other => {

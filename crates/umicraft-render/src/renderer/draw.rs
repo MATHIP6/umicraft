@@ -3,8 +3,11 @@
 //! The render passes of a frame, in their order: sky, terrain, entities,
 //! transparent terrain, effects, hand and overlays.
 
+use super::indirect::List;
 use super::pipelines::draw_gpu_pass;
+use super::terrain::ChunkRuns;
 use super::Renderer;
+use crate::arena::{ArenaRange, VertexArena};
 use crate::gpu_timer::DrawCallStats;
 use crate::overlay::Overlay;
 use crate::post_chain::plan;
@@ -12,6 +15,16 @@ use crate::sky::SkyState;
 use crate::ui_pass::UiBatchKind;
 
 impl Renderer {
+    /// The region lines (a WorldEdit selection): the visible parts, then the
+    /// faded ones behind blocks.
+    fn draw_region<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        let [visible, hidden] = &self.region_lines;
+        visible.draw(pass, &self.camera_bind_group);
+        if self.region_through {
+            hidden.draw(pass, &self.camera_bind_group);
+        }
+    }
+
     /// The first-person hand and the item in it: camera-space vertices under a
     /// squeezed depth range, so the hand always wins the depth test.
     fn draw_hand(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -83,11 +96,16 @@ impl Renderer {
             sky: 1,
             ..DrawCallStats::default()
         };
-        self.sky.draw(&mut pass);
         self.panorama.draw(&mut pass);
         self.stamp(&mut pass, 1);
 
         draw_stats.opaque += self.draw_opaque_terrain(&mut pass);
+        // The sky lies on the far plane (`sky.wgsl`) and tests the depth with
+        // less-equal: drawn after the opaque terrain, its layers only shade
+        // the pixels no block covers. Drawn first, every layer of the dome,
+        // the sunrise, the stars and a pack's custom sky filled the whole
+        // screen, a quarter of the frame on an integrated GPU.
+        self.sky.draw(&mut pass);
         self.stamp(&mut pass, 2);
 
         draw_stats.entities += self.draw_entity_batches(&mut pass);
@@ -107,6 +125,7 @@ impl Renderer {
         self.world_items.draw(&mut pass);
         self.world_glint
             .draw_world(&mut pass, &self.local_terrain_bind_group);
+        draw_stats.entities += self.draw_entity_overlays(&mut pass);
         self.stamp(&mut pass, 3);
 
         // `renderWorldPass` draws the selection box right after the entities,
@@ -117,6 +136,7 @@ impl Renderer {
         if !eyes_in_water {
             self.outline.draw(&mut pass, &self.camera_bind_group);
             self.debug_lines.draw(&mut pass, &self.camera_bind_group);
+            self.draw_region(&mut pass);
         }
 
         // The clouds hide behind terrain and hide the water behind them, as in
@@ -147,6 +167,7 @@ impl Renderer {
         if eyes_in_water {
             self.outline.draw(&mut pass, &self.camera_bind_group);
             self.debug_lines.draw(&mut pass, &self.camera_bind_group);
+            self.draw_region(&mut pass);
         }
 
         // The mods' world geometry, over the finished world and under the hand
@@ -262,8 +283,9 @@ impl Renderer {
 
     /// The opaque terrain, nearest chunk first: the SOLID quads (no alpha
     /// test, early depth rejection) and then the CUTOUT ones, which discard
-    /// texels. Both write depth and do not depend on the order. Returns the
-    /// draw calls.
+    /// texels. Both write depth with `LessEqual`, so a CUTOUT quad coplanar
+    /// with a SOLID one (the grass side overlay) is drawn over it. Returns
+    /// the draw calls.
     fn draw_opaque_terrain(&self, pass: &mut wgpu::RenderPass<'_>) -> u32 {
         let mut draws = 0;
         self.quad_indices.bind(pass);
@@ -276,6 +298,10 @@ impl Renderer {
             pass.set_pipeline(&self.terrain_pipeline);
             draws += self.draw_visible_opaque(pass, false);
         }
+        // The moving blocks need the cutout pipeline whatever came before:
+        // with no chunk in view, the pipeline left from the sky pass was still
+        // set, and wgpu aborted on its incompatible bind group.
+        pass.set_pipeline(&self.terrain_pipeline);
         self.moving_blocks.draw_opaque(pass);
         draws
     }
@@ -323,14 +349,23 @@ impl Renderer {
                 .render_apparition(pass, &self.local_camera_bind_group, batches);
         }
 
-        // The glow of the entities is added over them, without writing depth.
+        draws
+    }
+
+    /// The glow and the glint added over the entities, without writing depth.
+    ///
+    /// They come after the blocks the item pass draws for objects (primed TNT,
+    /// the block in a minecart): the white flash of TNT is added over its
+    /// block, which would otherwise paint over it, and an item in front of a
+    /// glow now hides it. Returns the draw calls.
+    fn draw_entity_overlays<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) -> u32 {
+        let mut draws = 0;
         if !self.additive_batches.is_empty() {
             draws += self.additive_batches.batch_count();
             let batches = self.additive_batches.iter();
             self.entity_renderer
                 .render_additive(pass, &self.local_camera_bind_group, batches);
         }
-
         if !self.glint_batches.is_empty() {
             draws += self.glint_batches.batch_count();
             let batches = self.glint_batches.iter();
@@ -349,6 +384,12 @@ impl Renderer {
         pass.set_pipeline(&self.terrain_transparent_pipeline);
         pass.set_bind_group(0, &self.chunk_bind_group, &[]);
         self.quad_indices.bind(pass);
+        let mut bound_page = None;
+        if self.draws_indirect() {
+            draws += self.draw_batches(pass, List::Translucent);
+            self.moving_blocks.draw_transparent(pass);
+            return draws;
+        }
         for draw in &self.visible_transparent {
             let Some(slot) = self
                 .mesh_slots
@@ -360,15 +401,8 @@ impl Renderer {
             let Some(transparent) = &slot.mesh.transparent else {
                 continue;
             };
-            let mut bound = false;
-            for range in draw.runs.as_slice() {
-                if !bound {
-                    pass.set_vertex_buffer(0, transparent.vertex_buffer.slice(..));
-                    bound = true;
-                }
-                pass.draw_indexed(range.clone(), 0, 0..1);
-                draws += 1;
-            }
+            let arena = &self.translucent_arena;
+            draws += Self::draw_runs(pass, arena, transparent.range, &draw.runs, &mut bound_page);
         }
         // Drawn after the chunks' blended faces: a handful of quads, so no
         // sorting against them.
@@ -445,12 +479,17 @@ impl Renderer {
     /// by the caller. Pre-resolved ChunkRuns avoid per-frame section bit loops
     /// and eliminate hash map lookups.
     fn draw_visible_opaque(&self, pass: &mut wgpu::RenderPass<'_>, solid: bool) -> u32 {
+        if self.draws_indirect() {
+            let list = if solid { List::Solid } else { List::Cutout };
+            return self.draw_batches(pass, list);
+        }
         let mut draws = 0_u32;
         let list = if solid {
             &self.visible_solid
         } else {
             &self.visible_cutout
         };
+        let mut bound_page = None;
         for draw in list {
             let Some(slot) = self
                 .mesh_slots
@@ -462,17 +501,54 @@ impl Renderer {
             let Some(opaque) = &slot.mesh.opaque else {
                 continue;
             };
-            let mut bound = false;
-            for range in draw.runs.as_slice() {
-                if !bound {
-                    pass.set_vertex_buffer(0, opaque.vertex_buffer.slice(..));
-                    bound = true;
-                }
-                pass.draw_indexed(range.clone(), 0, 0..1);
-                draws += 1;
-            }
+            draws += Self::draw_runs(pass, &self.arena, opaque.range, &draw.runs, &mut bound_page);
         }
         draws
+    }
+
+    /// Draws `list` with one multi-draw per batch (ADR-0104). Returns the
+    /// calls.
+    fn draw_batches(&self, pass: &mut wgpu::RenderPass<'_>, list: List) -> u32 {
+        let arena = match list {
+            List::Translucent => &self.translucent_arena,
+            List::Solid | List::Cutout => &self.arena,
+        };
+        let mut bound_page = None;
+        let mut calls = 0;
+        for &batch in self.indirect.batches(list) {
+            if bound_page != Some(batch.page) {
+                let Some(buffer) = arena.buffer(batch.page) else {
+                    continue;
+                };
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                bound_page = Some(batch.page);
+            }
+            self.indirect.draw(pass, batch);
+            calls += 1;
+        }
+        calls
+    }
+
+    /// Draws `runs` of a pass at `range` of `arena`, binding its page
+    /// unless `bound_page` already is it. Returns the draws.
+    fn draw_runs(
+        pass: &mut wgpu::RenderPass<'_>,
+        arena: &VertexArena,
+        range: ArenaRange,
+        runs: &ChunkRuns,
+        bound_page: &mut Option<u32>,
+    ) -> u32 {
+        if *bound_page != Some(range.page) {
+            let Some(buffer) = arena.buffer(range.page) else {
+                return 0;
+            };
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            *bound_page = Some(range.page);
+        }
+        for indices in runs.as_slice() {
+            pass.draw_indexed(indices.clone(), range.first as i32, 0..1);
+        }
+        runs.as_slice().len() as u32
     }
 }
 

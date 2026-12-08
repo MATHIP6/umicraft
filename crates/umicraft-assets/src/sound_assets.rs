@@ -12,13 +12,10 @@
 use crate::cache::AssetCache;
 use crate::error::{AssetsError, AssetsResult};
 use crate::install::OfficialInstall;
-use crate::objects::{AssetIndex, ObjectStore};
+use crate::objects::{AssetIndex, ObjectStore, OFFICIAL_INDEX_SHA1};
 
 /// The logical path of the sound index in the asset index.
 const SOUNDS_JSON: &str = "minecraft/sounds.json";
-
-/// The SHA-1 an official installation names the 1.8 asset index by.
-const OFFICIAL_INDEX_SHA1: &str = "f6ad102bcaa53b1a58358f16e376d548d44933ec";
 
 /// The asset objects that carry the game sounds.
 pub struct SoundAssets {

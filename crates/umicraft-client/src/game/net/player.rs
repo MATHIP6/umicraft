@@ -6,6 +6,7 @@
 use std::sync::mpsc::SyncSender;
 
 use glam::DVec3;
+use umicraft_game::entity::meta::EntityMeta;
 use umicraft_game::gamemode::{GameMode, GAMEMODE_REASON};
 use umicraft_game::hud::boss_bar::BossBar;
 use umicraft_game::interaction::{Interaction, Outgoing, PositionAck};
@@ -31,6 +32,7 @@ use crate::game::messages::{RenderEvent, ViewAngle};
 use crate::game::mod_world::ModPhysics;
 use crate::game::particles::particle_filter;
 use crate::game::publish::{publish_inventory, publish_status};
+use crate::game::state::clock::WorldClock;
 use crate::game::state::Game;
 use crate::network::ClientCommand;
 
@@ -218,6 +220,7 @@ pub(super) fn join_game(game: &mut Game, info: &JoinGameInfo, frames: &SyncSende
     game.dirty.clear();
     game.entities.clear();
     game.body.bobber = None;
+    game.body.meta = EntityMeta::default();
     game.entity_id = info.entity_id;
     game.vitals.hardcore = info.gamemode & 8 != 0;
     game.vitals.absorption = 0.0;
@@ -244,7 +247,7 @@ pub(super) fn join_game(game: &mut Game, info: &JoinGameInfo, frames: &SyncSende
     game.flat_world = is_flat(&info.level_type);
     // The world clock of the new session is unknown until the first
     // `Time Update`; start at the beginning of the cycle.
-    game.world_time = 0;
+    game.clock = WorldClock::default();
     game.playing = true;
     game.status = "PLAYING".to_string();
     game.status_data.status = game.status.clone();
@@ -295,6 +298,7 @@ pub(super) fn respawn(game: &mut Game, packet: &Respawn, frames: &SyncSender<Ren
     // nothing yet (MCP `handleRespawn` creates a new player entity,
     // whose sprint and sneak states start off).
     game.vehicle = None;
+    game.entities.board(None);
     // A new player entity: its first health update only sets the health.
     game.vitals.health_known = false;
     game.overlays.reset();
@@ -313,8 +317,10 @@ pub(super) fn respawn(game: &mut Game, packet: &Respawn, frames: &SyncSender<Ren
         .as_ref()
         .is_none_or(|world| world.dimension() != dimension);
     game.server.on_respawn(changed);
-    // `handleRespawn` makes a new player, without a bobber.
+    // `handleRespawn` makes a new player, without a bobber and with a new
+    // data watcher (no arrows in the body).
     game.body.bobber = None;
+    game.body.meta = EntityMeta::default();
     if changed {
         // `handleRespawn` builds the new world with the type of the
         // packet; a same-dimension respawn keeps the old one.
@@ -323,13 +329,14 @@ pub(super) fn respawn(game: &mut Game, packet: &Respawn, frames: &SyncSender<Ren
         game.dirty.clear();
         game.entities.clear();
         game.particles.clear();
+        game.cui.clear();
         // A new world has its own scoreboard; the tab list belongs to
         // the connection and stays.
         game.social.scoreboard = Scoreboard::new();
         game.hud_dirty = true;
         // The new dimension has its own clock; the first `Time
         // Update` of the new world arrives right after the respawn.
-        game.world_time = 0;
+        game.clock = WorldClock::default();
         let _ = frames.try_send(RenderEvent::Reset);
     }
     // A same-dimension respawn keeps the current world clock.

@@ -23,6 +23,10 @@ use crate::particles::ParticleSprite;
 use crate::post_chain::{PostPassFrame, PostPassSource};
 use crate::sky::{SkyImage, SkyTextures};
 use crate::weather::PrecipitationField;
+use umicraft_packext::colors::lightmap::DimensionLightmaps;
+use umicraft_packext::sky::LayerFrame;
+
+use crate::dynamic_lights::DynamicLightSet;
 
 impl Renderer {
     /// Sets the world clock and dimension used by the sky and fog passes.
@@ -32,6 +36,20 @@ impl Renderer {
     /// plain data and does not allocate.
     pub fn set_environment(&mut self, environment: RenderEnvironment) {
         self.environment = environment;
+    }
+
+    /// Sets the dynamic lights of the next frames (OptiFine Dynamic Lights).
+    /// The set is copied, a fixed-size array, so this allocates nothing. An
+    /// empty set switches the lights off.
+    pub fn set_dynamic_lights(&mut self, lights: &DynamicLightSet) {
+        self.dynamic_lights = *lights;
+    }
+
+    /// Sets the pack's custom lightmaps, which replace the computed light
+    /// colours of the dimensions they cover (OptiFine Custom Colors). `None`
+    /// restores the vanilla lightmap everywhere.
+    pub fn set_custom_lightmaps(&mut self, maps: Option<Arc<DimensionLightmaps>>) {
+        self.custom_lightmaps = maps;
     }
 
     /// Replaces the sun, moon and End sky images (`textures/environment/`).
@@ -44,8 +62,15 @@ impl Renderer {
         self.clouds
             .set_texture(&self.device, &self.queue, textures.clouds.as_ref());
         self.set_weather_textures(textures);
-        self.particles
-            .set_sheet(&self.device, &self.queue, textures.particles.as_ref());
+        self.particles.set_sheets(
+            &self.device,
+            &self.queue,
+            [
+                textures.particles.as_ref(),
+                textures.footprint.as_ref(),
+                textures.explosion.as_ref(),
+            ],
+        );
         self.screen.set_pictures(
             &self.device,
             &self.queue,
@@ -55,6 +80,21 @@ impl Renderer {
                 vignette: textures.vignette.as_ref(),
             },
         );
+    }
+
+    /// Uploads the pictures of the pack's custom sky layers, in the flat
+    /// order the frames' `index` refers to. An empty slice clears them.
+    pub fn set_custom_sky_textures(&mut self, images: &[SkyImage]) {
+        self.sky
+            .set_custom_textures(&self.device, &self.queue, images);
+    }
+
+    /// Sets the custom sky layers of the next frame, already evaluated by the
+    /// client (`SkyPlan::evaluate`, indices offset into the uploaded
+    /// pictures). `has_layers` says whether the current dimension has any
+    /// layer, active or not: they replace the stars as in OptiFine.
+    pub fn set_custom_sky(&mut self, has_layers: bool, frames: &[LayerFrame]) {
+        self.sky.set_custom_frame(has_layers, frames);
     }
 
     /// Replaces the rain and snow pictures (`textures/environment/rain.png`,
@@ -188,6 +228,38 @@ impl Renderer {
     pub fn set_mod_world(&mut self, lines: &[ModWorldLine], triangles: &[ModWorldTriangle]) {
         self.mod_world
             .set(&self.queue, lines, triangles, (self.width, self.height));
+    }
+
+    /// Sets the region lines (a WorldEdit selection) of the following frames,
+    /// `width` pixels wide; with `through`, the parts behind blocks show faded.
+    /// The lines are uploaded only when `lines` is another list than before, so
+    /// the window can call this every frame.
+    pub fn set_region_lines(
+        &mut self,
+        lines: Option<&std::sync::Arc<[DebugLine]>>,
+        width: f32,
+        through: bool,
+    ) {
+        let same = width == self.region_width
+            && match (lines, self.region.as_ref()) {
+                (Some(new), Some(old)) => std::sync::Arc::ptr_eq(new, old),
+                (None, None) => true,
+                _ => false,
+            };
+        let viewport = (self.width, self.height);
+        for renderer in &mut self.region_lines {
+            if same {
+                renderer.set_screen(&self.queue, viewport);
+            } else {
+                let shown = lines.map_or(&[][..], |lines| lines);
+                renderer.set_wide_lines(&self.queue, shown, width, viewport);
+            }
+        }
+        if !same {
+            self.region = lines.cloned();
+            self.region_width = width;
+        }
+        self.region_through = through;
     }
 
     /// Switches the motion blur of the world on (`Some`) or off (`None`), or

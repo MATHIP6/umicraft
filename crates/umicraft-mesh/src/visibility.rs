@@ -37,6 +37,21 @@ impl Connectivity {
         self.0[from] >> to & 1 != 0
     }
 
+    /// The faces connected to face `from` (`0..6`), a bit per face: where a
+    /// view entering by `from` can leave.
+    #[must_use]
+    pub fn exits(self, from: usize) -> u8 {
+        self.0[from]
+    }
+
+    /// The connectivity whose face `f` is connected to the faces of
+    /// `exits[f]` (a bit per face). Meant for tests and benchmarks; meshing
+    /// uses [`Connectivity::of_section`].
+    #[must_use]
+    pub const fn from_exits(exits: [u8; 6]) -> Self {
+        Self(exits)
+    }
+
     /// The connectivity of section `section` (`0..16`) of column `pos`.
     ///
     /// Opaque cells are those of [`BlockState::is_opaque`](umicraft_world::BlockState::is_opaque):

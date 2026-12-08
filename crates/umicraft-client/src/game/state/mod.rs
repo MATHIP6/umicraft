@@ -10,6 +10,7 @@ use umicraft_core::events::EventBus;
 use umicraft_game::entity::{EntityId, EntityKind, EntityRecord, EntityStore};
 use umicraft_game::gamemode::GameMode;
 use umicraft_game::hand::HandState;
+use umicraft_game::hud::crosshair::spectator_crosshair;
 use umicraft_game::interaction::Interaction;
 use umicraft_game::inventory::creative::CreativeScreen;
 use umicraft_game::inventory::WindowManager;
@@ -35,6 +36,7 @@ use crate::scene::cracks::Crack;
 use crate::screens::connection_end::ConnectionEnd;
 
 pub(super) mod chat;
+pub(super) mod clock;
 mod combat_log;
 pub(super) mod controls;
 pub(super) mod hotbar;
@@ -72,6 +74,9 @@ pub(super) struct Game {
     pub(super) status: String,
     /// Why the session ended, once the network thread said so.
     pub(super) end: Option<ConnectionEnd>,
+    /// What the player did in a screen (clicks, chat, a respawn) since the
+    /// last tick; the next tick handles it (`super::game_loop::is_screen_action`).
+    pub(super) screen_actions: Vec<super::messages::GameEvent>,
     /// The entity id of the local player.
     pub(super) entity_id: i32,
     /// The gamemode of the local player.
@@ -87,11 +92,8 @@ pub(super) struct Game {
     /// Whether the world is a superflat one, from the world type the server
     /// names in `Join Game` and in the `Respawn` that changes the dimension.
     pub(super) flat_world: bool,
-    /// The latest signed time of day from `Time Update`.
-    ///
-    /// It is never advanced locally: the server sends updates regularly and a
-    /// negative value means the clock is frozen.
-    pub(super) world_time: i64,
+    /// The time of day: set by `Time Update`, advanced by each tick.
+    pub(super) clock: clock::WorldClock,
     /// Whether the server is in the play state.
     pub(super) playing: bool,
     /// The world spawn point, as the server announced it.
@@ -131,6 +133,8 @@ pub(super) struct Game {
     pub(super) hand: HandState,
     /// The 1.7 animations the built-in mod selects (ADR-0079).
     pub(super) legacy: LegacyAnimations,
+    /// The WorldEdit selection of the world (ADR-0107).
+    pub(super) cui: crate::game::cui::Cui,
     /// The 1.7 drop of the view while sneaking, ticked whatever the mod so
     /// switching it on mid-sneak does not jump.
     pub(super) sneak_camera: SneakCamera,
@@ -152,6 +156,9 @@ pub(super) struct Game {
     /// The collision boxes of the boats, gathered before each tick; the
     /// buffer is reused so the tick does not allocate.
     pub(super) solid_entities: Vec<umicraft_game::collision::Aabb>,
+    /// The boxes of the boats the client does not drive, which a driven boat
+    /// bumps into; gathered before each tick, the vector is reused.
+    pub(super) boat_obstacles: Vec<umicraft_game::collision::Aabb>,
     /// The boxes of the entities that keep a placed block out, gathered on
     /// a use click; the buffer is reused.
     pub(super) blocking_entities: Vec<umicraft_game::collision::Aabb>,
@@ -203,13 +210,14 @@ impl Game {
             dirty: BTreeSet::new(),
             status: "CONNECTING".to_string(),
             end: None,
+            screen_actions: Vec::new(),
             entity_id: 0,
             gamemode: GameMode::Survival,
             account_skin: None,
             account_textures: None,
             dimension: 0,
             flat_world: false,
-            world_time: 0,
+            clock: clock::WorldClock::default(),
             playing: false,
             spawn: None,
             state: None,
@@ -228,6 +236,7 @@ impl Game {
             camera_detached: false,
             hand: HandState::new(),
             legacy: LegacyAnimations::default(),
+            cui: Default::default(),
             sneak_camera: SneakCamera::default(),
             body: EntityRecord::new(EntityId(0), EntityKind::Player, DVec3::ZERO, 0.0, 0.0),
             look: LookSlot::default(),
@@ -236,6 +245,7 @@ impl Game {
             hud_dirty: true,
             hit_emitters: Vec::new(),
             solid_entities: Vec::new(),
+            boat_obstacles: Vec::new(),
             blocking_entities: Vec::new(),
             hud_view: crate::hud::player::HudTracker::default(),
             entities: EntityStore::new(),
@@ -291,6 +301,20 @@ impl Game {
     /// (ADR-0076); the ray takes radians.
     pub(super) fn look(&self) -> DVec3 {
         look_direction(self.yaw.to_radians(), self.pitch.to_radians())
+    }
+
+    /// Whether the crosshair is drawn: always, except in spectator mode,
+    /// where only an entity or a container block shows it
+    /// (MCP `GuiIngame.showCrosshair`).
+    fn crosshair_shown(&self) -> bool {
+        if self.gamemode != GameMode::Spectator {
+            return true;
+        }
+        let pointed = combat::pointed(self);
+        let block_id = pointed
+            .block()
+            .and_then(|hit| self.world.as_ref().map(|world| world.block(hit.block).id()));
+        spectator_crosshair(pointed.entity().is_some(), block_id)
     }
 
     /// The block the crosshair points at, entities aside.
@@ -390,7 +414,8 @@ impl Game {
             level: self.vitals.level,
             score: self.vitals.score,
             selected_slot: self.hotbar.selected,
-            crosshair: true,
+            crosshair: self.crosshair_shown(),
+            hotbar_popups: self.hotbar.popups.remaining(),
             chat: self.chat.lines.iter().cloned().collect(),
             action_bar: social_view::action_bar_view(&self.social.action_bar),
             title: social_view::title_view(&self.social.title),

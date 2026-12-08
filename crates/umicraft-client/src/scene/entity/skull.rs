@@ -18,6 +18,7 @@ use umicraft_model::entity::{ModelBox, ModelPart, ModelVertex, TextureSlot};
 use umicraft_assets::profile_textures::parse_textures_property;
 use umicraft_game::item_nbt::ItemDisplay;
 
+use super::skin_layers::{too_far, voxel_hat};
 use super::skins::SkinLookup;
 
 use super::mobs::{posed_humanoid_mob, EntityLayer};
@@ -33,18 +34,23 @@ const SKULL_SCALE: f32 = 1.1875;
 const VILLAGER_LIFT: f32 = 0.0625;
 
 /// The skull layers of `ent`, empty when it wears none or has no head layer.
-pub(super) fn skull_layers(ent: &EntityRenderSnapshot, skins: &dyn SkinLookup) -> Vec<EntityLayer> {
+pub(super) fn skull_layers(
+    ent: &EntityRenderSnapshot,
+    skins: &dyn SkinLookup,
+    camera: Option<Vec3>,
+) -> Vec<EntityLayer> {
     let Some(skull) = ent.armor[3].as_ref().filter(|item| item.item_id == SKULL) else {
         return Vec::new();
     };
     let (head, scale) = match ent.kind {
         EntityKind::Player => (player_head(ent), 1.0),
-        EntityKind::Zombie | EntityKind::Skeleton | EntityKind::ZombiePigman => {
-            match posed_humanoid_mob(ent) {
-                Some(mob) => (mob.model.head, mob.scale),
-                None => return Vec::new(),
-            }
-        }
+        EntityKind::Zombie
+        | EntityKind::Skeleton
+        | EntityKind::ZombiePigman
+        | EntityKind::ArmorStand => match posed_humanoid_mob(ent) {
+            Some(mob) => (mob.model.head, mob.scale),
+            None => return Vec::new(),
+        },
         _ => return Vec::new(),
     };
     let (mut slot, humanoid) = skull_texture(skull.damage);
@@ -62,9 +68,24 @@ pub(super) fn skull_layers(ent: &EntityRenderSnapshot, skins: &dyn SkinLookup) -
     } else {
         0.0
     };
-    let mut vertices = skull_mesh(&head, humanoid, lift);
+    let mut part = skull_part(head.pivot, humanoid);
+    part.rotation = head.rotation;
+    let root = Mat4::from_scale(Vec3::splat(1.0 / 16.0));
+    let near = skins
+        .skin_layers()
+        .is_some_and(|settings| !too_far(settings, ent.position, camera));
+    let voxels = (skull.damage == PLAYER_SKULL && near)
+        .then(|| {
+            // As the flat skull below: inflated, lifted, then scaled.
+            let place = Mat4::from_scale(Vec3::splat(scale)) * skull_place(head.pivot, lift);
+            voxel_hat(&mut part, (place, root), slot, skins)
+        })
+        .flatten();
+    let mut vertices = skull_mesh(&part, root, skull_place(head.pivot, lift));
     scale_mesh(&mut vertices, scale);
-    vec![EntityLayer::new(slot, vertices)]
+    let mut layer = EntityLayer::new(slot, vertices);
+    layer.voxels = voxels;
+    vec![layer]
 }
 
 /// The skin slot of a skull owner whose `textures` property is `value`
@@ -116,18 +137,24 @@ pub(crate) fn skull_part(pivot: [f32; 3], humanoid: bool) -> ModelPart {
     part
 }
 
-/// The skull model placed on `head` (MCP `ModelSkeletonHead`,
-/// `ModelHumanoidHead`): inflated by [`SKULL_SCALE`] about the pivot of the
-/// head and lifted by `lift` blocks.
-fn skull_mesh(head: &ModelPart, humanoid: bool, lift: f32) -> Vec<ModelVertex> {
-    let mut part = skull_part(head.pivot, humanoid);
-    part.rotation = head.rotation;
+/// Where `LayerCustomHead` puts a skull on a head: inflated by
+/// [`SKULL_SCALE`] about the pivot of the head and lifted by `lift` blocks.
+fn skull_place(pivot: [f32; 3], lift: f32) -> Mat4 {
+    let pivot = Vec3::from(pivot) / 16.0;
+    Mat4::from_translation(pivot + Vec3::new(0.0, lift, 0.0))
+        * Mat4::from_scale(Vec3::splat(SKULL_SCALE))
+        * Mat4::from_translation(-pivot)
+}
+
+/// The skull model `part` (MCP `ModelSkeletonHead`, `ModelHumanoidHead`),
+/// turned like the head it sits on and put there by `place`.
+fn skull_mesh(part: &ModelPart, root: Mat4, place: Mat4) -> Vec<ModelVertex> {
     let mut vertices = Vec::new();
-    part.emit(Mat4::from_scale(Vec3::splat(1.0 / 16.0)), &mut vertices);
-    let pivot = Vec3::from(head.pivot) / 16.0;
+    part.emit(root, &mut vertices);
     for vertex in &mut vertices {
-        let moved = pivot + (Vec3::from(vertex.position) - pivot) * SKULL_SCALE;
-        vertex.position = [moved.x, moved.y + lift, moved.z];
+        vertex.position = place
+            .transform_point3(Vec3::from(vertex.position))
+            .to_array();
     }
     vertices
 }
@@ -150,7 +177,9 @@ mod tests {
     }
 
     fn slot_of(ent: &EntityRenderSnapshot) -> Option<TextureSlot> {
-        skull_layers(ent, &NoSkins).first().map(|layer| layer.slot)
+        skull_layers(ent, &NoSkins, None)
+            .first()
+            .map(|layer| layer.slot)
     }
 
     /// The NBT of a player skull whose owner carries the textures property
@@ -186,14 +215,20 @@ mod tests {
         let mut ent = wearing(EntityKind::Player, 3);
         ent.armor[3].as_mut().unwrap().nbt = Some(owner_nbt());
         assert_eq!(
-            skull_layers(&ent, &Ready)[0].slot,
+            skull_layers(&ent, &Ready, None)[0].slot,
             TextureSlot::Skin(7),
             "the owner skin"
         );
         // Not downloaded yet, or no textures: the default skin.
-        assert_eq!(skull_layers(&ent, &NoSkins)[0].slot, TextureSlot::Steve);
+        assert_eq!(
+            skull_layers(&ent, &NoSkins, None)[0].slot,
+            TextureSlot::Steve
+        );
         let bare = wearing(EntityKind::Player, 3);
-        assert_eq!(skull_layers(&bare, &Ready)[0].slot, TextureSlot::Steve);
+        assert_eq!(
+            skull_layers(&bare, &Ready, None)[0].slot,
+            TextureSlot::Steve
+        );
     }
 
     #[test]
@@ -217,17 +252,20 @@ mod tests {
     fn only_a_skull_in_the_helmet_slot_of_a_biped_is_drawn() {
         let mut player = wearing(EntityKind::Player, 0);
         player.armor[3].as_mut().expect("skull").item_id = 306;
-        assert!(skull_layers(&player, &NoSkins).is_empty(), "an iron helmet");
-        assert!(skull_layers(&wearing(EntityKind::Cow, 0), &NoSkins).is_empty());
-        assert!(skull_layers(&wearing(EntityKind::Giant, 0), &NoSkins).is_empty());
-        assert!(!skull_layers(&wearing(EntityKind::Skeleton, 0), &NoSkins).is_empty());
-        assert!(!skull_layers(&wearing(EntityKind::Zombie, 2), &NoSkins).is_empty());
+        assert!(
+            skull_layers(&player, &NoSkins, None).is_empty(),
+            "an iron helmet"
+        );
+        assert!(skull_layers(&wearing(EntityKind::Cow, 0), &NoSkins, None).is_empty());
+        assert!(skull_layers(&wearing(EntityKind::Giant, 0), &NoSkins, None).is_empty());
+        assert!(!skull_layers(&wearing(EntityKind::Skeleton, 0), &NoSkins, None).is_empty());
+        assert!(!skull_layers(&wearing(EntityKind::Zombie, 2), &NoSkins, None).is_empty());
     }
 
     #[test]
     fn a_humanoid_skull_has_the_hat_layer_and_the_others_do_not() {
         let boxes = |skull_type| {
-            skull_layers(&wearing(EntityKind::Player, skull_type), &NoSkins)[0]
+            skull_layers(&wearing(EntityKind::Player, skull_type), &NoSkins, None)[0]
                 .vertices
                 .len()
                 / 36
@@ -240,7 +278,7 @@ mod tests {
     fn the_skull_is_a_little_larger_than_the_head_and_sits_on_its_pivot() {
         let player = wearing(EntityKind::Player, 0);
         let head = player_head(&player);
-        let vertices = &skull_layers(&player, &NoSkins)[0].vertices;
+        let vertices = &skull_layers(&player, &NoSkins, None)[0].vertices;
         let width = |axis: usize| {
             let values = vertices.iter().map(|v| v.position[axis]);
             values.clone().fold(f32::MIN, f32::max) - values.fold(f32::MAX, f32::min)

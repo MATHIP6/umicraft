@@ -6,16 +6,18 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::scene::entity::cull::{self, CullView};
 use umicraft_game::inventory::HOTBAR_START;
-use umicraft_render::HudSheets;
-use umicraft_render::{chat_input_hit, chat_run_at, gui_scale, ChatInputView, HudState};
+use umicraft_render::{
+    chat_input_hit, chat_run_at, chat_scroll_after, gui_scale, ChatInputView, HudState,
+};
+use umicraft_render::{HeartsFlashView, HudSheets, TabValueStyle};
 use umicraft_ui::menus::ConnectStage;
 use umicraft_ui::widgets::{death_screen, DeathAction};
 use umicraft_ui::FontAtlas;
 use umicraft_ui::{Rect, SlotItem, UiOutput};
 
 use super::menu_screens;
-use super::menu_screens::VERSION_LINE;
 use super::mods_menu;
 use super::{App, CARET_BLINK_MS};
 use crate::mods::external::ExternalMods;
@@ -29,10 +31,13 @@ use crate::screens::inventory::draw::{draw_inventory_overlay, ScreenFacts};
 use crate::screens::menu_flow::{MenuContext, MenuFrame};
 use crate::screens::text::Done;
 use crate::screens::Screen;
+use crate::version::version_line;
 use crate::world_view::WorldView;
 
 /// The `HAT` bit of the skin parts (`EnumPlayerModelParts.HAT`).
 const HAT_PART: u8 = 0x40;
+/// `EnumPlayerModelParts.CAPE` in the skin parts byte.
+const CAPE_PART: u8 = 0x01;
 
 /// The widget data of the nine hotbar slots, for the textured HUD.
 fn hotbar_slot_items(
@@ -168,6 +173,8 @@ impl App {
         // The faces of the skins are only looked up while the tab list shows.
         // As in `GuiPlayerTabOverlay`, the hat layer is drawn only for a player
         // that is in the world and wears it.
+        let now_ms = self.frame.tab_hearts.1.elapsed().as_millis() as u64;
+        self.frame.tab_hearts.0.set_shown(show_tab_list, now_ms);
         if show_tab_list {
             if let (Some(tab), Some(textures), Some(world)) = (
                 self.frame.hud.tab_list.as_mut(),
@@ -177,16 +184,30 @@ impl App {
                 // The local player is always in the world for the reference, but
                 // the entity list leaves it out in the first person.
                 let local = world.local_body();
-                let hats: std::collections::HashSet<u128> = self
-                    .frame
-                    .entities
-                    .iter()
-                    .chain(local.as_ref())
-                    .filter(|entity| entity.flags.skin_parts & HAT_PART != 0)
-                    .filter_map(|entity| entity.uuid.map(u128::from_be_bytes))
-                    .collect();
+                let wearing = |part: u8| -> std::collections::HashSet<u128> {
+                    self.frame
+                        .entities
+                        .iter()
+                        .chain(local.as_ref())
+                        .filter(|entity| entity.flags.skin_parts & part != 0)
+                        .filter_map(|entity| entity.uuid.map(u128::from_be_bytes))
+                        .collect()
+                };
+                let (hats, capes) = (wearing(HAT_PART), wearing(CAPE_PART));
+                let hearts = &mut self.frame.tab_hearts.0;
                 for entry in &mut tab.entries {
                     let hat = hats.contains(&entry.uuid);
+                    entry.upside_down &= capes.contains(&entry.uuid);
+                    entry.hearts = match (tab.value_style, entry.score) {
+                        (Some(TabValueStyle::Hearts), Some(score)) => {
+                            let flash = hearts.flash(entry.uuid, score, now_ms, now_ms / 50);
+                            Some(HeartsFlashView {
+                                display: flash.display,
+                                blink: flash.blink,
+                            })
+                        }
+                        _ => None,
+                    };
                     entry.face = entry
                         .skin_url
                         .as_deref()
@@ -199,7 +220,26 @@ impl App {
             Some(host) if self.show_f3 => self.mod_profiler.lines(host, Instant::now()),
             _ => &[],
         };
-        let debug_f3 = self.show_f3.then(|| {
+        let better = self.mods.better_f3();
+        let slide = self.f3_slide.step(
+            self.show_f3,
+            better.and_then(|better| better.animation),
+            self.clock.frame_ms / 1000.0,
+        );
+        let hidden_entities = if slide.is_some() {
+            let view = CullView {
+                eye: self.camera.relative_eye(),
+                forward: self.camera.forward(),
+            };
+            self.frame
+                .entities
+                .iter()
+                .filter(|entity| cull::out_of_view(entity, view))
+                .count()
+        } else {
+            0
+        };
+        let debug_f3 = slide.map(|slide| {
             let (mean_allocs, mean_bytes) = self.clock.metrics_window.mean_allocs_per_frame();
             crate::debug::f3::build_live(
                 self.renderer.as_ref(),
@@ -215,6 +255,9 @@ impl App {
                     camera: &self.camera,
                     input_latency: self.clock.metrics_window.input_latency(),
                     mod_lines,
+                    hidden_entities,
+                    better: better.as_ref(),
+                    slide,
                 },
             )
         });
@@ -224,6 +267,12 @@ impl App {
         });
         self.frame.hud.debug_f3 = debug_f3;
         self.frame.hud.chat_open = chatting;
+        (self.chat.scroll, self.chat.newest_seen) = chat_scroll_after(
+            &self.frame.hud,
+            atlas,
+            self.chat.scroll,
+            self.chat.newest_seen,
+        );
         self.frame.hud.chat_scroll = self.chat.scroll;
         self.frame.hud.chat_input = chatting.then(|| ChatInputView {
             text: self.chat.input.text(),
@@ -276,13 +325,19 @@ impl App {
             // The selection follows the pointer while the button is held.
             self.chat.input.drag_to(hit.index);
         }
+        let inventory_key = self.options.keys.get(Action::Inventory).label(&self.lang);
         let rows = self
             .chat
             .hover
             .as_ref()
             .and_then(|run| run.hover.as_ref())
             .map(|hover| {
-                crate::hud::chat::hover_rows(hover, self.options.controls.advanced_tooltips)
+                crate::hud::chat::hover_rows(
+                    hover,
+                    self.options.controls.advanced_tooltips,
+                    self.world.as_ref().map(|world| world.maps().as_ref()),
+                    (atlas, &inventory_key),
+                )
             })
             .unwrap_or_default();
         let pointer = [self.input.pointer.0, self.input.pointer.1];
@@ -308,12 +363,14 @@ impl App {
         inventory_facts: ScreenFacts,
     ) -> Option<Done> {
         match screen {
-            Screen::Debug => self.debug_screen.show(&mut self.ui, atlas),
             Screen::GameMenu => {
                 self.menu_action = self.game_menu.show(&mut self.ui, atlas, &self.lang)
             }
             Screen::Options => {
                 self.sync_mod_keys();
+                self.options_menu
+                    .screen
+                    .set_clock(std::time::Instant::now());
                 self.options_menu.outcome = self.options_menu.screen.show(
                     &mut self.ui,
                     atlas,
@@ -336,6 +393,7 @@ impl App {
                         caret_visible: (self.clock.started.elapsed().as_millis() / 300)
                             .is_multiple_of(2),
                         effects: &world.hud().effects,
+                        maps: Some(world.maps()),
                     };
                     let layout =
                         CreativeLayout::for_effects(width, height, !scene.effects.is_empty());
@@ -399,7 +457,7 @@ impl App {
                     items: ItemView::new(self.assets.items.as_deref(), self.dials.frames()),
                     inventory_key: &inventory_key,
                     player_hash: java_string_hash(&self.args.name),
-                    version: VERSION_LINE,
+                    version: version_line(),
                     connect_stage: self
                         .world
                         .as_ref()

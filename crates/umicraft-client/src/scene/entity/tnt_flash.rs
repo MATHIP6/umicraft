@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The white flash of a primed TNT (MCP `RenderTntPrimed.doRender`).
+//! The white flash of a primed TNT and of a lit TNT minecart (MCP
+//! `RenderTntPrimed.doRender`, `RenderTntMinecart.func_180560_a`).
 //!
-//! Every second 5 ticks of its fuse the block is drawn a second time in white,
-//! added over itself, a little more strongly as the fuse runs out: `0.15` at the
-//! start to `0.8` at the end. The block itself is the item pass's; this is
-//! only the white cube over it.
+//! Every second 5 ticks of the fuse the block is drawn a second time, added
+//! over itself in full white. The reference sets a colour whose alpha grows
+//! from `0.15` to `0.8`, but `renderBlockBrightness` gives every vertex its
+//! own opaque white (`putColorRGB_F` writes an alpha of 255), which wins: with
+//! `blendFunc(SRC_ALPHA, DST_ALPHA)` the block turns plain white. The block
+//! itself is the item pass's; this is only the white cube over it.
 
 use std::collections::HashMap;
 
@@ -14,41 +17,29 @@ use umicraft_game::entity::{EntityKind, EntityRenderSnapshot};
 use umicraft_model::entity::TextureSlot;
 use umicraft_render::EntityVertex;
 
-use crate::scene::item_world::objects::tnt_matrix;
+use crate::scene::item_world::objects::{cart_flash, primed_flash};
 
 /// How much bigger than the block the cube is, so that it is not the same
 /// surface (the reference uses a polygon offset).
 const GROWTH: f32 = 1.001;
-/// The fuse of a primed TNT when it is created, in ticks.
-const FUSE: f32 = 80.0;
 
-/// How strongly the flash is added at `age` ticks, or `None` between flashes
-/// (`entity.fuse / 5 % 2 == 0`, `(1 - (fuse - partial + 1) / 100) * 0.8`).
-fn strength(age: f32) -> Option<f32> {
-    let fuse = (FUSE - age.floor()) as i32;
-    if fuse < 0 || (fuse / 5) % 2 != 0 {
-        return None;
-    }
-    let remaining = FUSE - age + 1.0;
-    Some(((1.0 - remaining / 100.0) * 0.8).clamp(0.0, 1.0))
-}
-
-/// Adds the flash of the primed TNT `ent` to `additive` when it is on.
+/// Adds the flash of the primed TNT or TNT cart `ent` to `additive` when it
+/// is on.
 pub(super) fn add_flash(
     additive: &mut HashMap<TextureSlot, Vec<EntityVertex>>,
     ent: &EntityRenderSnapshot,
 ) {
-    if ent.kind != EntityKind::PrimedTnt {
-        return;
-    }
-    let Some(strength) = strength(ent.age) else {
+    let flash = match ent.kind {
+        EntityKind::PrimedTnt => primed_flash(ent),
+        EntityKind::Minecart => cart_flash(ent),
+        _ => None,
+    };
+    let Some(block) = flash else {
         return;
     };
-    // The light word of an additive vertex is the tint: this adds `strength`
-    // to the frame as stored, like the reference's white at that alpha.
-    let channel = (strength * 255.0).round() as u32;
-    let light = channel | (channel << 8) | (channel << 16);
-    let cube = tnt_matrix(ent)
+    // The light word of an additive vertex is the tint: full white.
+    let light = 0x00FF_FFFF;
+    let cube = block
         * Mat4::from_translation(Vec3::splat(0.5))
         * Mat4::from_scale(Vec3::splat(GROWTH))
         * Mat4::from_translation(Vec3::splat(-0.5));
@@ -93,6 +84,11 @@ mod tests {
         ent
     }
 
+    /// Whether the flash of a primed TNT of `age` ticks shows.
+    fn flashing(age: f32) -> bool {
+        primed_flash(&tnt(age)).is_some()
+    }
+
     fn flash(ent: &EntityRenderSnapshot) -> Vec<EntityVertex> {
         let mut batches = HashMap::new();
         add_flash(&mut batches, ent);
@@ -102,19 +98,17 @@ mod tests {
     #[test]
     fn it_flashes_for_five_ticks_out_of_ten() {
         // `fuse / 5` is even: fuse 80, then 74 to 70, 64 to 60, ...
-        let on: Vec<u32> = (0..=20u32)
-            .filter(|age| strength(*age as f32).is_some())
-            .collect();
+        let on: Vec<u32> = (0..=20u32).filter(|age| flashing(*age as f32)).collect();
         assert_eq!(on, [0, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20]);
     }
 
     #[test]
-    fn it_grows_stronger_as_the_fuse_runs_out() {
-        let early = strength(0.0).unwrap();
-        let late = strength(78.0).unwrap();
-        assert!((early - 0.152).abs() < 1e-3, "{early}");
-        assert!(late > 0.75 && late <= 0.8, "{late}");
-        assert!(strength(81.0).is_none(), "the fuse is spent");
+    fn the_flash_is_plain_white_from_the_first_tick() {
+        // Regression: the flash added the 0.15 to 0.8 alpha of the reference's
+        // colour, which its vertex colours override, so it barely showed.
+        let cube = flash(&tnt(0.0));
+        assert!(cube.iter().all(|vertex| vertex.light == 0x00FF_FFFF));
+        assert!(!flashing(81.0), "the fuse is spent");
     }
 
     #[test]
@@ -138,5 +132,19 @@ mod tests {
         let mut other = tnt(8.0);
         other.kind = EntityKind::Pig;
         assert!(flash(&other).is_empty());
+    }
+
+    #[test]
+    fn a_lit_tnt_cart_flashes_and_an_unlit_one_does_not() {
+        let mut cart =
+            EntityRenderSnapshot::new(EntityId(2), EntityKind::Minecart, Vec3::new(0.0, 64.0, 0.0));
+        cart.object_data = 3;
+        assert!(flash(&cart).is_empty(), "not lit");
+        cart.meta.ignite_cart();
+        // Fuse 80: 80 / 5 is even.
+        assert_eq!(flash(&cart).len(), 36);
+        // A chest cart lit by a stray status does not flash.
+        cart.object_data = 1;
+        assert!(flash(&cart).is_empty());
     }
 }

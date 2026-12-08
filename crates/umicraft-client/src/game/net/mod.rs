@@ -13,6 +13,7 @@ use umicraft_game::inventory::payload;
 use umicraft_game::scoreboard::Scoreboard;
 use umicraft_game::server::ServerState;
 use umicraft_game::sound::effect_packet::record_name;
+use umicraft_game::worldedit_cui;
 use umicraft_net::play::PlayEvent;
 use umicraft_protocol::packets::play::clientbound::effect::Effect;
 
@@ -114,7 +115,10 @@ fn apply_net_event(
 ) {
     game.hud_view.observe(&event, game.entity_id);
     match event {
-        PlayEvent::JoinGame(info) => player::join_game(game, &info, frames),
+        PlayEvent::JoinGame(info) => {
+            player::join_game(game, &info, frames);
+            game.cui.join(queue);
+        }
         PlayEvent::Placement(placement) => {
             let first = !game.status_data.placed;
             player::apply_placement(game, &placement, queue, frames);
@@ -198,10 +202,9 @@ fn apply_net_event(
             game.hud_dirty = true;
         }
         PlayEvent::TimeUpdate(packet) => {
-            // The signed value is kept as-is: a negative time means the
-            // server froze the cycle. The client never advances the clock
-            // between packets (ADR-0008 §4).
-            game.world_time = packet.time_of_day;
+            // A negative time means the server froze the cycle; the
+            // client ticks the clock between packets (ADR-0008 §4).
+            game.clock.sync(packet.time_of_day);
         }
         PlayEvent::OpenWindow(packet) => inventory::open_window(game, packet, frames),
         PlayEvent::CloseWindow { window_id } => inventory::close_window(game, window_id, frames),
@@ -243,6 +246,9 @@ fn apply_net_event(
         PlayEvent::RemoveEntityEffect(packet) => {
             game.server.apply_remove_entity_effect(&packet);
             game.entities.remove_effect(&packet);
+        }
+        PlayEvent::PluginMessage(packet) if packet.channel == worldedit_cui::CHANNEL => {
+            game.cui.receive(&packet.data);
         }
         other => apply_server_state(&mut game.server, &other),
     }

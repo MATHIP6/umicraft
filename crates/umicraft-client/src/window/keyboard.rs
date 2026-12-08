@@ -15,14 +15,6 @@ use crate::input::ui::shortcut_code;
 use crate::options::{Action, Binding};
 use crate::screens::Screen;
 
-/// True when this key event must toggle the debug screen.
-///
-/// Only a fresh F4 press toggles: releases and auto-repeats are ignored so a
-/// held key cannot flicker the screen.
-pub(super) fn is_debug_toggle(code: KeyCode, state: ElementState, repeat: bool) -> bool {
-    code == KeyCode::F4 && state == ElementState::Pressed && !repeat
-}
-
 impl App {
     /// The key of `event` as a text field reads it: with Control held, the
     /// shortcut letters follow the layout (Control+A on an AZERTY keyboard is
@@ -47,18 +39,6 @@ impl App {
         if event.state == ElementState::Released {
             self.input.keys.remove(&code);
         }
-        // F4 is the Umicraft debug-screen toggle (F3 is the vanilla text
-        // screen, F2 stays free for the screenshot). It is handled before the
-        // UI translation so it can never be typed into the screen, and it is
-        // ignored while the key repeats so one press toggles exactly once.
-        // Releases are swallowed as well, so no F4 event ever reaches the UI.
-        if code == KeyCode::F4 {
-            // The debug screen shows a game; menus have none.
-            if self.session.is_some() && is_debug_toggle(code, event.state, event.repeat) {
-                self.set_screen(self.screen().after_debug_toggle());
-            }
-            return;
-        }
         // The screenshot key works on every screen, the options aside (a key
         // being rebound there must reach the page): in the reference tick it
         // sits outside the key handling of the screens.
@@ -74,7 +54,7 @@ impl App {
             return;
         }
         match self.screen() {
-            Screen::Debug | Screen::PackPrompt => {
+            Screen::PackPrompt => {
                 self.ui_input.key(code, event.state, event.text.as_deref());
                 return;
             }

@@ -8,9 +8,11 @@
 
 pub mod angle;
 pub mod anim;
+pub mod boat;
 pub mod body_yaw;
 pub mod boss;
 pub mod cape;
+pub mod dragon_parts;
 pub mod flags;
 pub mod flight;
 pub mod guardian_beam;
@@ -24,6 +26,8 @@ pub mod meta;
 pub mod mob_state;
 pub mod motion;
 pub mod nametag;
+mod object_hits;
+mod object_liquid;
 pub mod objects;
 pub mod painting;
 pub mod profile;
@@ -50,3 +54,4 @@ pub use profile::PlayerProfile;
 pub use record::EntityRecord;
 pub use snapshot::{EntityFrameData, EntityRenderSnapshot};
 pub use store::EntityStore;
+pub use store::ObjectImpact;

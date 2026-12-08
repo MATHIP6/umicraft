@@ -633,6 +633,57 @@ mod tests {
             .collect()
     }
 
+    fn attacks(output: &AttackOutput) -> usize {
+        output
+            .packets
+            .iter()
+            .filter(|packet| matches!(packet, Outgoing::Attack { .. }))
+            .count()
+    }
+
+    #[test]
+    fn two_clicks_in_one_tick_on_a_player_are_two_attacks() {
+        let world = One(BlockPos::new(0, 0, 0), 0);
+        let mut interaction = Interaction::new();
+        let output = interaction.attack(&AttackTick {
+            entity: Some(EntityId(42)),
+            mode: GameMode::Survival,
+            presses: 2,
+            held: false,
+            target: None,
+            world: &world,
+            digger: Digger::default(),
+        });
+        assert_eq!(attacks(&output), 2, "{:?}", output.packets);
+        let swings = output
+            .packets
+            .iter()
+            .filter(|packet| matches!(packet, Outgoing::Swing))
+            .count();
+        assert_eq!(swings, 2);
+    }
+
+    #[test]
+    fn a_miss_still_blocks_the_clicks_after_it_in_the_same_tick() {
+        let world = One(BlockPos::new(0, 0, 0), 0);
+        let mut interaction = Interaction::new();
+        let output = interaction.attack(&AttackTick {
+            entity: None,
+            mode: GameMode::Survival,
+            presses: 3,
+            held: true,
+            target: None,
+            world: &world,
+            digger: Digger::default(),
+        });
+        let swings = output
+            .packets
+            .iter()
+            .filter(|packet| matches!(packet, Outgoing::Swing))
+            .count();
+        assert_eq!(swings, 1, "leftClickCounter stops the next two");
+    }
+
     #[test]
     fn a_held_click_digs_dirt_in_the_vanilla_time() {
         let world = One(BlockPos::new(3, 4, 5), DIRT);

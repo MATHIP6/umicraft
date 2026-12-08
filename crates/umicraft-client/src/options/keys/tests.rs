@@ -47,12 +47,18 @@ fn reserved_and_unknown_keys_cannot_be_bound() {
         KeyCode::Escape,
         KeyCode::F1,
         KeyCode::F3,
-        KeyCode::F4,
         KeyCode::PrintScreen,
     ] {
         assert!(!bindings.set(Action::Jump, key), "{key:?}");
     }
     assert_eq!(bindings.get(Action::Jump), KeyCode::Space);
+}
+
+#[test]
+fn f4_is_free_since_the_debug_screen_was_removed() {
+    let mut bindings = KeyBindings::default();
+    assert!(bindings.set(Action::Jump, KeyCode::F4));
+    assert_eq!(key_from_name("F4"), Some(KeyCode::F4));
 }
 
 #[test]

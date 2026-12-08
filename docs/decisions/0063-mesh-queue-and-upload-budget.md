@@ -46,3 +46,15 @@ ran, and every finished mesh of a burst was uploaded in one frame.
   without a holder). Not a cost worth a data-structure change.
 - **Recycling the mesh vectors (F2-4d).** The regrowth happens on the workers,
   which are not the bound; not done.
+
+## Update 2026-11-30 (perf 3, P3-4c): a time budget
+
+The budget is now a time: `collect` uploads finished meshes until 2 ms have
+gone (one mesh at least), and the Chunk Updates option counts steps of 0.5 ms
+(1 to 5, default 4) instead of 256 KiB. With the fixed 1 MiB, 89 % of the
+frames of an RD 32 start-view load hit the cap while meshes waited, at about
+1 ms of upload per MiB on the development laptop: the load was paced by the
+byte cap, not by the workers or the frame time. With 2 ms the same load takes
+8.5 s instead of 10.3 s there (GPU-bound frames of 9-14 ms); a machine with
+short frames gains more. Dynamic Updates still doubles the budget for a still
+player.

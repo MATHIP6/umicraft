@@ -46,6 +46,17 @@ over vanilla in dense and underground scenes.
      by the frustum, which is more conservative than vanilla.
    - The result is cached until the camera changes section or a mesh is uploaded
      or removed.
+   - Update 2026-11-30 (perf 3, P3-1d): each face of a section is crossed once,
+     whichever entry opened it, instead of the section being walked once per face
+     it is entered by. The visible set is the same (a test compares it with the
+     first fill on random partial connectivity); one fill costs about 73 % less.
+   - Update 2026-11-30 (P3-1d): a full fill runs only when the camera changes
+     section or the reach changes. A chunk meshed, re-meshed or removed is
+     patched in: the fill goes on from that chunk's entered sections through the
+     faces its new connectivity opens (exact, since what is reached only grows).
+     A closing change keeps the larger set (more drawn, never less); after 32
+     such chunks the next frame fills again. `clear_meshes` and turning culling
+     back on force a fill.
    - `Renderer::set_cave_culling(bool)` turns it off. A test renders the bench
      scene with and without it and requires the same pixels.
 5. The block entities, the entities and the particles are not culled by the

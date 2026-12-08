@@ -66,6 +66,7 @@ mod combat;
 mod commands;
 mod container_events;
 mod creative_events;
+mod cui;
 mod game_loop;
 mod hud;
 mod inventory_events;
@@ -85,6 +86,7 @@ mod tests;
 mod tick;
 mod view;
 
+pub use cui::CuiPaint;
 pub(crate) use hud::hud_after;
 pub use look::{camera_angles, AtomicLookSlot, Look, LookSlot};
 pub use messages::{

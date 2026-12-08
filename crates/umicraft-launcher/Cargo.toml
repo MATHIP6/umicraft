@@ -1,0 +1,54 @@
+[package]
+name = "umicraft-launcher"
+description = "Launcher: installs the Umicraft client, updates it from signed stable, beta and nightly channels, and runs the first-run asset setup (ADR-0099)."
+# Its own version, apart from the client's: launcher releases are tagged
+# launcher-vX.Y.Z (ADR-0101), and min_launcher in the channel manifests
+# compares against it.
+version = "0.1.1"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+crossbeam-channel.workspace = true
+# No default features: `default_fonts` ships fonts under licences deny.toml does
+# not allow (ADR-0099); the window uses the project's brand font instead. wgpu
+# is the renderer the client already builds.
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "x11", "wayland", "links"] }
+# The SVG loader for the logo and the icons (resvg).
+egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
+ed25519-dalek = "3"
+# The system language, the last source of the launcher's language (i18n).
+sys-locale = "0.3"
+getrandom = "0.3"
+reqwest.workspace = true
+semver = { version = "1", features = ["serde"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+thiserror.workspace = true
+tokio.workspace = true
+toml.workspace = true
+umicraft-assets.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[build-dependencies]
+# Embeds the icon and the version details in the Windows executable.
+winresource = { version = "0.1", default-features = false }
+
+[dev-dependencies]
+# Renders the window off screen to check every state (tests/window.rs).
+egui_kittest = { version = "0.37", features = ["wgpu"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[[bin]]
+name = "umicraft-launcher"
+path = "src/main.rs"
+
+[[bin]]
+name = "umicraft-release"
+path = "src/bin/umicraft-release.rs"
+
+[lints]
+workspace = true

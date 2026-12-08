@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use umicraft_assets::profile_textures::AccountSkinFetcher;
 use umicraft_game::chat::commands;
+use umicraft_net::play::PlayEvent;
 
 use super::actions::handle_input;
 use super::chat::{local_chat_line, push_chat};
@@ -21,7 +22,7 @@ use super::inventory_events::{apply_inventory_action, report_inventory_opened};
 use super::messages::{GameEvent, RenderEvent};
 use super::mod_events::{run_tick, typed_chat, GameMods};
 use super::net::handle_net;
-use super::publish::{publish_inventory, publish_look, publish_status};
+use super::publish::{publish_chunks, publish_inventory, publish_look, publish_status};
 use super::session::GameChannels;
 use super::state::Game;
 use super::TICK;
@@ -90,21 +91,78 @@ pub(super) fn run(
         // answered faster than the frame rate. The window reports the frame
         // duration; events wait for the next slot, and a slot takes every queued
         // event (up to the pass limit), like the scheduled-task queue.
-        let period = Duration::from_micros(u64::from(frame_micros.load(Ordering::Relaxed)));
+        //
+        // Never longer than a tick, and always before a tick: the ticks run
+        // on their own clock here, not in the frame loop as in vanilla, so a
+        // slow frame (a stutter of 200 ms) held the knockback and the
+        // teleports of the server while four ticks went out from the old
+        // state. Servers read that as ignored knockback and pulled the
+        // player back.
+        let period =
+            Duration::from_micros(u64::from(frame_micros.load(Ordering::Relaxed))).min(TICK);
         let pacing = !period.is_zero();
         let mut events_processed = 0;
-        if !pacing || Instant::now() >= next_drain {
-            while events_processed < MAX_EVENTS_PER_PASS {
+        let now = Instant::now();
+        // A pass also stops once the next tick is due (plus a little grace):
+        // chunk columns are decoded here, and on a two-core CPU a pass of a
+        // few chunk bulks ran past the tick, which then went out late and in
+        // a burst with the next one. Servers read a burst as a timer cheat,
+        // or the knockback in it as taken a tick late, and pulled the player
+        // back; the replies to their ping checks waited too. The rest of the
+        // events follow right after the tick, in order: the transaction
+        // replies keep the server aware of what the tick had seen.
+        let mut split = false;
+        if !pacing || now >= next_drain || now >= next_tick {
+            let deadline = next_tick.max(now) + PASS_GRACE;
+            // Events that must still come before the tick when the pass is
+            // cut (`must_precede_tick`): every event up to the last of them
+            // is handled first, in order.
+            let mut must_finish = 0_usize;
+            loop {
+                let at_limit = events_processed >= MAX_EVENTS_PER_PASS;
+                let late = events_processed > 0 && Instant::now() >= deadline;
+                if must_finish == 0 && (at_limit || late) {
+                    // Vanilla handles every packet that arrived before the
+                    // tick (`Minecraft.runTick` runs the scheduled tasks
+                    // first). Cutting the pass put a knockback behind the
+                    // tick: it was applied a tick late, the knockback felt
+                    // heavy and the server pulled the player back. So the
+                    // pass only stops after the last knockback, explosion,
+                    // teleport or input already received.
+                    while let Ok(event) = events.try_recv() {
+                        deferred.push_back(event);
+                        if deferred.len() >= MAX_PEEKED_EVENTS {
+                            break;
+                        }
+                    }
+                    must_finish = deferred
+                        .iter()
+                        .rposition(|event| must_precede_tick(event, game.entity_id))
+                        .map_or(0, |index| index + 1);
+                    if must_finish == 0 {
+                        // A pass cut by its length leaves the slot open
+                        // (below); one cut by the tick is a split.
+                        split = !at_limit;
+                        break;
+                    }
+                }
                 let Some(event) = deferred.pop_front().or_else(|| events.try_recv().ok()) else {
                     break;
                 };
                 events_processed += 1;
-                if handle_event(&mut game, event, &mut queue, &frames) {
+                // Once the last of them is handled, the deadline check above
+                // decides again whether the rest waits for the tick.
+                must_finish = must_finish.saturating_sub(1);
+                if dispatch(&mut game, event, &mut queue, &frames) {
                     ended = game.end.take();
                     break;
                 }
             }
-            if pacing && events_processed > 0 {
+            // A pass that stopped at its limit leaves the slot open: the
+            // rest of a burst (chunks, a crowd of moving players) comes in
+            // the next pass, not one frame later, so the knockback behind
+            // it is not delayed.
+            if pacing && events_processed > 0 && events_processed < MAX_EVENTS_PER_PASS && !split {
                 next_drain = Instant::now() + period;
             }
         }
@@ -112,6 +170,10 @@ pub(super) fn run(
             break;
         }
         queue.flush();
+        // Chunks that arrived go to the renderer now, not at the next tick.
+        if events_processed > 0 {
+            publish_chunks(&mut game, &chunks);
+        }
 
         game.metrics.net_queue_len = events.len();
 
@@ -143,7 +205,9 @@ pub(super) fn run(
         if now >= next_tick {
             continue;
         }
-        if events_processed == MAX_EVENTS_PER_PASS && !events.is_empty() {
+        if (events_processed >= MAX_EVENTS_PER_PASS || split)
+            && (!events.is_empty() || !deferred.is_empty())
+        {
             continue;
         }
 
@@ -170,7 +234,7 @@ pub(super) fn run(
                         deferred.push_back(event);
                     }
                     Ok(event) => {
-                        if handle_event(&mut game, event, &mut queue, &frames) {
+                        if dispatch(&mut game, event, &mut queue, &frames) {
                             ended = game.end.take();
                         }
                         if pacing {
@@ -186,6 +250,28 @@ pub(super) fn run(
 
     if let Some(reason) = ended {
         let _ = frames.send(RenderEvent::Ended(reason));
+    }
+}
+
+/// How far past the start of the next tick a pass of network events may
+/// run before it stops for the tick.
+const PASS_GRACE: Duration = Duration::from_millis(4);
+
+/// The most events a cut pass looks ahead at for [`must_precede_tick`].
+const MAX_PEEKED_EVENTS: usize = 4096;
+
+/// Whether `event` must be handled before the next tick even when the pass
+/// runs late: what moves the local player (its knockback, an explosion, a
+/// teleport, a respawn) and the player's own input. Heavy events such as
+/// chunks may wait until after the tick, unless one of these follows them.
+pub(super) fn must_precede_tick(event: &GameEvent, own_entity: i32) -> bool {
+    match event {
+        GameEvent::Input(_) => true,
+        GameEvent::Net(PlayEvent::EntityVelocity(packet)) => packet.entity_id == own_entity,
+        GameEvent::Net(
+            PlayEvent::Explosion(_) | PlayEvent::Placement(_) | PlayEvent::Respawn(_),
+        ) => true,
+        _ => false,
     }
 }
 
@@ -220,6 +306,49 @@ fn take_input(game: &mut Game, update: InputUpdate, queue: &mut CommandQueue) {
     if (game.yaw, game.pitch) != before {
         publish_look(game);
     }
+}
+
+/// Whether `event` is something the player did in a screen: a click in an
+/// inventory, a chat line, a sign, a book, the respawn button.
+///
+/// The vanilla client handles the screens inside `Minecraft.runTick`
+/// (`GuiScreen.handleInput`), before the player's update sends the movement
+/// packet of the tick, so their packets always come before it. Sending a
+/// `Click Window` as soon as the click arrived put it after the movement
+/// packet; GrimAC reads a click after the movement and before the next
+/// transaction reply as a click outside the tick (`Post`, "click window").
+pub(super) fn is_screen_action(event: &GameEvent) -> bool {
+    matches!(
+        event,
+        GameEvent::Chat(_)
+            | GameEvent::TabComplete(_)
+            | GameEvent::CloseInventory
+            | GameEvent::Inventory(_)
+            | GameEvent::SignEdited { .. }
+            | GameEvent::BookEdited(_)
+            | GameEvent::Container(_)
+            | GameEvent::Creative(_)
+            | GameEvent::RequestStats
+            | GameEvent::InventoryOpened
+            | GameEvent::Respawn
+    )
+}
+
+/// Takes one message of the inbox: a screen action waits for the next tick
+/// ([`is_screen_action`]), everything else is handled now.
+///
+/// Returns `true` when the session must end.
+pub(super) fn dispatch(
+    game: &mut Game,
+    event: GameEvent,
+    queue: &mut CommandQueue,
+    frames: &SyncSender<RenderEvent>,
+) -> bool {
+    if is_screen_action(&event) {
+        game.screen_actions.push(event);
+        return false;
+    }
+    handle_event(game, event, queue, frames)
 }
 
 /// Handles one message of the inbox.
@@ -287,6 +416,18 @@ pub(super) fn handle_event(
         }
         GameEvent::ParticleSetting(index) => {
             game.particle_setting = umicraft_game::particles::ParticleSetting::from_index(index);
+            false
+        }
+        GameEvent::ParticleCategories(categories) => {
+            game.particles.set_categories(categories);
+            false
+        }
+        GameEvent::WorldEditCui(paint) => {
+            game.cui.set_paint(paint, game.playing, queue);
+            false
+        }
+        GameEvent::ClearSelection => {
+            game.cui.clear();
             false
         }
         GameEvent::LegacyAnimations(legacy) => {

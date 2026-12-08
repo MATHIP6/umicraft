@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# The Flatpak of the Umicraft launcher (ADR-0101). Build it with build.sh next
+# to this file: it vendors the crates first (the build has no network), then
+# runs flatpak-builder on this manifest and exports a .flatpak bundle.
+#
+# Only the launcher is in the Flatpak. It downloads the client from the
+# channels into its sandbox ($XDG_DATA_HOME is ~/.var/app/<id>/data), where
+# the client runs with the same permissions.
+
+id: io.github.MATHIP6.Umicraft
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: umicraft-launcher
+
+finish-args:
+  # Channel manifests, client downloads, Mojang assets, game servers.
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  # wgpu (Vulkan) for the launcher window and the game.
+  - --device=dri
+  # The game's audio (ALSA, routed to PulseAudio/PipeWire by the runtime).
+  - --socket=pulseaudio
+  # An official installation's 1.8.8 jar and assets, read instead of being
+  # downloaded again (spec AST-2).
+  - --filesystem=~/.minecraft:ro
+
+modules:
+  - name: umicraft-launcher
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/umicraft-launcher/cargo-home
+    build-commands:
+      # build.sh vendored the crates and wrote .cargo/config.toml.
+      - cargo build --offline --locked --profile dist -p umicraft-launcher --bin umicraft-launcher
+      - install -Dm755 target/dist/umicraft-launcher -t /app/bin
+      - install -Dm644 crates/umicraft-launcher/linux/io.github.MATHIP6.Umicraft.desktop -t /app/share/applications
+      - install -Dm644 crates/umicraft-launcher/linux/io.github.MATHIP6.Umicraft.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 crates/umicraft-launcher/assets/app-icon.png /app/share/icons/hicolor/256x256/apps/io.github.MATHIP6.Umicraft.png
+      - install -Dm644 crates/umicraft-launcher/assets/app-icon.svg /app/share/icons/hicolor/scalable/apps/io.github.MATHIP6.Umicraft.svg
+      - install -Dm644 LICENSE-MIT LICENSE-APACHE -t /app/share/licenses/io.github.MATHIP6.Umicraft
+      - install -Dm644 crates/umicraft-launcher/assets/fonts/OFL.txt /app/share/licenses/io.github.MATHIP6.Umicraft/OFL-Inter.txt
+    sources:
+      # The committed repository with its vendored crates, as build.sh
+      # prepared it.
+      - type: dir
+        path: ../../../..

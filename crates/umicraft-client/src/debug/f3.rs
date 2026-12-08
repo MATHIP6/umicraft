@@ -7,12 +7,13 @@
 //! the crosshair, counts, the feet position) come from the game thread in
 //! [`DebugWorld`]; the GPU names from [`AdapterSummary`].
 
-use umicraft_game::debug_f3::{DebugF3Input, DebugF3Lines};
+use umicraft_game::debug_f3::{DebugF3Input, DebugF3Lines, FrameTimes, ModularLines};
 use umicraft_render::{
-    AdapterSummary, Camera, DebugF3View, DrawCallStats, FramePacingStats, GpuTimings, Renderer,
-    SurfaceInfo, VramStats, GROUP_NAMES,
+    AdapterSummary, Camera, DebugF3Style, DebugF3View, DrawCallStats, FramePacingStats, GpuTimings,
+    Renderer, SurfaceInfo, VramStats, GROUP_NAMES,
 };
 
+use crate::debug::better_f3::BetterF3;
 use crate::debug::cpu_split::CpuReading;
 use crate::debug::metrics::{FrameDistribution, InputLatencyMetrics};
 use crate::debug::process_memory::MemoryUse;
@@ -80,6 +81,8 @@ pub struct F3Frame<'a> {
     pub world: &'a DebugWorld,
     /// Entities and particles drawn in that frame.
     pub drawn: (usize, usize),
+    /// Entities the mesher left out of view (`B:`).
+    pub hidden: usize,
     /// The GPU adapter.
     pub adapter: &'a AdapterSummary,
     /// The process memory.
@@ -112,6 +115,12 @@ pub struct F3Frame<'a> {
     pub snapshot_pacing: SnapshotPacingStats,
     /// The profiler lines of the external mods; empty without any.
     pub mod_lines: &'a [String],
+    /// The Better F3 screen, `None` for the vanilla one.
+    pub better: Option<&'a BetterF3>,
+    /// How far Better F3 has slid in.
+    pub slide: f32,
+    /// The round trip to the server, when measured.
+    pub ping_ms: Option<u32>,
 }
 
 /// What only the window knows when F3 is drawn.
@@ -137,6 +146,12 @@ pub struct Live<'a> {
     pub input_latency: InputLatencyMetrics,
     /// The profiler lines of the external mods; empty without any.
     pub mod_lines: &'a [String],
+    /// Entities the mesher leaves out of view this frame (`B:` of F3).
+    pub hidden_entities: usize,
+    /// The Better F3 screen, `None` for the vanilla one.
+    pub better: Option<&'a BetterF3>,
+    /// How far Better F3 has slid in.
+    pub slide: f32,
 }
 
 /// Builds the F3 columns from the live renderer and world, falling back to
@@ -158,6 +173,7 @@ pub fn build_live(
         camera: live.camera,
         world: world.map_or(&no_world, WorldView::debug_world),
         drawn: world.map_or((0, 0), WorldView::drawn_counts),
+        hidden: live.hidden_entities,
         adapter: renderer.map_or(&no_adapter, Renderer::adapter),
         memory: crate::debug::process_memory::read(),
         gpu: GpuReading::of(renderer),
@@ -177,6 +193,9 @@ pub fn build_live(
             WorldView::snapshot_pacing_stats,
         ),
         mod_lines: live.mod_lines,
+        better: live.better,
+        slide: live.slide,
+        ping_ms: world.and_then(|world| world.hud().ping_ms),
     })
 }
 
@@ -203,9 +222,9 @@ pub fn build(frame: &F3Frame<'_>) -> DebugF3View {
         chunks_rendered: frame.chunk_meshes,
         chunks_total: frame.chunk_meshes,
         render_distance: u32::from(frame.video.render_distance),
-        entities_rendered: frame.drawn.0,
+        entities_rendered: frame.drawn.0.saturating_sub(frame.hidden),
         entities_total: frame.world.loaded_entities,
-        entities_hidden: 0,
+        entities_hidden: frame.hidden,
         particles: frame.drawn.1,
         loaded_entities: frame.world.loaded_entities,
         chunk_cache: frame.world.chunk_cache,
@@ -220,8 +239,35 @@ pub fn build(frame: &F3Frame<'_>) -> DebugF3View {
         gpu_name: frame.adapter.name.clone(),
         gpu_vendor: frame.adapter.vendor.clone(),
         gpu_backend: frame.adapter.backend.clone(),
+        frames: frame.frame_dist.map(|dist| FrameTimes {
+            mean_ms: dist.mean_ms,
+            p99_ms: dist.p99_ms,
+            low_1: dist.fps_1_low,
+            low_0_1: dist.fps_0_1_low,
+        }),
+        speed: frame.world.speed,
+        dimension: frame.world.dimension,
+        // Cloned only for the screen that prints it.
+        server_brand: frame.better.and(frame.world.server_brand.clone()),
+        ping_ms: frame.ping_ms,
         ..DebugF3Input::default()
     };
+    // Better F3 draws the modules the player kept and nothing else.
+    if let Some(better) = frame.better {
+        let out = ModularLines::build(&input, &better.layout);
+        return DebugF3View {
+            left: out.lines.left,
+            right: out.lines.right,
+            style: Some(DebugF3Style {
+                left: out.left_styles,
+                right: out.right_styles,
+                shadow: better.shadow,
+                band: better.band,
+                scale: better.scale,
+                slide: frame.slide,
+            }),
+        };
+    }
     let lines = DebugF3Lines::build(&input);
     let mut right = lines.right;
     right.push(frame.gpu.line());
@@ -288,6 +334,7 @@ pub fn build(frame: &F3Frame<'_>) -> DebugF3View {
     DebugF3View {
         left: lines.left,
         right,
+        style: None,
     }
 }
 
@@ -309,6 +356,7 @@ mod tests {
             camera,
             world,
             drawn: (4, 17),
+            hidden: 0,
             adapter,
             memory: MemoryUse {
                 used: 300 * 1024 * 1024,
@@ -328,7 +376,57 @@ mod tests {
             frame_pacing: FramePacingStats::default(),
             snapshot_pacing: SnapshotPacingStats::default(),
             mod_lines: &[],
+            better: None,
+            slide: 1.0,
+            ping_ms: None,
         }
+    }
+
+    #[test]
+    fn better_f3_shows_the_lows_of_the_frame_window_and_off_stays_vanilla() {
+        use crate::debug::metrics::FrameMetricsWindow;
+        use std::time::{Duration, Instant};
+        use umicraft_core::profiling::AllocDelta;
+
+        // 999 frames of 2 ms, one of 5 ms and a last one of 20 ms, which
+        // refreshes the window: it holds the newest 1000 frames.
+        let mut window = FrameMetricsWindow::new();
+        let start = Instant::now();
+        for _ in 0..999 {
+            window.push(start, 2.0, AllocDelta::default());
+        }
+        window.push(start, 5.0, AllocDelta::default());
+        window.push(start + Duration::from_secs(1), 20.0, AllocDelta::default());
+        let dist = window.distribution().expect("measured");
+
+        let camera = Camera::default();
+        let video = VideoOptions::default();
+        let world = DebugWorld::default();
+        let adapter = AdapterSummary::default();
+        let mut frame = frame(&camera, &video, &world, &adapter);
+        frame.frame_dist = Some(dist);
+        let vanilla = build(&frame);
+        assert_eq!(vanilla.style, None);
+        assert!(!vanilla.left.iter().any(|line| line.contains("low")));
+
+        let mods = crate::mods::runtime::ModsRuntime::new(&Default::default());
+        assert_eq!(mods.better_f3(), None, "off by default");
+        let view = mods.registry().mods();
+        let better = view
+            .filter(|view| view.meta.id.as_str() == "better_f3")
+            .map(|view| BetterF3::read(view.settings))
+            .next()
+            .expect("the mod exists");
+        frame.better = Some(&better);
+        let shown = build(&frame);
+        // The slowest 1 % are 20 ms, 5 ms and eight frames of 2 ms: 4.1 ms.
+        assert!(
+            shown.left.contains(&"1% low: 244 fps".to_owned()),
+            "{:?}",
+            shown.left
+        );
+        assert!(shown.left.contains(&"0.1% low: 50 fps".to_owned()));
+        assert!(!shown.right.iter().any(|line| line.starts_with("Draws:")));
     }
 
     #[test]
@@ -383,6 +481,21 @@ mod tests {
     }
 
     #[test]
+    fn hidden_entities_leave_the_rendered_count_and_fill_b() {
+        let world = DebugWorld {
+            loaded_entities: 9,
+            ..DebugWorld::default()
+        };
+        let camera = Camera::default();
+        let video = VideoOptions::default();
+        let adapter = AdapterSummary::default();
+        let mut frame = frame(&camera, &video, &world, &adapter);
+        frame.hidden = 3;
+        let left = build(&frame).left.join("\n");
+        assert!(left.contains("E: 1/9, B: 3"), "{left}");
+    }
+
+    #[test]
     fn counts_biome_block_and_adapter_reach_the_screen() {
         let world = DebugWorld {
             loaded_entities: 9,
@@ -407,6 +520,7 @@ mod tests {
             vendor: "radv".to_owned(),
             backend: "Vulkan".to_owned(),
             backend_type: Some(wgpu::Backend::Vulkan),
+            indirect: true,
         };
         let camera = Camera::default();
         let view = build(&frame(&camera, &VideoOptions::default(), &world, &adapter));

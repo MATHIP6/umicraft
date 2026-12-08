@@ -4,7 +4,8 @@
 
 use std::sync::mpsc::SyncSender;
 
-use umicraft_game::inventory::WindowKind;
+use umicraft_game::entity::EntityId;
+use umicraft_game::inventory::{HorseWindow, WindowKind, HOTBAR_START};
 use umicraft_protocol::packets::play::clientbound::{
     ConfirmTransaction, OpenWindow, SetSlot, WindowItems, WindowProperty,
 };
@@ -47,6 +48,15 @@ pub(super) fn open_window(game: &mut Game, packet: OpenWindow, frames: &SyncSend
     if let Some(kind) = WindowKind::from_type_string(&packet.window_type) {
         game.windows
             .open_window(packet.window_id, kind, packet.title, packet.slot_count);
+        if let Some(entity_id) = packet.entity_id {
+            // `NetHandlerPlayClient.handleOpenWindow` finds the horse by id; an
+            // unknown one keeps the armour slot, as before its metadata came.
+            let horse = game.entities.horse(EntityId(entity_id));
+            game.windows.set_horse(HorseWindow {
+                entity_id,
+                wears_armor: horse.is_none_or(|horse| horse.kind == 0),
+            });
+        }
         publish_inventory(game, frames);
     } else {
         tracing::warn!(
@@ -64,10 +74,28 @@ pub(super) fn close_window(game: &mut Game, window_id: u8, frames: &SyncSender<R
 
 /// `Set Slot`.
 pub(super) fn set_slot(game: &mut Game, packet: SetSlot, frames: &SyncSender<RenderEvent>) {
+    if packet.window_id == 0 {
+        note_popup(game, &packet);
+    }
     game.windows
         .apply_set_slot(packet.window_id, packet.slot, packet.item);
     sync_armor(game);
     publish_inventory(game, frames);
+}
+
+/// Starts the bounce of a hotbar item the server gave
+/// (`NetHandlerPlayClient.handleSetSlot`).
+fn note_popup(game: &mut Game, packet: &SetSlot) {
+    let Ok(slot) = usize::try_from(packet.slot) else {
+        return;
+    };
+    let old = slot
+        .checked_sub(HOTBAR_START)
+        .and_then(|index| game.windows.hotbar().get(index).cloned().flatten())
+        .map(|stack| stack.stack_size);
+    let new = (packet.item.item_id >= 0).then_some(packet.item.stack_size);
+    game.hotbar.popups.on_set_slot(slot, old, new);
+    game.hud_dirty = true;
 }
 
 /// `Window Items`: every slot of a window.

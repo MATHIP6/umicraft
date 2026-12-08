@@ -16,6 +16,7 @@ use umicraft_game::server::block_entities::SignTable;
 use umicraft_game::server::chest_lids::ChestLids;
 use umicraft_game::server::maps::MapStore;
 use umicraft_game::sound::cue::SoundCue;
+use umicraft_game::sound::looping::LoopingSound;
 use umicraft_game::view::Perspective;
 use umicraft_game::RenderState;
 use umicraft_mesh::ChunkSnapshot;
@@ -74,6 +75,13 @@ pub enum GameEvent {
     },
     /// The player changed the particle option (`0`, `1` or `2`).
     ParticleSetting(u8),
+    /// The player changed which particle categories may be created.
+    ParticleCategories(umicraft_game::particles::ParticleFilter),
+    /// The WorldEdit CUI mod: `None` while it is off, else how its lines look
+    /// (ADR-0107).
+    WorldEditCui(Option<super::cui::CuiPaint>),
+    /// The key of the WorldEdit CUI mod: forget the drawn selection.
+    ClearSelection,
     /// The 1.7 animations the built-in mod selects (ADR-0079).
     LegacyAnimations(umicraft_game::legacy::LegacyAnimations),
     /// Whether a mod's camera layer moved the camera away from where the client put
@@ -201,6 +209,9 @@ pub struct Frame {
     pub signs: Arc<SignTable>,
     /// Base temperature of the biome at the player, which tints the sky.
     pub sky_temperature: f32,
+    /// The biome id at the player (`None` while the column is not loaded),
+    /// which the custom sky layers filter on.
+    pub sky_biome: Option<u8>,
     /// The medium at the eye and the effects that shape the fog (P7g).
     pub fog: FogContext,
     /// The world border of the dimension (P7g).
@@ -222,6 +233,8 @@ pub struct Frame {
     /// The hand and the crosshair for the `INPUT` event (API 1.5); `None` when no
     /// external mod is loaded.
     pub(crate) mod_hand: Option<umicraft_modhost::HandFacts>,
+    /// The looping sounds to hear after this tick (rolling minecarts).
+    pub loops: Arc<[LoopingSound]>,
 }
 
 /// The statistics the debug overlay shows.
@@ -258,6 +271,8 @@ pub struct GameStatus {
 /// A message the game thread sends to the render thread.
 #[derive(Debug)]
 pub enum RenderEvent {
+    /// The lines of the WorldEdit selection, sent when they change.
+    Selection(std::sync::Arc<[umicraft_render::DebugLine]>),
     /// A simulation frame.
     Frame(Box<Frame>),
     /// The slot the mouse look goes to, sent once at the start of the session.

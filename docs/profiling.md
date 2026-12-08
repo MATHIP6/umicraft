@@ -92,7 +92,21 @@ Envoie une rafale de 289 chunks à travers le vrai `WorldView` et le `MeshPool` 
 cargo run --release -p umicraft-client -- --bench-scene --bench-stream
 ```
 
-### 4.3 Micro-benchmarks Criterion (Opérations Critiques)
+### 4.3 Flight with streaming (`--bench-flight`) and A/B comparison (`--bench-ab`)
+Flies 192 blocks at 16 blocks/s over the `--bench-scene` world at `--view-distance`. Columns enter and leave the view as a server would send them (nearest first) and go through the real `WorldView` and `MeshPool`. The report gives the frame time (mean, p50 to p99.9, 1 % and 0.1 % lows), the CPU time of `sync` and `render`, the GPU time, the draws per frame and the load time of the start view (perf 3, P3-0a):
+```powershell
+cargo run --release -p umicraft-client -- --bench-flight --view-distance 32
+```
+`--bench-ab SWITCH` then compares one renderer setting after the flight, in 4 s blocks in the order B A A B (8 pairs, 2 s discarded after each switch). The B − A difference is paired, with its 95 % confidence interval, so drift of the machine cancels (P3-0b). Available switches: `cave-culling`, `face-culling`, `multi-draw`.
+```powershell
+cargo run --release -p umicraft-client -- --bench-ab cave-culling --view-distance 16
+```
+By default each frame waits for the GPU (serial: the frame time is CPU + GPU). `--bench-pipelined` keeps one frame in flight as the game does, so CPU and GPU overlap; the first report line names the mode, the adapter line says whether the submit thread is on. `UMICRAFT_SUBMIT_THREAD=1` runs `finish`, `submit` and `present` on a thread of their own (off by default, ADR-0102). `UMICRAFT_MULTI_DRAW=0` draws the terrain with one draw per run instead of indirect multi-draws (ADR-0104), the fallback for a driver that gets them wrong.
+
+### 4.4 Slow-frame ring (`UMICRAFT_SPIKES`)
+In game, `UMICRAFT_SPIKES=20` keeps the last 256 frames over 20 ms with their CPU stages (world, hud, scene, render), the time waited (GPU, display, limiter) and the number of meshes uploaded, and writes them to the log at exit (target `umicraft::spikes`, slowest first). Without the variable nothing is recorded (P3-0c).
+
+### 4.5 Micro-benchmarks Criterion (Opérations Critiques)
 Les suites Criterion couvrent les chemins critiques isolés (monde, maillage, particules, protocole réseau et chemins chauds du client) :
 ```powershell
 # 1. Décodage de sections, accès blocs et CoW des colonnes (umicraft-world)
