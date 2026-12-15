@@ -25,8 +25,8 @@ mod world;
 pub use camera::{UmiCameraCx, UmiCameraFn, UmiCameraInput, UmiRenderCamera};
 pub use events::{
     UmiButtonPressed, UmiChatReceived, UmiChatSend, UmiConnected, UmiDisconnected, UmiEventHeader,
-    UmiEventId, UmiFrame, UmiKeyPressed, UmiModuleToggled, UmiPacket, UmiPostTick, UmiPreRender,
-    UmiPreTick, UmiScreen, UMI_CHAT_POSITION_ACTION_BAR, UMI_CHAT_POSITION_CHAT,
+    UmiEventId, UmiFrame, UmiHandshake, UmiKeyPressed, UmiModuleToggled, UmiPacket, UmiPostTick,
+    UmiPreRender, UmiPreTick, UmiScreen, UMI_CHAT_POSITION_ACTION_BAR, UMI_CHAT_POSITION_CHAT,
     UMI_CHAT_POSITION_SYSTEM, UMI_EVENT_CANCELLABLE, UMI_EVENT_CANCELLED, UMI_EVENT_MUTABLE,
 };
 pub use exports::{

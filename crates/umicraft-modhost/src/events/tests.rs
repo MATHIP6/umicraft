@@ -20,6 +20,7 @@ fn events_are_send() {
     assert_send::<PacketSend>();
     assert_send::<Frame>();
     assert_send::<Input>();
+    assert_send::<Handshake>();
 }
 
 #[test]
@@ -121,11 +122,61 @@ fn table_matches_the_documented_threads_and_flags() {
 }
 
 #[test]
-fn known_ids_are_one_to_sixteen() {
+fn known_ids_are_one_to_seventeen() {
     // 13 is `PRE_RENDER` (API 1.1), 14 and 15 the menu events (API 1.2), 16 `INPUT`
-    // (API 1.5).
-    assert!((1..=16).all(|id| is_known(UmiEventId(id))));
-    assert!(!is_known(UmiEventId(0)) && !is_known(UmiEventId(17)));
+    // (API 1.5), 17 `HANDSHAKE` (API 1.6).
+    assert!((1..=17).all(|id| is_known(UmiEventId(id))));
+    assert!(!is_known(UmiEventId(0)) && !is_known(UmiEventId(18)));
+}
+
+#[test]
+fn handshake_is_a_mutable_network_event_for_everyone() {
+    assert_eq!(Handshake::THREAD, EventThread::Network);
+    const { assert!(!Handshake::CANCELLABLE && Handshake::MUTABLE) };
+    let event = Handshake::new("mc.example.net", 25566, "proxy.example.net");
+    assert_eq!(event.header().id, UmiEventId::HANDSHAKE);
+    assert_eq!(
+        event.header().size as usize,
+        size_of::<umicraft_modapi_sys::UmiHandshake>()
+    );
+    assert_eq!(
+        (event.host(), event.port(), event.address()),
+        ("mc.example.net", 25566, "proxy.example.net")
+    );
+    assert_eq!(event.raw.reserved, [0, 0]);
+    assert_eq!(event.target(), None);
+}
+
+#[test]
+fn handshake_address_only_grows_and_fits_the_server_limit() {
+    let mut event = Handshake::new("a.b", 25565, "a.b");
+    assert!(event.set_address("a.b\0PAC00013\0"));
+    assert!(event.set_address("a.b\0PAC00013\0\0FML\0"));
+    // Still checked against the address the event was built with.
+    assert!(event.set_address("a.b\0X\0"));
+    assert!(!event.set_address("c.d\0PAC00013\0"));
+    assert!(!event.set_address("a."));
+    assert_eq!(event.address(), "a.b\0X\0");
+
+    let longest = format!("a.b{}", "é".repeat(MAX_HANDSHAKE_ADDRESS_UNITS - 3));
+    assert!(event.set_address(&longest));
+    assert!(!event.set_address(&format!("{longest}x")));
+    assert_eq!(event.raw.address.ptr, event.address().as_ptr());
+    assert_eq!(event.raw.address.len, event.address().len());
+}
+
+#[test]
+fn handshake_clone_repoints_and_keeps_the_original_rule() {
+    let mut event = Handshake::new("a.b", 1, "a.b");
+    assert!(event.set_address("a.b\0M\0"));
+    let mut copy = event.clone();
+    assert_eq!(copy.address(), "a.b\0M\0");
+    assert_ne!(copy.raw.address.ptr, event.raw.address.ptr);
+    assert_ne!(copy.raw.host.ptr, event.raw.host.ptr);
+    assert_eq!(copy.raw.host.ptr, copy.host().as_ptr());
+    // The rule is the original address, not the one the copy was made from.
+    assert!(copy.set_address("a.b"));
+    assert!(!copy.set_address("x"));
 }
 
 #[test]

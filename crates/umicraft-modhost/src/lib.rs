@@ -70,9 +70,9 @@ pub use error::{
 };
 pub use events::{
     ButtonPressed, ChatReceived, ChatSend, Connected, Disconnected, EventThread, Frame,
-    FrameCamera, FrameFacts, HandFacts, HostEvent, Input, InputFacts, KeyPressed, ModuleToggled,
-    PacketReceived, PacketSend, PointedFacts, PostTick, PreRender, PreTick, ScreenClosed,
-    ScreenOpened, UseKind,
+    FrameCamera, FrameFacts, HandFacts, Handshake, HostEvent, Input, InputFacts, KeyPressed,
+    ModuleToggled, PacketReceived, PacketSend, PointedFacts, PostTick, PreRender, PreTick,
+    ScreenClosed, ScreenOpened, UseKind, MAX_HANDSHAKE_ADDRESS_UNITS,
 };
 pub use ffi::{host_table, UserPtr};
 pub use host::ModHost;

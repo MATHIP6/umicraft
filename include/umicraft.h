@@ -392,6 +392,13 @@ typedef uint32_t UmiEventId;
  * mutable. Added in API 1.5.
  */
 #define UmiEventId_INPUT 16
+/**
+ * The client is about to write the login `Handshake`; payload
+ * [`UmiHandshake`], network thread, once per login. Not cancellable; an
+ * intercepting handler may append to the address with `event_set_text`.
+ * Needs the `network_packets` permission. Added in API 1.6.
+ */
+#define UmiEventId_HANDSHAKE 17
 
 /**
  * First field of every event payload.
@@ -922,6 +929,38 @@ typedef struct UmiFrame {
  * `subscribe`, which the host passes back untouched.
  */
 typedef UmiStatus (*UmiHandlerFn)(struct UmiEventHeader *event, void *user);
+
+/**
+ * Payload of [`UmiEventId::HANDSHAKE`] (API 1.6).
+ *
+ * `event_set_text` replaces `address`, and only with a text that starts with
+ * the address the host built the event with and is at most 255 UTF-16 units
+ * long: a mod may append to it, never change what is there (ADR-0109).
+ */
+typedef struct UmiHandshake {
+  /**
+   * Common header.
+   */
+  struct UmiEventHeader header;
+  /**
+   * The port the client connected to.
+   */
+  uint16_t port;
+  /**
+   * Always zero.
+   */
+  uint8_t reserved[2];
+  /**
+   * The host the client connected to.
+   */
+  struct UmiStr host;
+  /**
+   * The server address the `Handshake` will carry: the `--handshake-host`
+   * value when one applies, else the host, plus what earlier handlers
+   * appended.
+   */
+  struct UmiStr address;
+} UmiHandshake;
 
 /**
  * The host's per-mod state; opaque to mods, which only hold pointers to it.
@@ -1934,8 +1973,8 @@ typedef UmiStatus (*UmiWorldDrawFn)(struct UmiWorldCx *world, void *user);
  * mods menu (ADR-0095); 1.3 added `camera_capture`, for a free camera
  * (ADR-0096); 1.4 added the combat facts, world layers and the entity mask
  * (ADR-0097); 1.5 added the `INPUT` event and the input host functions
- * (ADR-0098).
+ * (ADR-0098); 1.6 added the `HANDSHAKE` event (ADR-0109).
  */
-#define UMI_API_VERSION (UmiVersion){ .major = 1, .minor = 5 }
+#define UMI_API_VERSION (UmiVersion){ .major = 1, .minor = 6 }
 
 #endif  /* UMICRAFT_H */

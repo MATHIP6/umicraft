@@ -30,6 +30,7 @@ include = [
     "UmiEventId",
     "UmiFrame",
     "UmiHandlerFn",
+    "UmiHandshake",
     "UmiHost",
     "UmiHudCx",
     "UmiHudDrawFn",

@@ -26,9 +26,9 @@ use umicraft_modapi_sys::{
 use crate::budget::BUDGET;
 use crate::context::{ModContext, Subscription};
 use crate::events::{
-    ButtonPressed, ChatReceived, ChatSend, Connected, Disconnected, EventThread, Frame, HostEvent,
-    Input, KeyPressed, ModuleToggled, PacketReceived, PacketSend, PostTick, PreRender, PreTick,
-    ScreenClosed, ScreenOpened,
+    ButtonPressed, ChatReceived, ChatSend, Connected, Disconnected, EventThread, Frame, Handshake,
+    HostEvent, Input, KeyPressed, ModuleToggled, PacketReceived, PacketSend, PostTick, PreRender,
+    PreTick, ScreenClosed, ScreenOpened,
 };
 use crate::ffi::UserPtr;
 use crate::hook::{check_status, run_hook, warn_sparse};
@@ -74,6 +74,7 @@ fn register(
         UmiEventId::MODULE_TOGGLED => adapt::<ModuleToggled>(bus, thread, context, subscription),
         UmiEventId::BUTTON_PRESSED => adapt::<ButtonPressed>(bus, thread, context, subscription),
         UmiEventId::INPUT => adapt::<Input>(bus, thread, context, subscription),
+        UmiEventId::HANDSHAKE => adapt::<Handshake>(bus, thread, context, subscription),
         // `subscribe` refuses unknown ids, so nothing else can be recorded.
         _ => {}
     }

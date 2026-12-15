@@ -37,7 +37,7 @@ pub use menu::{ButtonPressed, ModuleToggled};
 pub use packet::{PacketReceived, PacketSend};
 pub use render::PreRender;
 pub use screen::{ScreenClosed, ScreenOpened};
-pub use session::{Connected, Disconnected};
+pub use session::{Connected, Disconnected, Handshake, MAX_HANDSHAKE_ADDRESS_UNITS};
 pub use tick::{PostTick, PreTick};
 
 /// The thread that owns an event, and so the `EventBus` it is dispatched on.
@@ -115,6 +115,7 @@ pub(crate) fn is_known(id: UmiEventId) -> bool {
             | UmiEventId::MODULE_TOGGLED
             | UmiEventId::BUTTON_PRESSED
             | UmiEventId::INPUT
+            | UmiEventId::HANDSHAKE
     )
 }
 

@@ -447,7 +447,6 @@ fn a_1_4_host_loads_older_mods_and_a_1_3_host_refuses_1_4_mods() {
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn api_1_5_layouts() {
-    assert_eq!(UMI_API_VERSION, UmiVersion { major: 1, minor: 5 });
     for (offset, expected) in [
         (offset_of!(UmiHost, input_press), 360),
         (offset_of!(UmiHost, input_clear_press), 368),
@@ -509,5 +508,36 @@ fn a_1_5_host_loads_older_mods_and_a_1_4_host_refuses_1_5_mods() {
     assert!(UMI_API_VERSION.accepts(v(1, 4)));
     assert!(UMI_API_VERSION.accepts(v(1, 5)));
     assert!(!v(1, 4).accepts(v(1, 5)));
-    assert!(!UMI_API_VERSION.accepts(v(1, 6)));
+    assert!(!v(1, 4).accepts(v(1, 6)));
+}
+
+/// API 1.6 (ADR-0109): the `HANDSHAKE` payload; `UmiHost` is unchanged.
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn api_1_6_layouts() {
+    assert_eq!(UMI_API_VERSION, UmiVersion { major: 1, minor: 6 });
+    for (offset, expected) in [
+        (offset_of!(UmiHandshake, header), 0),
+        (offset_of!(UmiHandshake, port), 12),
+        (offset_of!(UmiHandshake, reserved), 14),
+        (offset_of!(UmiHandshake, host), 16),
+        (offset_of!(UmiHandshake, address), 32),
+    ] {
+        assert_eq!(offset, expected);
+    }
+    assert_eq!(
+        (size_of::<UmiHandshake>(), align_of::<UmiHandshake>()),
+        (48, 8)
+    );
+    assert_eq!(UmiEventId::HANDSHAKE, UmiEventId(17));
+    assert_eq!(size_of::<UmiHost>(), 384);
+}
+
+#[test]
+fn a_1_6_host_loads_older_mods_and_a_1_5_host_refuses_1_6_mods() {
+    let v = |major, minor| UmiVersion { major, minor };
+    assert!(UMI_API_VERSION.accepts(v(1, 5)));
+    assert!(UMI_API_VERSION.accepts(v(1, 6)));
+    assert!(!v(1, 5).accepts(v(1, 6)));
+    assert!(!UMI_API_VERSION.accepts(v(1, 7)));
 }

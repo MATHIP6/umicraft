@@ -67,6 +67,11 @@ impl UmiEventId {
     /// world, after `FRAME`. Needs the `input` permission. Not cancellable, not
     /// mutable. Added in API 1.5.
     pub const INPUT: Self = Self(16);
+    /// The client is about to write the login `Handshake`; payload
+    /// [`UmiHandshake`], network thread, once per login. Not cancellable; an
+    /// intercepting handler may append to the address with `event_set_text`.
+    /// Needs the `network_packets` permission. Added in API 1.6.
+    pub const HANDSHAKE: Self = Self(17);
 }
 
 /// `UmiEventHeader::flags` bit: a handler may cancel the event.
@@ -147,6 +152,28 @@ pub struct UmiConnected {
     /// Common header.
     pub header: UmiEventHeader,
     /// The server address as the player entered it (`host[:port]`).
+    pub address: UmiStr,
+}
+
+/// Payload of [`UmiEventId::HANDSHAKE`] (API 1.6).
+///
+/// `event_set_text` replaces `address`, and only with a text that starts with
+/// the address the host built the event with and is at most 255 UTF-16 units
+/// long: a mod may append to it, never change what is there (ADR-0109).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UmiHandshake {
+    /// Common header.
+    pub header: UmiEventHeader,
+    /// The port the client connected to.
+    pub port: u16,
+    /// Always zero.
+    pub reserved: [u8; 2],
+    /// The host the client connected to.
+    pub host: UmiStr,
+    /// The server address the `Handshake` will carry: the `--handshake-host`
+    /// value when one applies, else the host, plus what earlier handlers
+    /// appended.
     pub address: UmiStr,
 }
 

@@ -11,8 +11,8 @@ use umicraft_modapi_sys::{UmiEventHeader, UmiEventId, UmiStatus, UmiStr, UMI_EVE
 
 use super::bytes_of;
 use crate::events::{
-    ButtonPressed, ChatReceived, ChatSend, Connected, Disconnected, KeyPressed, ModuleToggled,
-    PacketReceived, PacketSend, ScreenClosed, ScreenOpened,
+    ButtonPressed, ChatReceived, ChatSend, Connected, Disconnected, Handshake, KeyPressed,
+    ModuleToggled, PacketReceived, PacketSend, ScreenClosed, ScreenOpened,
 };
 
 /// Declares host events `Send`: the raw pointers in their payload target the `String`
@@ -32,6 +32,7 @@ send_events!(
     ChatSend,
     Connected,
     Disconnected,
+    Handshake,
     KeyPressed,
     ModuleToggled,
     ButtonPressed,
@@ -95,6 +96,14 @@ fn set_text(event: *mut UmiEventHeader, text: UmiStr) -> UmiStatus {
         UmiEventId::CHAT_SEND => unsafe { event_as::<ChatSend>(event) }.set_text(text),
         // SAFETY: as for `CHAT_SEND`, with `ChatReceived`.
         UmiEventId::CHAT_RECEIVED => unsafe { event_as::<ChatReceived>(event) }.set_json(text),
+        UmiEventId::HANDSHAKE => {
+            // SAFETY: as for `CHAT_SEND`, with `Handshake`.
+            let handshake = unsafe { event_as::<Handshake>(event) };
+            // The rule (append only, 255 units) refuses without changing the event.
+            if !handshake.set_address(text) {
+                return UmiStatus::INVALID_ARGUMENT;
+            }
+        }
         _ => return UmiStatus::INVALID_ARGUMENT,
     }
     UmiStatus::OK
@@ -181,6 +190,38 @@ mod tests {
         };
         assert_eq!(set(event.header_ptr(), text), UmiStatus::INVALID_ARGUMENT);
         assert_eq!(event.text(), "old");
+    }
+
+    fn mutable_handshake() -> Handshake {
+        let mut event = Handshake::new("mc.example.net", 25565, "mc.example.net");
+        event.header_mut().flags |= UMI_EVENT_MUTABLE;
+        event
+    }
+
+    #[test]
+    fn set_text_appends_to_the_handshake_address() {
+        let mut event = mutable_handshake();
+        let marked = "mc.example.net\0PAC00013\0";
+        let text = UmiStr {
+            ptr: marked.as_ptr(),
+            len: marked.len(),
+        };
+        assert_eq!(set(event.header_ptr(), text), UmiStatus::OK);
+        assert_eq!(event.address(), marked);
+        assert_eq!(event.host(), "mc.example.net");
+    }
+
+    #[test]
+    fn set_text_refuses_a_handshake_address_that_does_not_extend_the_original() {
+        let mut event = mutable_handshake();
+        for refused in ["other.example.net", "mc.example", ""] {
+            let text = UmiStr {
+                ptr: refused.as_ptr(),
+                len: refused.len(),
+            };
+            assert_eq!(set(event.header_ptr(), text), UmiStatus::INVALID_ARGUMENT);
+            assert_eq!(event.address(), "mc.example.net");
+        }
     }
 
     #[test]

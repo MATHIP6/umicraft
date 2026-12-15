@@ -85,9 +85,13 @@ fn log_text(bytes: &[u8]) -> Cow<'_, str> {
     String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_LOG_BYTES)])
 }
 
-/// Whether `event` is one of the two network events, which need `network_packets`.
+/// Whether `event` is one of the network events, which need `network_packets`: the
+/// two packet events and, from API 1.6, the handshake (ADR-0109).
 fn is_packet_event(event: UmiEventId) -> bool {
-    matches!(event, UmiEventId::PACKET_RECEIVED | UmiEventId::PACKET_SEND)
+    matches!(
+        event,
+        UmiEventId::PACKET_RECEIVED | UmiEventId::PACKET_SEND | UmiEventId::HANDSHAKE
+    )
 }
 
 impl ModContext {
@@ -222,8 +226,8 @@ impl ModContext {
     /// Records a handler.
     ///
     /// Refuses with `INVALID_ARGUMENT` a null handler, an unknown event or an
-    /// unknown mode, and with `DENIED` a packet event without the `network_packets`
-    /// permission, `INPUT` without the `input` permission, or any call after `init` returned: the dispatcher reads the lists
+    /// unknown mode, and with `DENIED` a packet or handshake event without the
+    /// `network_packets` permission, `INPUT` without the `input` permission, or any call after `init` returned: the dispatcher reads the lists
     /// without coordinating with late registrations.
     pub fn subscribe(
         &self,

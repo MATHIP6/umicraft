@@ -138,7 +138,7 @@ fn subscribe_accepts_the_thirteen_open_events_and_refuses_unknown_ids() {
         assert_eq!(subscribe(&cx, UmiEventId(id), Some(noop)), UmiStatus::OK);
     }
     assert_eq!(
-        subscribe(&cx, UmiEventId(17), Some(noop)),
+        subscribe(&cx, UmiEventId(18), Some(noop)),
         UmiStatus::INVALID_ARGUMENT
     );
     assert_eq!(cx.all_subscriptions().len(), 13);
@@ -257,4 +257,17 @@ fn server_compat_holds_off_only_mods_that_alter_the_game() {
 fn log_text_replaces_invalid_utf8_and_caps_length() {
     assert_eq!(log_text(b"ok\xff"), "ok\u{fffd}");
     assert_eq!(log_text(&vec![b'a'; 10_000]).len(), MAX_LOG_BYTES);
+}
+
+#[test]
+fn the_handshake_event_needs_the_network_packets_permission() {
+    assert_eq!(
+        subscribe(&context(), UmiEventId::HANDSHAKE, Some(noop)),
+        UmiStatus::DENIED
+    );
+    let allowed = with_permissions("net", PACKETS);
+    assert_eq!(
+        subscribe(&allowed, UmiEventId::HANDSHAKE, Some(noop)),
+        UmiStatus::OK
+    );
 }
