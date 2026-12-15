@@ -175,3 +175,6 @@ screens, ECS components.
   are held and their pending presses, and may press them and turn the look through
   the client's input path. Nothing else of the keyboard or mouse reaches a mod: not
   which key a binding uses, not any other binding, not the typed text.
+- **2026-12-15, F3.5 extended — the handshake address (ADR-0109).** `network_packets`
+  also gates the `HANDSHAKE` event, in which an intercepting mod may append to the
+  server address the login `Handshake` carries, never change what is already there.

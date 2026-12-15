@@ -111,3 +111,6 @@ crates may use `unsafe`.
   `world_highlight` (`input_press`, `input_clear_press`, `input_add_look`), event 16
   (`INPUT`) with the new `UmiInput`, and the `input` permission. Only the `UmiHost`
   size assertion changed.
+- **2026-12-15 — 1.6 (ADR-0109).** Event 17 (`HANDSHAKE`) with the new `UmiHandshake`,
+  and `event_set_text` accepting it under an append-only rule. No host function and no
+  existing struct changed.
