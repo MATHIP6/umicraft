@@ -1,6 +1,7 @@
 # Packets
 
-Raw play packets on the network thread (API 0.4, F3.5, ADR-0086). Everything on this
+Raw play packets and the login handshake address on the network thread (API 0.4, F3.5,
+ADR-0086; the handshake in API 1.6, ADR-0109). Everything on this
 page needs `network_packets = true` in the `[permissions]` table of `mod.toml`:
 without it `subscribe` to a packet event and `packet_send` return `DENIED`.
 
@@ -49,6 +50,31 @@ An injected `Animation` + `Use Entity` pair skips what the client does around a 
 (the miss delay, the item in use, the local swing and break, the packet order of a
 tick). To click as the player does, press the binding instead with the `input`
 permission (`input_press`, API 1.5, see `input.md`).
+
+## The handshake address
+
+`HANDSHAKE` (API 1.6, ADR-0109) fires on the network thread once per login, after the
+socket opened and before the `Handshake` packet is written. It carries the host and
+port the client connected to and the server address the `Handshake` will carry (the
+host, or the `--handshake-host` value). Some networks recognise a client by a marker
+after the host, such as `\0FML\0`; an intercepting handler adds one with
+`event_set_text` (Rust: `event.set_address(...)`).
+
+The rule is **append only**: the new address must start with the address the event
+was built with and be at most 255 UTF-16 units, the 1.8 server's limit. Otherwise the
+call answers `INVALID_ARGUMENT` and the address stays as it was. Handlers run in
+priority order and each sees what the earlier ones appended. The event is not
+cancellable and server list pings do not fire it.
+
+```rust
+let log = cx.logger();
+cx.intercept::<Handshake>(0, move |event, _| {
+    let marked = format!("{}\0MYMARK\0", event.address());
+    if let Err(error) = event.set_address(&marked) {
+        log.warn(&format!("handshake marker refused: {error}"));
+    }
+})?;
+```
 
 ## Server-compatible mode
 

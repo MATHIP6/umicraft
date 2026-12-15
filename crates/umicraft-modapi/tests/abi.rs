@@ -14,8 +14,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use umicraft_modapi::{
     umicraft_mod, Anchor, Block, ButtonPressed, Chat, ChatReceived, ChatSend, Connected,
-    Controller, Depth, Disconnected, Frame, GameMode, InitCx, InputAction, KeyPressed, Mod,
-    ModError, Module, ModuleSpec, ModuleToggled, PacketReceived, PacketSend, Packets, Physics,
+    Controller, Depth, Disconnected, Frame, GameMode, Handshake, InitCx, InputAction, KeyPressed,
+    Mod, ModError, Module, ModuleSpec, ModuleToggled, PacketReceived, PacketSend, Packets, Physics,
     Placement, PlayerInput, Pointed, PostPass, PostTick, PreTick, ScreenClosed, ScreenOpened,
     Setting, UseAction, World,
 };
@@ -159,6 +159,17 @@ fn register_view_handlers(cx: &mut InitCx<'_>) -> Result<(), ModError> {
         see(format!("tx={:#04x} {:?}", e.id(), e.data()));
     })?;
     cx.observe::<Connected>(0, |e| see(format!("connected={}", e.address())))?;
+    cx.intercept::<Handshake>(0, |e, _| {
+        see(format!(
+            "handshake={}:{} {:?}",
+            e.host(),
+            e.port(),
+            e.address()
+        ));
+        let marked = format!("{}\0PAC00013\0", e.address());
+        SET_RESULTS.lock().unwrap().push(e.set_address(&marked));
+        see(format!("handshake_after={:?}", e.address()));
+    })?;
     cx.observe::<Disconnected>(0, |e| see(format!("disconnected={}", e.reason())))?;
     cx.observe::<Frame>(0, |e| {
         see(format!(
@@ -432,6 +443,7 @@ extern "C" fn fake_set_text(event: *mut UmiEventHeader, text: UmiStr) -> UmiStat
     match header.id {
         UmiEventId::CHAT_SEND => unsafe { (*event.cast::<UmiChatSend>()).text = repointed },
         UmiEventId::CHAT_RECEIVED => unsafe { (*event.cast::<UmiChatReceived>()).json = repointed },
+        UmiEventId::HANDSHAKE => unsafe { (*event.cast::<UmiHandshake>()).address = repointed },
         _ => return UmiStatus::INVALID_ARGUMENT,
     }
     SET_CALLS.lock().unwrap().push(copy.to_owned());
@@ -1279,7 +1291,7 @@ fn init_registers_the_subscriptions_and_logs() {
     let _guard = fresh();
     init_ok();
     let subs = SUBS.lock().unwrap();
-    assert_eq!(subs.len(), 16);
+    assert_eq!(subs.len(), 17);
     assert_eq!(
         (subs[0].event, subs[0].mode, subs[0].priority),
         (UmiEventId::PRE_TICK, UmiMode::OBSERVE, 5)
@@ -1468,6 +1480,34 @@ fn set_text_without_the_mutable_flag_is_denied() {
     );
     assert_eq!(seen(), ["send=hi", "send_after=hi"]);
     assert!(SET_CALLS.lock().unwrap().is_empty());
+}
+
+#[test]
+fn handshake_view_reads_and_appends_through_intercept() {
+    let _guard = fresh();
+    init_ok();
+    let sub = sub_with(UmiEventId::HANDSHAKE, UmiMode::INTERCEPT);
+    let mut payload = UmiHandshake {
+        header: header(
+            UmiEventId::HANDSHAKE,
+            size_of::<UmiHandshake>(),
+            UMI_EVENT_MUTABLE,
+        ),
+        port: 25566,
+        reserved: [0; 2],
+        host: text("mc.example.net"),
+        address: text("mc.example.net"),
+    };
+    assert_eq!(call(sub, &mut payload), UmiStatus::OK);
+    assert_eq!(
+        seen(),
+        [
+            "handshake=mc.example.net:25566 \"mc.example.net\"",
+            "handshake_after=\"mc.example.net\\0PAC00013\\0\"",
+        ]
+    );
+    assert_eq!(*SET_RESULTS.lock().unwrap(), [Ok(())]);
+    assert_eq!(*SET_CALLS.lock().unwrap(), ["mc.example.net\0PAC00013\0"]);
 }
 
 #[test]

@@ -43,6 +43,7 @@ in every perspective and under a camera mod. A widget fed by a
 | `PRE_RENDER` | 13 | render | `camera`: eye, yaw, pitch, effective `fov_y`, aspect, view bob | no | no | Once per drawn frame in a world, after the `render_camera` layers, before the camera reaches the GPU and before `FRAME` (API 1.1, `camera.md`) |
 | `MODULE_TOGGLED` | 14 | render | `module: str`, `enabled: u8` | no | no | When the player switches one of the mod's modules in the mods menu; only that mod receives it. Not sent when the saved state is applied at start: read `module_enabled` (see `ui.md`). API 1.2 |
 | `BUTTON_PRESSED` | 15 | render | `module: str` (empty for the mod's own card), `key: str` | no | no | When the player clicks one of the mod's buttons in the mods menu; only that mod receives it (see `ui.md`). API 1.2 |
+| `HANDSHAKE` | 17 | network | `port: u16`, `host: str`, `address: str` | no | the address, append only | Once per login, after the socket opened and before the `Handshake` packet is written; not for server list pings. Needs `network_packets` (see `packets.md`). API 1.6 |
 | `INPUT` | 16 | render | the attack and use bindings (held, pending presses), the game focus, the hand (swing, item in use, held item and its use) and what the crosshair points at | no | no | Once per drawn frame in a world, right after `FRAME`. Needs `input` (see `input.md`). API 1.5 |
 
 Every string and byte view is borrowed for the duration of the call: copy it to keep it.

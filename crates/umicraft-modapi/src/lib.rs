@@ -107,8 +107,8 @@ pub use draw3d::{Depth, WorldCx};
 pub use error::ModError;
 pub use event::{
     ButtonPressed, ChatPosition, ChatReceived, ChatSend, Connected, Control, Disconnected, Event,
-    Frame, KeyPressed, ModuleToggled, PacketReceived, PacketSend, PlayerInput, PostTick, PreRender,
-    PreTick, ScreenClosed, ScreenOpened,
+    Frame, Handshake, KeyPressed, ModuleToggled, PacketReceived, PacketSend, PlayerInput, PostTick,
+    PreRender, PreTick, ScreenClosed, ScreenOpened,
 };
 pub use hud::{Anchor, Hud, Placement};
 pub use init::{InitCx, Mod};

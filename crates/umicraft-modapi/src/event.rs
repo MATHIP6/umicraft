@@ -4,9 +4,9 @@
 
 use umicraft_modapi_sys::{
     UmiButtonPressed, UmiChatReceived, UmiChatSend, UmiConnected, UmiDisconnected, UmiEventHeader,
-    UmiEventId, UmiFrame, UmiInput, UmiKeyPressed, UmiModuleToggled, UmiPacket, UmiPostTick,
-    UmiPreRender, UmiPreTick, UmiScreen, UMI_CHAT_POSITION_ACTION_BAR, UMI_CHAT_POSITION_CHAT,
-    UMI_CHAT_POSITION_SYSTEM,
+    UmiEventId, UmiFrame, UmiHandshake, UmiInput, UmiKeyPressed, UmiModuleToggled, UmiPacket,
+    UmiPostTick, UmiPreRender, UmiPreTick, UmiScreen, UMI_CHAT_POSITION_ACTION_BAR,
+    UMI_CHAT_POSITION_CHAT, UMI_CHAT_POSITION_SYSTEM,
 };
 
 use crate::ffi::{bytes_of, str_of};
@@ -178,6 +178,16 @@ view!(
     PlayerInput,
     UmiInput,
     UmiEventId::INPUT
+);
+
+view!(
+    /// The client is about to write the login `Handshake` (API 1.6). Network
+    /// thread, once per login; not cancellable. An intercepting handler may
+    /// append to the server address with [`Handshake::set_address`]. Needs
+    /// `network_packets = true` in `mod.toml` (ADR-0109).
+    Handshake,
+    UmiHandshake,
+    UmiEventId::HANDSHAKE
 );
 
 view!(
@@ -451,6 +461,36 @@ impl Connected {
     /// The server address as the player entered it (`host[:port]`).
     pub fn address(&self) -> &str {
         str_of(&self.0.address)
+    }
+}
+
+impl Handshake {
+    /// The host the client connected to.
+    pub fn host(&self) -> &str {
+        str_of(&self.0.host)
+    }
+
+    /// The port the client connected to.
+    pub fn port(&self) -> u16 {
+        self.0.port
+    }
+
+    /// The server address the `Handshake` will carry: the host (or the
+    /// `--handshake-host` value), plus what earlier handlers appended.
+    pub fn address(&self) -> &str {
+        str_of(&self.0.address)
+    }
+
+    /// Replaces the address. The new one must start with the address the
+    /// client built the event with and be at most 255 UTF-16 units long: a
+    /// mod may append a marker, never change the host the server sees.
+    ///
+    /// # Errors
+    /// [`ModError::HostRefused`] with `DENIED` when called from an observer,
+    /// `INVALID_ARGUMENT` when the address breaks the rule above (it is then
+    /// left as it was).
+    pub fn set_address(&mut self, address: &str) -> Result<(), ModError> {
+        replace_text(self, address)
     }
 }
 
