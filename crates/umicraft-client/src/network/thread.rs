@@ -82,7 +82,7 @@ async fn run_session(
     events: &crossbeam_channel::Sender<GameEvent>,
     mut commands: CommandReceiver<PlayServerbound>,
     counters: &SessionCounters,
-    mods: NetMods,
+    mut mods: NetMods,
 ) -> Option<ConnectionEnd> {
     let mut connection = match Connection::connect(&config.host, config.port).await {
         Ok(connection) => connection,
@@ -91,24 +91,23 @@ async fn run_session(
     // `GuiConnecting` switches from `connect.connecting` to
     // `connect.authorizing` as soon as the socket is open.
     let _ = events.send(GameEvent::ConnectStage(ConnectStage::LoggingIn));
+    // The mods may append to the address the server reads (API 1.6, ADR-0109).
+    let address = mods.handshake_address(
+        &config.host,
+        config.port,
+        config.handshake_host.as_deref().unwrap_or(&config.host),
+    );
     let logged_in = match &config.session {
         Some(session) => {
             login_online(
                 &mut connection,
                 session,
                 &HttpSessionServer::new(),
-                config.handshake_host.as_deref(),
+                Some(&address),
             )
             .await
         }
-        None => {
-            login_offline(
-                &mut connection,
-                &config.name,
-                config.handshake_host.as_deref(),
-            )
-            .await
-        }
+        None => login_offline(&mut connection, &config.name, Some(&address)).await,
     };
     let profile = match logged_in {
         Ok(profile) => profile,

@@ -8,9 +8,12 @@
 //! a subscriber it copies no body and encodes nothing, and without an
 //! injection it only checks that the queue is empty, so a client without
 //! packet mods pays two branches per packet.
+//!
+//! Before the login, [`NetMods::handshake_address`] lets the mods append to the
+//! server address of the `Handshake` (API 1.6, ADR-0109).
 
 use umicraft_core::events::EventBus;
-use umicraft_modhost::{PacketOutbox, PacketReceived, PacketSend};
+use umicraft_modhost::{Handshake, PacketOutbox, PacketReceived, PacketSend};
 use umicraft_net::play::PacketFilter;
 use umicraft_protocol::PlayServerbound;
 
@@ -22,6 +25,21 @@ pub struct NetMods {
     pub bus: EventBus,
     /// The packets the mods injected; `None` without mods.
     pub outbox: Option<PacketOutbox>,
+}
+
+impl NetMods {
+    /// The server address the login `Handshake` carries for `host:port`: `address`
+    /// with what the mods appended to it in the `Handshake` event. Without a
+    /// subscriber, `address` itself.
+    pub fn handshake_address(&mut self, host: &str, port: u16, address: &str) -> String {
+        if !self.bus.has_subscribers::<Handshake>() {
+            return address.to_owned();
+        }
+        let mut event = Handshake::new(host, port, address);
+        // Not cancellable: whatever a handler does, the login goes on.
+        self.bus.dispatch(&mut event);
+        event.address().to_owned()
+    }
 }
 
 /// The [`PacketFilter`] of a session with mods.
@@ -119,5 +137,31 @@ mod tests {
         assert!(!filter.receive(0x03, &[0; 16]));
         assert!(filter.receive(0x00, &[0]));
         assert!(!filter.send(&chat()));
+    }
+
+    #[test]
+    fn without_mods_the_handshake_carries_the_address_unchanged() {
+        let mut mods = NetMods::default();
+        assert_eq!(mods.handshake_address("a.b", 25565, "c.d"), "c.d");
+    }
+
+    #[test]
+    fn the_handshake_carries_what_the_mods_appended() {
+        let mut bus = EventBus::default();
+        bus.on::<Handshake, _>(ModuleId::new("first"), 0, |event, _| {
+            assert_eq!((event.host(), event.port()), ("a.b", 25566));
+            let marked = format!("{}\0PAC00013\0", event.address());
+            assert!(event.set_address(&marked));
+        });
+        bus.on::<Handshake, _>(ModuleId::new("second"), 1, |event, _| {
+            // Runs after the first, sees its marker, cannot replace the host.
+            assert_eq!(event.address(), "a.b\0PAC00013\0");
+            assert!(!event.set_address("evil.example"));
+        });
+        let mut mods = NetMods { bus, outbox: None };
+        assert_eq!(
+            mods.handshake_address("a.b", 25566, "a.b"),
+            "a.b\0PAC00013\0"
+        );
     }
 }
