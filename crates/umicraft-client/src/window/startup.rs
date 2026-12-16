@@ -409,6 +409,7 @@ impl App {
                 particle_sprites: Vec::new(),
                 nametags: Vec::new(),
                 placed_tags: Vec::new(),
+                tag_teams: std::collections::HashMap::new(),
                 moving_blocks_mesh: umicraft_mesh::Mesh::default(),
                 last_hand: None,
                 tab_hearts: (Default::default(), Instant::now()),

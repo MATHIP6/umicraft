@@ -39,6 +39,7 @@ mod glow;
 mod guardian_beam;
 mod hand;
 mod horse_coat;
+mod looks;
 mod marks;
 mod mobs;
 mod mushrooms;
@@ -65,6 +66,7 @@ use std::collections::HashMap;
 use glam::{Mat4, Vec3};
 use umicraft_game::entity::{EntityKind, EntityRenderSnapshot};
 use umicraft_model::entity::{BipedStyle, ModelVertex, TextureSlot};
+use umicraft_modhost::LookTable;
 use umicraft_render::{mask_vertex, EntityVertex};
 
 pub(crate) use animals::WITCH_SCALE;
@@ -97,7 +99,7 @@ pub fn mesh_entities(
         Eye::default(),
         Viewer::default(),
         None,
-        &EntityMarks::default(),
+        (&EntityMarks::default(), &LookTable::default()),
     )
     .solid
 }
@@ -129,7 +131,16 @@ pub fn mesh_entities_with_skins(
         ..Viewer::default()
     };
     let marks = EntityMarks::default();
-    mesh_entities_with(voxels, snapshots, skins, eye, viewer, None, &marks).solid
+    mesh_entities_with(
+        voxels,
+        snapshots,
+        skins,
+        eye,
+        viewer,
+        None,
+        (&marks, &LookTable::default()),
+    )
+    .solid
 }
 
 /// The camera of the frame: where it is and where it looks (radians, in the
@@ -191,7 +202,9 @@ pub(super) fn mesh_entities_with(
     eye: Eye,
     viewer: Viewer,
     view: Option<CullView>,
-    marks: &EntityMarks,
+    // What the external mods change: the marks of the entity mask (API 1.4) and
+    // the looks (API 1.7).
+    (marks, looks): (&EntityMarks, &LookTable),
 ) -> MeshedEntities {
     let (camera, view_yaw, view_pitch) = (eye.position, eye.yaw, eye.pitch);
     let mut solid: HashMap<TextureSlot, Vec<EntityVertex>> = HashMap::new();
@@ -221,12 +234,34 @@ pub(super) fn mesh_entities_with(
         if view.is_some_and(|view| cull::out_of_view(ent, view)) {
             continue;
         }
-        let matrix = transform::model_matrix(ent);
+        // The looks of the external mods (API 1.7): another model or other items
+        // through a changed snapshot, the scale through the matrix, the opacity
+        // through the translucent pass.
+        let applied = if looks.is_empty() {
+            None
+        } else {
+            looks
+                .get(ent.id.0, ent.uuid)
+                .map(|look| looks::Applied::new(ent, &look))
+        };
+        let drawn = applied
+            .as_ref()
+            .and_then(|applied| applied.snapshot.as_ref())
+            .unwrap_or(ent);
+        let mut matrix = transform::model_matrix(drawn);
+        if let Some(extra) = applied.as_ref().and_then(|applied| applied.matrix) {
+            matrix = extra * matrix;
+        }
         let xform = MatrixTransform::new(matrix);
         let light = entity_light(ent);
         let mark = marks.get(ent.id);
         marked += u32::from(mark.is_some());
-        for layer in mobs::build_entity_layers_for(ent, skins, viewer) {
+        let layers = if applied.as_ref().is_some_and(looks::Applied::hidden) {
+            Vec::new()
+        } else {
+            mobs::build_entity_layers_for(drawn, skins, viewer)
+        };
+        for layer in layers {
             if let Some(glow) = layer.glow {
                 let word = glow.light_word();
                 let target = if glow.equal_depth {
@@ -243,10 +278,13 @@ pub(super) fn mesh_entities_with(
                 continue;
             }
             let light = light | dye_bits(layer.dye) | (u32::from(layer.cutoff) << CUTOFF_SHIFT);
-            let target = if layer.translucent {
-                &mut ghost
-            } else {
-                &mut solid
+            let faded = applied
+                .as_ref()
+                .and_then(|applied| applied.ghost_light(light));
+            let (target, light) = match faded {
+                Some(light) => (&mut ghost, light),
+                None if layer.translucent => (&mut ghost, light),
+                None => (&mut solid, light),
             };
             let dest = target.entry(layer.slot).or_default();
             dest.reserve(layer.vertices.len());
@@ -268,7 +306,7 @@ pub(super) fn mesh_entities_with(
                     );
             }
             if let Some(voxels) = &layer.voxels {
-                let dest = if layer.translucent {
+                let dest = if layer.translucent || faded.is_some() {
                     dest
                 } else {
                     voxel_batches.entry(layer.slot).or_default()
@@ -507,7 +545,7 @@ mod tests {
             Eye::default(),
             Viewer::default(),
             None,
-            &marks,
+            (&marks, &LookTable::default()),
         );
         assert_eq!(meshed.marked, 1);
         assert!(meshed.mask[0].is_empty(), "nothing depth-tested");
@@ -529,10 +567,80 @@ mod tests {
             Eye::default(),
             Viewer::default(),
             None,
-            &EntityMarks::default(),
+            (&EntityMarks::default(), &LookTable::default()),
         );
         assert_eq!(unmarked.marked, 0);
         assert!(unmarked.mask.iter().all(HashMap::is_empty));
+    }
+
+    fn meshed_with(looks: &LookTable) -> MeshedEntities {
+        mesh_entities_with(
+            &mut HashMap::new(),
+            &zombie_and_cow(),
+            &skins::NoSkins,
+            Eye::default(),
+            Viewer::default(),
+            None,
+            (&EntityMarks::default(), looks),
+        )
+    }
+
+    fn look(body: umicraft_modhost::BodyLook) -> umicraft_modhost::EntityLook {
+        umicraft_modhost::EntityLook {
+            body: Some(body),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn looks_fade_hide_and_swap_the_model_of_their_entity_only() {
+        let plain = meshed_with(&LookTable::default());
+        let zombie_vertices = plain.solid[&TextureSlot::Zombie].len();
+
+        let mut looks = LookTable::default();
+        looks.by_entity.insert(
+            1,
+            look(umicraft_modhost::BodyLook {
+                opacity: Some(0.5),
+                ..Default::default()
+            }),
+        );
+        let faded = meshed_with(&looks);
+        assert!(!faded.solid.contains_key(&TextureSlot::Zombie));
+        let ghost = &faded.ghost[&TextureSlot::Zombie];
+        assert_eq!(ghost.len(), zombie_vertices);
+        assert!(ghost.iter().all(|vertex| (vertex.light >> 19) & 255 == 128));
+        assert_eq!(
+            faded.solid[&TextureSlot::Cow].len(),
+            plain.solid[&TextureSlot::Cow].len()
+        );
+
+        looks.by_entity.insert(
+            1,
+            look(umicraft_modhost::BodyLook {
+                opacity: Some(0.0),
+                ..Default::default()
+            }),
+        );
+        let hidden = meshed_with(&looks);
+        assert!(!hidden.solid.contains_key(&TextureSlot::Zombie));
+        assert!(!hidden.ghost.contains_key(&TextureSlot::Zombie));
+
+        // The cow (id 2) drawn as a pig (mob type 90).
+        looks.by_entity.clear();
+        looks.by_entity.insert(
+            2,
+            look(umicraft_modhost::BodyLook {
+                model: Some(umicraft_modhost::ModelLook {
+                    kind: 90,
+                    offset: [0.0; 3],
+                }),
+                ..Default::default()
+            }),
+        );
+        let swapped = meshed_with(&looks);
+        assert!(!swapped.solid.contains_key(&TextureSlot::Cow));
+        assert!(swapped.solid.contains_key(&TextureSlot::Pig));
     }
 
     #[test]

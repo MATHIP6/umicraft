@@ -129,6 +129,8 @@ pub struct EntityTextures {
     block_entities: RefCell<BlockEntityMeshes>,
     /// The entities the mods marked for the mask of their post passes (API 1.4).
     marks: RefCell<super::EntityMarks>,
+    /// How the mods want the entities drawn (API 1.7).
+    looks: RefCell<umicraft_modhost::LookTable>,
 }
 
 /// One registry picture, read and decoded but not yet on the GPU.
@@ -314,6 +316,7 @@ impl EntityTextures {
             camera: Cell::new(glam::Vec3::ZERO),
             hand_swing: Cell::new(0.0),
             marks: RefCell::default(),
+            looks: RefCell::default(),
             appearance: Cell::new(None),
             block_entities: RefCell::default(),
         }
@@ -367,6 +370,12 @@ impl EntityTextures {
     /// [`mesh_and_upload`](Self::mesh_and_upload) draws them into the mask.
     pub fn set_marks(&self, highlights: &[umicraft_modhost::Highlight]) {
         self.marks.borrow_mut().set(highlights);
+    }
+
+    /// Replaces the entity looks of the mods (API 1.7, ADR-0110); called when the
+    /// host rebuilt its table.
+    pub fn set_looks(&self, looks: &umicraft_modhost::LookTable) {
+        self.looks.borrow_mut().clone_from(looks);
     }
 
     /// Sets where the player is and looks (the space of the entity snapshots), to
@@ -592,7 +601,7 @@ impl EntityTextures {
                 camera: Some(self.camera.get()),
             },
             self.cull_view.get(),
-            &self.marks.borrow(),
+            (&self.marks.borrow(), &self.looks.borrow()),
         );
         let apparition = self.appearance.get().map(|progress| {
             super::appearance::elder_guardian(
@@ -663,7 +672,10 @@ impl EntityTextures {
                 ..super::Viewer::default()
             },
             None,
-            &super::EntityMarks::default(),
+            (
+                &super::EntityMarks::default(),
+                &umicraft_modhost::LookTable::default(),
+            ),
         );
         self.compose_missing_coats(meshed.solid.keys(), renderer);
         let textures = self.textures.borrow();

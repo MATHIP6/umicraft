@@ -23,7 +23,7 @@ use super::{App, CARET_BLINK_MS};
 use crate::mods::external::ExternalMods;
 use crate::options::Action;
 use crate::resources::item_icons::{slot_item, ItemView};
-use crate::scene::nametag::{draw_tags_into, place_tags_into};
+use crate::scene::nametag::{draw_tags_into, place_tags_into, TagViewer};
 use crate::screens::achievements::java_string_hash;
 use crate::screens::creative::draw::{draw_creative_overlay, CreativeScene};
 use crate::screens::creative::layout::CreativeLayout;
@@ -101,13 +101,45 @@ impl App {
         }
         if self.world.is_some() && in_game {
             // The world keeps drawing behind an inventory screen, name tags included.
+            let looks = &self.mod_world.looks;
+            let mut teams = std::mem::take(&mut self.frame.tag_teams);
+            teams.clear();
+            let mut own_team = None;
+            let mut pointed = None;
+            if !looks.is_empty() {
+                // The team rules and the pointed state of the looks (API 1.7).
+                let snapshot = self.entity_snapshot.snapshot();
+                for entity in snapshot.iter().filter(|entity| !entity.team.is_empty()) {
+                    teams.insert(entity.id, entity.team.to_owned());
+                }
+                own_team = snapshot
+                    .local()
+                    .map(|local| local.team.to_owned())
+                    .filter(|team| !team.is_empty());
+                pointed = self
+                    .world
+                    .as_ref()
+                    .and_then(|world| world.mod_hand())
+                    .and_then(|hand| match hand.pointed {
+                        umicraft_modhost::PointedFacts::Entity { id, .. } => Some(id),
+                        _ => None,
+                    });
+            }
+            let viewer = TagViewer {
+                looks,
+                pointed,
+                own_team: own_team.as_deref(),
+                teams: &teams,
+            };
             place_tags_into(
                 &self.frame.entities,
                 &self.camera,
                 width as f32,
                 height as f32,
+                viewer,
                 &mut self.frame.placed_tags,
             );
+            self.frame.tag_teams = teams;
             draw_tags_into(atlas, &self.frame.placed_tags, &mut self.frame.nametags);
         }
 

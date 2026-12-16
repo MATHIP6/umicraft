@@ -16,6 +16,7 @@ use super::App;
 use crate::accounts::Identity;
 use crate::args::Args;
 use crate::game::{GameEvent, Session};
+use crate::mods::external::ExternalMods;
 use crate::network::NetworkConfig;
 use crate::options::Options;
 use crate::screens::connection_end::{ConnectionEnd, EndPhase};
@@ -214,6 +215,10 @@ impl App {
             world.clear_session(renderer);
         }
         self.forget_play_state();
+        // Entity ids belong to the server that was left (API 1.7, ADR-0110).
+        if let Some(host) = self.external_mods.as_ref().and_then(ExternalMods::host) {
+            host.forget_looks();
+        }
         self.drop_server_pack();
         self.capture_mouse(false);
     }

@@ -260,6 +260,7 @@ impl App {
                     if in_world {
                         host.draw_world_layers(&mut mod_world.draw);
                     }
+                    mod_world.refresh_looks(host);
                 }
             }
         });

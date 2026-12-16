@@ -554,6 +554,10 @@ fn permission_words(permissions: Permissions, lang: &Lang) -> Vec<&str> {
         (permissions.network_http, "umicraft.mods.external.perm.http"),
         (permissions.camera, "umicraft.mods.external.perm.camera"),
         (permissions.input, "umicraft.mods.external.perm.input"),
+        (
+            permissions.appearance,
+            "umicraft.mods.external.perm.appearance",
+        ),
     ]
     .into_iter()
     .filter(|(declared, _)| *declared)

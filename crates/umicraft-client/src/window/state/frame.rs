@@ -28,6 +28,9 @@ pub(in crate::window) struct FrameScratch {
     pub(in crate::window) nametags: Vec<umicraft_render::Nametag>,
     /// Reusable screen-placed tag buffer so `place_tags_into` does not allocate per frame.
     pub(in crate::window) placed_tags: Vec<PlacedTag>,
+    /// The scoreboard team of the entities near the player, for the tag rules of
+    /// the mods' looks (API 1.7); kept to reuse its buffer.
+    pub(in crate::window) tag_teams: std::collections::HashMap<i32, String>,
     /// Reusable dynamic moving-blocks / flower-pot mesh buffer across frames.
     pub(in crate::window) moving_blocks_mesh: umicraft_mesh::Mesh,
     /// The pose of the hand in the last frame, to tell the motion blur when it moves.

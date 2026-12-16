@@ -12,12 +12,14 @@
 //! the full text only where nothing hides it; a crouching player's tag is
 //! only the box and the faint text, hidden by terrain.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{Vec3, Vec4};
 use umicraft_game::entity::meta::Variant;
 use umicraft_game::entity::{EntityKind, EntityRenderSnapshot};
 use umicraft_game::hud::team_names::SCORE_LABEL_RANGE_SQ;
+use umicraft_modhost::{EntityLook, LookTable, TagLook, TagState, TagTeams};
 use umicraft_render::{Camera, Nametag};
 use umicraft_ui::{Color, DrawList, FontAtlas, Rect, TextStyle};
 
@@ -53,6 +55,107 @@ pub struct PlacedTag {
     pub depth: f32,
     /// Whether the player is crouching, which keeps the tag behind terrain.
     pub sneaking: bool,
+    /// Alpha of the text where nothing hides it (1 in vanilla).
+    pub opacity: f32,
+    /// Alpha of the copy of the text seen through terrain (`0x20` in vanilla).
+    pub wall_opacity: f32,
+    /// A one-pixel frame around the box (API 1.7 looks).
+    pub frame: Option<Color>,
+}
+
+/// What the tags need from the external mods' looks (API 1.7, ADR-0110).
+#[derive(Debug, Clone, Copy)]
+pub struct TagViewer<'a> {
+    /// The looks of the mods.
+    pub looks: &'a LookTable,
+    /// The entity the local player points at.
+    pub pointed: Option<i32>,
+    /// The local player's scoreboard team.
+    pub own_team: Option<&'a str>,
+    /// The scoreboard team of the entities near the player, by id.
+    pub teams: &'a HashMap<i32, String>,
+}
+
+impl TagViewer<'_> {
+    /// A viewer for a client without looks.
+    #[must_use]
+    #[cfg(test)]
+    pub fn none() -> TagViewer<'static> {
+        static EMPTY_LOOKS: std::sync::OnceLock<LookTable> = std::sync::OnceLock::new();
+        static EMPTY_TEAMS: std::sync::OnceLock<HashMap<i32, String>> = std::sync::OnceLock::new();
+        TagViewer {
+            looks: EMPTY_LOOKS.get_or_init(LookTable::default),
+            pointed: None,
+            own_team: None,
+            teams: EMPTY_TEAMS.get_or_init(HashMap::new),
+        }
+    }
+
+    /// Whether `rule` lets the local player see the tag of entity `id`.
+    fn team_allows(&self, rule: TagTeams, id: i32) -> bool {
+        let entity_team = self.teams.get(&id).map(String::as_str);
+        match rule {
+            TagTeams::Always => true,
+            TagTeams::Never => self.own_team.is_none(),
+            TagTeams::HideOther => self.own_team.is_none() || self.own_team == entity_team,
+            TagTeams::HideOwn => self.own_team.is_none() || self.own_team != entity_team,
+        }
+    }
+}
+
+/// How one tag of an entity is drawn this frame.
+#[derive(Debug, Clone, Copy)]
+struct Style {
+    range: f32,
+    scale: f32,
+    opacity: f32,
+    wall_opacity: f32,
+    teams: TagTeams,
+    frame: Option<Color>,
+}
+
+impl Style {
+    fn vanilla(sneaking: bool) -> Self {
+        Self {
+            range: if sneaking { SNEAK_TAG_RANGE } else { TAG_RANGE },
+            scale: 1.0,
+            opacity: 1.0,
+            wall_opacity: FAINT_ALPHA,
+            teams: TagTeams::Always,
+            frame: None,
+        }
+    }
+
+    /// The vanilla style with `look`'s values for the entity's state laid over it.
+    fn of(look: Option<&TagLook>, sneaking: bool, pointed: bool) -> Self {
+        let mut style = Self::vanilla(sneaking);
+        let Some(look) = look else {
+            return style;
+        };
+        let mut apply = |state: &TagState| {
+            style.range = state.distance.unwrap_or(style.range);
+            style.scale = state.scale.unwrap_or(style.scale);
+            style.opacity = state.opacity.unwrap_or(style.opacity);
+            style.wall_opacity = state.wall_opacity.unwrap_or(style.wall_opacity);
+            style.teams = state.teams;
+        };
+        apply(if sneaking {
+            &look.sneaking
+        } else {
+            &look.normal
+        });
+        if pointed {
+            // The pointed state only refines the opacity, the scale and the teams.
+            let state = &look.pointed;
+            style.scale = state.scale.unwrap_or(style.scale);
+            style.opacity = state.opacity.unwrap_or(style.opacity);
+            if state.teams != TagTeams::Always {
+                style.teams = state.teams;
+            }
+        }
+        style.frame = look.frame;
+        style
+    }
 }
 
 /// Where each visible tag goes on a `width` x `height` screen.
@@ -69,7 +172,7 @@ pub fn place_tags(
     height: f32,
 ) -> Vec<PlacedTag> {
     let mut out = Vec::new();
-    place_tags_into(entities, camera, width, height, &mut out);
+    place_tags_into(entities, camera, width, height, TagViewer::none(), &mut out);
     out
 }
 
@@ -80,6 +183,7 @@ pub fn place_tags_into(
     camera: &Camera,
     width: f32,
     height: f32,
+    viewer: TagViewer<'_>,
     out: &mut Vec<PlacedTag>,
 ) {
     out.clear();
@@ -88,16 +192,33 @@ pub fn place_tags_into(
     let forward = camera.forward();
     let up = camera.horizontal_right().cross(forward);
     for entity in entities {
-        let Some(text) = entity.name_tag.as_ref() else {
-            continue;
+        let look = if viewer.looks.is_empty() {
+            None
+        } else {
+            viewer.looks.get(entity.id.0, entity.uuid)
         };
         let sneaking = entity.kind == EntityKind::Player && entity.flags.is_sneaking();
-        let range = if sneaking { SNEAK_TAG_RANGE } else { TAG_RANGE };
-        if entity.position.distance(eye) >= range {
+        let pointed = viewer.pointed == Some(entity.id.0);
+        let main = look.as_ref().and_then(|look| look.tags[0].as_ref());
+        // A main look's text replaces the name; an empty one keeps it.
+        let text = match main {
+            Some(tag) if !tag.text.is_empty() => Some(&tag.text),
+            _ => entity.name_tag.as_ref(),
+        };
+        let has_lines = look.as_ref().is_some_and(|look| {
+            look.tags[1..]
+                .iter()
+                .flatten()
+                .any(|tag| !tag.text.is_empty())
+        });
+        if text.is_none() && !has_lines {
             continue;
         }
+        let style = Style::of(main, sneaking, pointed);
+        let distance = entity.position.distance(eye);
         // `renderName` lowers the label of a child by half its height.
         let (body, child) = hitbox(entity);
+        let body = body * look.as_ref().map_or(1.0, height_scale);
         let lift = body + ABOVE_HEAD - if child { body / 2.0 } else { 0.0 };
         let lift = if sneaking { lift - SNEAK_DROP } else { lift };
         let anchor = entity.position + Vec3::Y * lift;
@@ -114,17 +235,45 @@ pub fn place_tags_into(
             continue;
         };
         // A font pixel is as many screen pixels as `up` moves it.
-        let scale = (top[1] - above[1]).abs();
-        if scale <= 0.0 {
+        let pixel = (top[1] - above[1]).abs();
+        if pixel <= 0.0 {
             continue;
         }
-        let placed = |text: Arc<str>, anchor: [f32; 2]| PlacedTag {
+        let placed = |text: Arc<str>, anchor: [f32; 2], style: &Style| PlacedTag {
             text,
             anchor,
-            scale,
+            scale: pixel * style.scale,
             depth,
             sneaking,
+            opacity: style.opacity,
+            wall_opacity: style.wall_opacity,
+            frame: style.frame,
         };
+        let line_step = FONT_HEIGHT * 1.15 * pixel;
+        if let Some(look) = &look {
+            // The lines above and below follow their own rules.
+            let main_scale = if text.is_some() { style.scale } else { 0.0 };
+            for (slot, offset) in [(1, -1.0), (2, 1.0)] {
+                let Some(tag) = look.tags[slot].as_ref().filter(|tag| !tag.text.is_empty()) else {
+                    continue;
+                };
+                let line = Style::of(Some(tag), sneaking, pointed);
+                if distance >= line.range || !viewer.team_allows(line.teams, entity.id.0) {
+                    continue;
+                }
+                // Above: one of its own lines higher; below: under the main text.
+                let step = if offset < 0.0 { line.scale } else { main_scale };
+                let anchor = [top[0], top[1] + offset * line_step * step];
+                out.push(placed(Arc::clone(&tag.text), anchor, &line));
+            }
+        }
+        let Some(text) = text else {
+            continue;
+        };
+        if distance >= style.range || !viewer.team_allows(style.teams, entity.id.0) {
+            continue;
+        }
+        let placed = |text: Arc<str>, anchor: [f32; 2]| placed(text, anchor, &style);
         let near = f64::from(entity.position.distance_squared(eye)) < SCORE_LABEL_RANGE_SQ;
         match text.split_once('\n') {
             // `RenderPlayer.renderOffsetLivingLabel`: the score line sits
@@ -139,7 +288,7 @@ pub fn place_tags_into(
                 out.push(placed(Arc::from(score), top));
                 out.push(placed(
                     Arc::from(name),
-                    [top[0], top[1] - FONT_HEIGHT * 1.15 * scale],
+                    [top[0], top[1] - line_step * style.scale],
                 ));
             }
             None => {
@@ -147,6 +296,13 @@ pub fn place_tags_into(
             }
         }
     }
+}
+
+/// The height factor a look draws the entity with.
+fn height_scale(look: &EntityLook) -> f32 {
+    look.body
+        .and_then(|body| body.scale)
+        .map_or(1.0, |scale| scale[1])
 }
 
 /// The hitbox height under the tag and whether the entity counts as a child
@@ -209,15 +365,31 @@ pub fn draw_tags_into(font: &FontAtlas, tags: &[PlacedTag], out: &mut Vec<Nameta
         let [cx, top] = tag.anchor;
         let left = cx - width / 2.0;
         let mut backdrop = DrawList::new();
-        backdrop.rect(
-            Rect::new(
-                left - tag.scale,
-                top - tag.scale,
-                width + 2.0 * tag.scale,
-                FONT_HEIGHT * tag.scale,
-            ),
-            BOX_COLOR,
+        let frame_box = Rect::new(
+            left - tag.scale,
+            top - tag.scale,
+            width + 2.0 * tag.scale,
+            FONT_HEIGHT * tag.scale,
         );
+        backdrop.rect(frame_box, BOX_COLOR);
+        if let Some(color) = tag.frame {
+            // One font pixel wide, around the box.
+            let (x, y, w, h, t) = (
+                frame_box.x - tag.scale,
+                frame_box.y - tag.scale,
+                frame_box.width + 2.0 * tag.scale,
+                frame_box.height + 2.0 * tag.scale,
+                tag.scale,
+            );
+            for edge in [
+                Rect::new(x, y, w, t),
+                Rect::new(x, y + h - t, w, t),
+                Rect::new(x, y + t, t, h - 2.0 * t),
+                Rect::new(x + w - t, y + t, t, h - 2.0 * t),
+            ] {
+                backdrop.rect(edge, color);
+            }
+        }
         let text = |alpha: f32, list: &mut DrawList| {
             let mut x = left;
             for (run, color) in &runs {
@@ -226,12 +398,12 @@ pub fn draw_tags_into(font: &FontAtlas, tags: &[PlacedTag], out: &mut Vec<Nameta
                 x += font.measure(run, tag.scale);
             }
         };
-        text(FAINT_ALPHA, &mut backdrop);
+        text(tag.wall_opacity, &mut backdrop);
         let mut full = DrawList::new();
         let (always, tested) = if tag.sneaking {
             (DrawList::new(), backdrop)
         } else {
-            text(1.0, &mut full);
+            text(tag.opacity, &mut full);
             (backdrop, full)
         };
         out.push(Nametag {
@@ -330,6 +502,9 @@ mod tests {
             scale: 2.0,
             depth: 0.9,
             sneaking,
+            opacity: 1.0,
+            wall_opacity: FAINT_ALPHA,
+            frame: None,
         }
     }
 
@@ -353,6 +528,105 @@ mod tests {
         assert!(!tag.always.commands().is_empty());
         assert_eq!(texts(&tag.always), [FAINT_ALPHA]);
         assert_eq!(texts(&tag.tested), [1.0]);
+    }
+
+    fn with_looks(
+        entities: &[EntityRenderSnapshot],
+        looks: &LookTable,
+        own_team: Option<&str>,
+        teams: &HashMap<i32, String>,
+    ) -> Vec<PlacedTag> {
+        let mut out = Vec::new();
+        let viewer = TagViewer {
+            looks,
+            pointed: None,
+            own_team,
+            teams,
+        };
+        place_tags_into(entities, &camera(), 1280.0, 720.0, viewer, &mut out);
+        out
+    }
+
+    fn tag_look(text: &str, normal: TagState) -> TagLook {
+        TagLook {
+            text: Arc::from(text),
+            frame: Some([1.0, 0.0, 0.0, 1.0]),
+            normal,
+            sneaking: TagState::default(),
+            pointed: TagState::default(),
+        }
+    }
+
+    #[test]
+    fn a_tag_look_replaces_the_text_range_opacity_and_scale_and_adds_lines() {
+        let bob = tagged(EntityKind::Player, Vec3::new(0.0, 0.0, 20.0), "Bob");
+        let plain = with_looks(
+            std::slice::from_ref(&bob),
+            &LookTable::default(),
+            None,
+            &HashMap::new(),
+        );
+        let mut look = EntityLook::default();
+        look.tags[0] = Some(tag_look(
+            "§6Bobby",
+            TagState {
+                distance: Some(10.0),
+                ..TagState::default()
+            },
+        ));
+        let mut looks = LookTable::default();
+        looks.by_entity.insert(1, look.clone());
+        // Beyond its 10 blocks the tag is gone.
+        assert!(with_looks(std::slice::from_ref(&bob), &looks, None, &HashMap::new()).is_empty());
+
+        look.tags[0] = Some(tag_look(
+            "§6Bobby",
+            TagState {
+                opacity: Some(0.5),
+                wall_opacity: Some(0.0),
+                scale: Some(2.0),
+                ..TagState::default()
+            },
+        ));
+        look.tags[1] = Some(tag_look("Above", TagState::default()));
+        look.tags[2] = Some(tag_look("", TagState::default()));
+        looks.by_entity.insert(1, look);
+        let tags = with_looks(std::slice::from_ref(&bob), &looks, None, &HashMap::new());
+        let texts: Vec<&str> = tags.iter().map(|tag| &*tag.text).collect();
+        // The empty line below is not drawn.
+        assert_eq!(texts, ["Above", "§6Bobby"]);
+        let main = &tags[1];
+        assert_eq!((main.opacity, main.wall_opacity), (0.5, 0.0));
+        assert!((main.scale - plain[0].scale * 2.0).abs() < 1e-4);
+        assert_eq!(main.frame, Some([1.0, 0.0, 0.0, 1.0]));
+        assert!(tags[0].anchor[1] < main.anchor[1], "the line is above");
+    }
+
+    #[test]
+    fn team_rules_hide_a_tag_from_the_right_players() {
+        let bob = tagged(EntityKind::Player, Vec3::new(0.0, 0.0, 5.0), "Bob");
+        let mut teams = HashMap::new();
+        teams.insert(1, "red".to_owned());
+        let shown = |rule, own: Option<&str>| {
+            let mut look = EntityLook::default();
+            look.tags[0] = Some(tag_look(
+                "",
+                TagState {
+                    teams: rule,
+                    ..TagState::default()
+                },
+            ));
+            let mut looks = LookTable::default();
+            looks.by_entity.insert(1, look);
+            !with_looks(std::slice::from_ref(&bob), &looks, own, &teams).is_empty()
+        };
+        assert!(shown(TagTeams::Never, None));
+        assert!(!shown(TagTeams::Never, Some("red")));
+        assert!(shown(TagTeams::HideOther, Some("red")));
+        assert!(!shown(TagTeams::HideOther, Some("blue")));
+        assert!(!shown(TagTeams::HideOwn, Some("red")));
+        assert!(shown(TagTeams::HideOwn, Some("blue")));
+        assert!(shown(TagTeams::Always, Some("blue")));
     }
 
     #[test]

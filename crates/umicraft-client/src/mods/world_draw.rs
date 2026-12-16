@@ -9,7 +9,7 @@
 //! from frame to frame.
 
 use glam::DVec3;
-use umicraft_modhost::WorldDraw;
+use umicraft_modhost::{LookTable, LooksStamp, ModHost, WorldDraw};
 use umicraft_render::{ModWorldLine, ModWorldTriangle, Renderer};
 
 /// The world layers' output of a frame and its renderer form.
@@ -17,11 +17,28 @@ use umicraft_render::{ModWorldLine, ModWorldTriangle, Renderer};
 pub(crate) struct ModWorldFrame {
     /// What the layers drew, refilled by `ModHost::draw_world_layers`.
     pub(crate) draw: WorldDraw,
+    /// The entity looks of the mods (API 1.7), rebuilt by the host on a change.
+    pub(crate) looks: LookTable,
+    looks_stamp: LooksStamp,
+    /// Whether `looks` changed since the entity textures last took it.
+    looks_changed: bool,
     lines: Vec<ModWorldLine>,
     triangles: Vec<ModWorldTriangle>,
 }
 
 impl ModWorldFrame {
+    /// Asks `host` for the entity looks; cheap when nothing changed.
+    pub(crate) fn refresh_looks(&mut self, host: &ModHost) {
+        if host.looks(&mut self.looks_stamp, &mut self.looks) {
+            self.looks_changed = true;
+        }
+    }
+
+    /// The entity looks, once after each change; `None` while they are unchanged.
+    pub(crate) fn take_changed_looks(&mut self) -> Option<&LookTable> {
+        std::mem::take(&mut self.looks_changed).then_some(&self.looks)
+    }
+
     /// The entities the layers marked this frame, in mod load order.
     pub(crate) fn highlights(&self) -> &[umicraft_modhost::Highlight] {
         &self.draw.highlights
