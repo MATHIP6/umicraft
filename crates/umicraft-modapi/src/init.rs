@@ -17,7 +17,7 @@ use crate::host::utf8;
 use crate::menu::Card;
 use crate::post::key_too_long;
 use crate::{
-    Camera, Chat, Controller, Hud, Logger, ModError, Packets, Physics, Placement, PostPass,
+    Camera, Chat, Controller, Hud, Logger, Looks, ModError, Packets, Physics, Placement, PostPass,
     Setting, World, WorldCx,
 };
 
@@ -79,6 +79,12 @@ impl<'a> InitCx<'a> {
     /// needs `network_packets = true` in `mod.toml`.
     pub fn packets(&self) -> Packets {
         Packets
+    }
+
+    /// A handle for changing how entities are drawn (API 1.7), valid after
+    /// `init` returns. Using it needs `appearance = true` in `mod.toml`.
+    pub fn looks(&self) -> Looks {
+        Looks
     }
 
     /// A handle for pressing the attack and use bindings and turning the look

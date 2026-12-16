@@ -80,8 +80,9 @@ cx.intercept::<Handshake>(0, move |event, _| {
 
 The switch at the top of the External category of the mods menu (saved as
 `multiplayer.mod_server_compat` in `options.toml`) keeps every mod that declares
-`network_packets` or `movement` off, so the client behaves like an unmodified one on
-a server with an anti-cheat. Such mods carry an "Alters packets/movement" mark on their
+`network_packets`, `movement` or `appearance` off, so the client behaves like an
+unmodified one on a server with an anti-cheat. Such mods carry an "Alters
+packets/movement/looks" mark on their
 card in every mode. The mode is a switch, not a per-server setting. It does not hold
 off a mod that only declares `input` (API 1.5, ADR-0098), which carries its own badge.
 

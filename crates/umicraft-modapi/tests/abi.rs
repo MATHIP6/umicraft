@@ -13,11 +13,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use umicraft_modapi::{
-    umicraft_mod, Anchor, Block, ButtonPressed, Chat, ChatReceived, ChatSend, Connected,
-    Controller, Depth, Disconnected, Frame, GameMode, Handshake, InitCx, InputAction, KeyPressed,
-    Mod, ModError, Module, ModuleSpec, ModuleToggled, PacketReceived, PacketSend, Packets, Physics,
-    Placement, PlayerInput, Pointed, PostPass, PostTick, PreTick, ScreenClosed, ScreenOpened,
-    Setting, UseAction, World,
+    umicraft_mod, Anchor, Block, BodyLook, ButtonPressed, Chat, ChatReceived, ChatSend, Connected,
+    Controller, Depth, Disconnected, Frame, GameMode, Handshake, InitCx, InputAction, ItemLook,
+    ItemSlot, KeyPressed, Looks, Mod, ModError, Model, Module, ModuleSpec, ModuleToggled,
+    PacketReceived, PacketSend, Packets, Physics, Placement, PlayerInput, Pointed, PostPass,
+    PostTick, PreTick, ScreenClosed, ScreenOpened, Setting, TagLook, TagSlot, TagState, TagTeams,
+    Target, UseAction, World,
 };
 use umicraft_modapi_sys::*;
 
@@ -67,6 +68,8 @@ static PACKET_STATUS: Mutex<UmiStatus> = Mutex::new(UmiStatus::OK);
 static INPUT_CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The status the input functions answer with.
 static INPUT_STATUS: Mutex<UmiStatus> = Mutex::new(UmiStatus::OK);
+/// Every `look_*` call (API 1.7), as text.
+static LOOK_CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Post passes the fake host accepted, as `key:label:wgsl`.
 static POST_PASSES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Every `post_set_param` call, as `key:index:x,y,z,w`.
@@ -904,6 +907,10 @@ fn host() -> UmiHost {
         input_press: fake_input_press,
         input_clear_press: fake_input_clear_press,
         input_add_look: fake_input_add_look,
+        look_body: fake_look_body,
+        look_tag: fake_look_tag,
+        look_item: fake_look_item,
+        look_clear: fake_look_clear,
     }
 }
 
@@ -1055,6 +1062,90 @@ extern "C" fn fake_input_add_look(_me: UmiModHandle, yaw: f32, pitch: f32) -> Um
     input_call(format!("look {yaw} {pitch}"))
 }
 
+fn look_call(call: String) -> UmiStatus {
+    LOOK_CALLS.lock().unwrap().push(call);
+    UmiStatus::OK
+}
+
+fn target_text(target: *const UmiLookTarget) -> String {
+    // SAFETY: the module under test passes a live target for the call.
+    let target = unsafe { *target };
+    match target.kind {
+        UMI_LOOK_TARGET_ENTITY => format!("entity {}", target.entity),
+        _ => format!("player {:02x}", target.uuid[0]),
+    }
+}
+
+extern "C" fn fake_look_body(
+    _me: UmiModHandle,
+    target: *const UmiLookTarget,
+    look: *const UmiBodyLook,
+) -> UmiStatus {
+    let target = target_text(target);
+    if look.is_null() {
+        return look_call(format!("body {target} none"));
+    }
+    // SAFETY: a non-null look is live for the call.
+    let look = unsafe { *look };
+    look_call(format!(
+        "body {target} size={} flags={} scale={:?} opacity={} model={} offset={:?}",
+        look.size, look.flags, look.scale, look.opacity, look.model, look.model_offset
+    ))
+}
+
+extern "C" fn fake_look_tag(
+    _me: UmiModHandle,
+    target: *const UmiLookTarget,
+    slot: u32,
+    look: *const UmiTagLook,
+) -> UmiStatus {
+    let target = target_text(target);
+    if look.is_null() {
+        return look_call(format!("tag {target} {slot} none"));
+    }
+    // SAFETY: a non-null look is live for the call, its text too.
+    let look = unsafe { *look };
+    let text = if look.text.len == 0 {
+        String::new()
+    } else {
+        // SAFETY: as above.
+        let bytes = unsafe { std::slice::from_raw_parts(look.text.ptr, look.text.len) };
+        String::from_utf8_lossy(bytes).into_owned()
+    };
+    look_call(format!(
+        "tag {target} {slot} {text:?} frame={:08x} normal={} {} {} {} {} sneak_teams={}",
+        look.frame_color,
+        look.normal.distance,
+        look.normal.opacity,
+        look.normal.wall_opacity,
+        look.normal.scale,
+        look.normal.teams,
+        look.sneaking.teams
+    ))
+}
+
+extern "C" fn fake_look_item(
+    _me: UmiModHandle,
+    target: *const UmiLookTarget,
+    slot: u32,
+    look: *const UmiItemLook,
+) -> UmiStatus {
+    let target = target_text(target);
+    if look.is_null() {
+        return look_call(format!("item {target} {slot} none"));
+    }
+    // SAFETY: a non-null look is live for the call.
+    let look = unsafe { *look };
+    look_call(format!(
+        "item {target} {slot} {} {} nbt={}",
+        look.item, look.damage, look.nbt.len
+    ))
+}
+
+extern "C" fn fake_look_clear(_me: UmiModHandle) -> UmiStatus {
+    look_call("clear".to_owned())
+}
+
 extern "C" fn fake_register_camera(
     _me: UmiModHandle,
     _mode: UmiServiceMode,
@@ -1167,7 +1258,16 @@ fn fresh() -> MutexGuard<'static, ()> {
     LOGS.lock().unwrap().clear();
     SUBS.lock().unwrap().clear();
     TICKS.lock().unwrap().clear();
-    for list in [&SEEN, &SET_CALLS, &DEFS, &HUD_CALLS, &KEYS, &CHAT, &MENU] {
+    for list in [
+        &SEEN,
+        &SET_CALLS,
+        &DEFS,
+        &HUD_CALLS,
+        &KEYS,
+        &CHAT,
+        &MENU,
+        &LOOK_CALLS,
+    ] {
         list.lock().unwrap().clear();
     }
     WIDGETS.lock().unwrap().clear();
@@ -1508,6 +1608,72 @@ fn handshake_view_reads_and_appends_through_intercept() {
     );
     assert_eq!(*SET_RESULTS.lock().unwrap(), [Ok(())]);
     assert_eq!(*SET_CALLS.lock().unwrap(), ["mc.example.net\0PAC00013\0"]);
+}
+
+#[test]
+fn looks_hand_the_host_their_structs() {
+    let _guard = fresh();
+    init_ok();
+    let looks = Looks;
+    looks
+        .body(
+            Target::Entity(42),
+            Some(&BodyLook {
+                scale: Some([2.0, 3.0, 2.0]),
+                model: Some(Model {
+                    kind: Model::PLAYER,
+                    offset: [0.0, 1.0, 0.0],
+                }),
+                ..BodyLook::default()
+            }),
+        )
+        .unwrap();
+    looks.body(Target::Player([0xAB; 16]), None).unwrap();
+    looks
+        .tag(
+            Target::Entity(42),
+            TagSlot::Below,
+            Some(&TagLook {
+                text: "§6Gold",
+                frame: Some(0xFF00_FF00),
+                normal: TagState {
+                    distance: Some(8.0),
+                    ..TagState::default()
+                },
+                sneaking: TagState {
+                    teams: TagTeams::HideOwn,
+                    ..TagState::default()
+                },
+                ..TagLook::default()
+            }),
+        )
+        .unwrap();
+    looks
+        .item(
+            Target::Entity(42),
+            ItemSlot::Head,
+            Some(&ItemLook::Item {
+                id: 397,
+                damage: 3,
+                nbt: &[10, 0],
+            }),
+        )
+        .unwrap();
+    looks
+        .item(Target::Entity(42), ItemSlot::Held, Some(&ItemLook::Empty))
+        .unwrap();
+    looks.clear().unwrap();
+    assert_eq!(
+        *LOOK_CALLS.lock().unwrap(),
+        [
+            "body entity 42 size=40 flags=5 scale=[2.0, 3.0, 2.0] opacity=1 model=-1 offset=[0.0, 1.0, 0.0]",
+            "body player ab none",
+            "tag entity 42 2 \"§6Gold\" frame=ff00ff00 normal=8 -1 -1 0 0 sneak_teams=3",
+            "item entity 42 4 397 3 nbt=2",
+            "item entity 42 0 -1 0 nbt=0",
+            "clear",
+        ]
+    );
 }
 
 #[test]

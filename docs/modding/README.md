@@ -1,8 +1,8 @@
 # Writing mods for Umicraft
 
 Guide and index of the modding API (ADR-0086, ADR-0087, spec §8). The API is
-version **1.6** (1.0 frozen in F3.9, 1.1 appended in ADR-0094, 1.2 in ADR-0095, 1.3 in
-ADR-0096, 1.4 in ADR-0097, 1.5 in ADR-0098, 1.6 in ADR-0109): a
+version **1.7** (1.0 frozen in F3.9, 1.1 appended in ADR-0094, 1.2 in ADR-0095, 1.3 in
+ADR-0096, 1.4 in ADR-0097, 1.5 in ADR-0098, 1.6 in ADR-0109, 1.7 in ADR-0110): a
 mod built for 1.y loads on every client offering 1.x with x ≥ y, and nothing a 1.0
 mod uses is ever removed or moved within major 1. API 1.1 added the camera of `FRAME`
 and `world_to_screen`, screen widgets with outlines and segments, entity facts and the
@@ -17,7 +17,9 @@ passes read to outline or make glow the entities a mod marks. API 1.5 adds the
 `INPUT` event (the attack and use bindings, the hand and what the crosshair points at)
 and presses of those bindings and look turns through the client's own input path.
 API 1.6 adds the `HANDSHAKE` event, in which a mod may append a marker to the server
-address of the login handshake.
+address of the login handshake. API 1.7 adds entity looks: the size, opacity and model
+an entity is drawn with, its name tag and lines around it, and the items it is drawn
+with.
 
 ## What a mod is
 
@@ -57,7 +59,7 @@ Unknown keys are errors, so a typo is reported instead of ignored.
 | `name` | string | required | Display name, not empty. |
 | `version` | string | required | The mod's own semantic version. |
 | `authors` | array of strings | required | Author names (may be empty). |
-| `api_version` | string | required | `major.minor`, e.g. `"1.6"`: the same major as the client and a minor no higher than the client's. (Before 1.0 the minor had to match exactly.) |
+| `api_version` | string | required | `major.minor`, e.g. `"1.7"`: the same major as the client and a minor no higher than the client's. (Before 1.0 the minor had to match exactly.) |
 | `license` | string | none | SPDX expression. |
 | `description` | string | none | One line for the mods menu. |
 | `library` | string | the id | Library file stem under `bin/<os>-<arch>/`; letters, digits, `_`, `-`. |
@@ -89,13 +91,14 @@ A service id matches `^[a-z][a-z0-9_.]{0,63}$`. The services are `player_physics
 | `movement` | Gates `player_physics` (wrapping or replacing it). |
 | `camera` | Gates `render_camera` (API 1.1). Not held off by server-compatible mode: it changes what is drawn, not what the server sees. |
 | `input` | Gates the `INPUT` event and the input functions (API 1.5, [input.md](input.md)). Not held off by server-compatible mode (ADR-0098): its clicks and turns follow every rule of the player's own. Shown as an "attack & use input" badge. |
+| `appearance` | Gates the `look_*` functions (API 1.7, [looks.md](looks.md)). Held off by server-compatible mode: a larger or opaque enemy can help in a fight. Shown as an "entity looks" badge. |
 | `filesystem` | Shown to the player only ("files"). |
 | `network_http` | Shown to the player only ("http"). |
 
 In server-compatible mode (`multiplayer.mod_server_compat`, one client switch) the
-host holds off every mod that declares `network_packets` or `movement`, so players
-can follow a server's rules. The mods menu marks those with an "alters
-packets/movement" badge. An `input` mod is not held off; its own badge lets the player
+host holds off every mod that declares `network_packets`, `movement` or `appearance`,
+so players can follow a server's rules. The mods menu marks those with an "alters
+packets/movement/looks" badge. An `input` mod is not held off; its own badge lets the player
 turn it off by hand.
 
 ## Lifecycle
@@ -144,6 +147,8 @@ dropped and counted, never waited for. Counters feed the F3 profiler.
   local player, the `player_physics` layer.
 - [input.md](input.md): the attack and use bindings, the crosshair, presses and look
   turns (needs `input`, API 1.5).
+- [looks.md](looks.md): how entities are drawn: size, opacity, model, name tags and
+  items (needs `appearance`, API 1.7).
 - [draw.md](draw.md): world layers, lines, boxes and polygons in the world (API 1.4).
 - [post.md](post.md): WGSL post-process passes over the picture of the world, the scene
   depth and the entity mask.

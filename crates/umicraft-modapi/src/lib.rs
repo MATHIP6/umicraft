@@ -91,6 +91,7 @@ mod init;
 mod input;
 mod key;
 mod logger;
+mod looks;
 mod menu;
 mod packets;
 mod physics;
@@ -114,6 +115,9 @@ pub use hud::{Anchor, Hud, Placement};
 pub use init::{InitCx, Mod};
 pub use input::{Controller, InputAction, Pointed, UseAction, MAX_PRESSES};
 pub use logger::Logger;
+pub use looks::{
+    BodyLook, ItemLook, ItemSlot, Looks, Model, TagLook, TagSlot, TagState, TagTeams, Target,
+};
 pub use menu::{Card, Category, Module, ModuleSpec};
 pub use packets::Packets;
 pub use physics::{GameMode, Input, Physics, PlayerState};
