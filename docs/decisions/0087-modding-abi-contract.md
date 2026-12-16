@@ -120,3 +120,6 @@ crates may use `unsafe`.
   `appearance` permission. The three look structs a mod passes start with their own
   `size`, so they can grow without a new function. Only the `UmiHost` size assertion
   changed.
+- **2026-12-15 — 1.8 (ADR-0111).** Two host functions appended after `look_clear`
+  (`screen_button`, `world_env`). A screen button's click reuses event 15
+  (`BUTTON_PRESSED`) with module `@screen`. Only the `UmiHost` size assertion changed.

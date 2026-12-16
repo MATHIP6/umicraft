@@ -181,3 +181,7 @@ screens, ECS components.
 - **2026-12-15, entity looks (ADR-0110).** A new `appearance` permission lets a mod
   change how entities are drawn (scale, opacity, model, name tags, drawn items), never
   what the game or the server reads. Server-compatible mode holds such a mod off.
+- **2026-12-15, screen buttons and the world environment (ADR-0111).** Any mod may
+  replace the achievements and statistics buttons of the game menu and add buttons to
+  the player's inventory; a click reaches that mod only. `appearance` also gates the
+  world environment override (the sky, fog and light of another dimension).
