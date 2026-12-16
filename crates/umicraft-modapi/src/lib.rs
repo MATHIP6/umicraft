@@ -99,6 +99,7 @@ mod post;
 #[doc(hidden)]
 pub mod private;
 mod projection;
+mod screen;
 mod setting;
 mod world;
 
@@ -122,6 +123,7 @@ pub use menu::{Card, Category, Module, ModuleSpec};
 pub use packets::Packets;
 pub use physics::{GameMode, Input, Physics, PlayerState};
 pub use post::PostPass;
+pub use screen::{Dimension, Screen, ScreenSlot};
 pub use setting::Setting;
 pub use world::{Block, Effect, Entity, World};
 

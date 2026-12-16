@@ -14,11 +14,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use umicraft_modapi::{
     umicraft_mod, Anchor, Block, BodyLook, ButtonPressed, Chat, ChatReceived, ChatSend, Connected,
-    Controller, Depth, Disconnected, Frame, GameMode, Handshake, InitCx, InputAction, ItemLook,
-    ItemSlot, KeyPressed, Looks, Mod, ModError, Model, Module, ModuleSpec, ModuleToggled,
+    Controller, Depth, Dimension, Disconnected, Frame, GameMode, Handshake, InitCx, InputAction,
+    ItemLook, ItemSlot, KeyPressed, Looks, Mod, ModError, Model, Module, ModuleSpec, ModuleToggled,
     PacketReceived, PacketSend, Packets, Physics, Placement, PlayerInput, Pointed, PostPass,
-    PostTick, PreTick, ScreenClosed, ScreenOpened, Setting, TagLook, TagSlot, TagState, TagTeams,
-    Target, UseAction, World,
+    PostTick, PreTick, Screen, ScreenClosed, ScreenOpened, ScreenSlot, Setting, TagLook, TagSlot,
+    TagState, TagTeams, Target, UseAction, World,
 };
 use umicraft_modapi_sys::*;
 
@@ -911,6 +911,8 @@ fn host() -> UmiHost {
         look_tag: fake_look_tag,
         look_item: fake_look_item,
         look_clear: fake_look_clear,
+        screen_button: fake_screen_button,
+        world_env: fake_world_env,
     }
 }
 
@@ -1140,6 +1142,28 @@ extern "C" fn fake_look_item(
         "item {target} {slot} {} {} nbt={}",
         look.item, look.damage, look.nbt.len
     ))
+}
+
+extern "C" fn fake_screen_button(
+    _me: UmiModHandle,
+    slot: u32,
+    key: UmiStr,
+    label: UmiStr,
+) -> UmiStatus {
+    let text = |s: UmiStr| {
+        if s.len == 0 {
+            String::new()
+        } else {
+            // SAFETY: the module under test passes live strings for the call.
+            let bytes = unsafe { std::slice::from_raw_parts(s.ptr, s.len) };
+            String::from_utf8_lossy(bytes).into_owned()
+        }
+    };
+    look_call(format!("button {slot} {} {:?}", text(key), text(label)))
+}
+
+extern "C" fn fake_world_env(_me: UmiModHandle, dimension: i32) -> UmiStatus {
+    look_call(format!("env {dimension}"))
 }
 
 extern "C" fn fake_look_clear(_me: UmiModHandle) -> UmiStatus {
@@ -1672,6 +1696,28 @@ fn looks_hand_the_host_their_structs() {
             "item entity 42 4 397 3 nbt=2",
             "item entity 42 0 -1 0 nbt=0",
             "clear",
+        ]
+    );
+}
+
+#[test]
+fn screen_buttons_and_the_world_env_reach_the_host() {
+    let _guard = fresh();
+    init_ok();
+    let screen = Screen;
+    screen
+        .button(ScreenSlot::Inventory(2), "shop", "§6Shop")
+        .unwrap();
+    screen.button(ScreenSlot::MenuStats, "", "").unwrap();
+    screen.world_env(Some(Dimension::End)).unwrap();
+    screen.world_env(None).unwrap();
+    assert_eq!(
+        *LOOK_CALLS.lock().unwrap(),
+        [
+            "button 5 shop \"§6Shop\"",
+            "button 1  \"\"",
+            "env 1",
+            &format!("env {}", i32::MIN),
         ]
     );
 }

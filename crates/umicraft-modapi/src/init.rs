@@ -18,7 +18,7 @@ use crate::menu::Card;
 use crate::post::key_too_long;
 use crate::{
     Camera, Chat, Controller, Hud, Logger, Looks, ModError, Packets, Physics, Placement, PostPass,
-    Setting, World, WorldCx,
+    Screen, Setting, World, WorldCx,
 };
 
 /// A mod: built once by the host, told when it is shut down.
@@ -85,6 +85,13 @@ impl<'a> InitCx<'a> {
     /// `init` returns. Using it needs `appearance = true` in `mod.toml`.
     pub fn looks(&self) -> Looks {
         Looks
+    }
+
+    /// A handle for the screen buttons and the world environment (API 1.8),
+    /// valid after `init` returns. The world environment needs
+    /// `appearance = true` in `mod.toml`.
+    pub fn screen(&self) -> Screen {
+        Screen
     }
 
     /// A handle for pressing the attack and use bindings and turning the look

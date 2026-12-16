@@ -138,7 +138,8 @@ its own, like the built-in mods (ADR-0095):
   `Card::button` on a module's (C: `register_button`, empty module for the mod's
   card): `label` on the left, a button reading `text` (1 to 32 bytes) on the right. A
   click arrives as `ButtonPressed` (`BUTTON_PRESSED`, render thread, this mod only)
-  with the module and the key. A button holds no value: it is not saved, and
+  with the module and the key (module `@screen` for a game menu or inventory button,
+  API 1.8, [screen.md](screen.md)). A button holds no value: it is not saved, and
   `setting_get` answers `INVALID_ARGUMENT` for its key.
 
 The example `mods/examples/suite` uses all of it.

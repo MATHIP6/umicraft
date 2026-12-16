@@ -446,9 +446,16 @@ impl ModuleToggled {
 }
 
 impl ButtonPressed {
-    /// The module whose card holds the button, empty for the mod's own card.
+    /// The module whose card holds the button, empty for the mod's own card,
+    /// `@screen` for a [`Screen`](crate::Screen) button (API 1.8).
     pub fn module(&self) -> &str {
         str_of(&self.0.module)
+    }
+
+    /// Whether the button is one of the mod's [`Screen`](crate::Screen) buttons
+    /// (API 1.8) rather than one of the mods menu.
+    pub fn is_screen(&self) -> bool {
+        self.module() == umicraft_modapi_sys::UMI_SCREEN_BUTTON_MODULE
     }
 
     /// The key the mod gave the button.
