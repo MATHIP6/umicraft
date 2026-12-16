@@ -87,8 +87,9 @@ pub struct UmiVersion {
 /// mods menu (ADR-0095); 1.3 added `camera_capture`, for a free camera
 /// (ADR-0096); 1.4 added the combat facts, world layers and the entity mask
 /// (ADR-0097); 1.5 added the `INPUT` event and the input host functions
-/// (ADR-0098); 1.6 added the `HANDSHAKE` event (ADR-0109).
-pub const UMI_API_VERSION: UmiVersion = UmiVersion { major: 1, minor: 6 };
+/// (ADR-0098); 1.6 added the `HANDSHAKE` event (ADR-0109); 1.7 added the entity
+/// looks (ADR-0110).
+pub const UMI_API_VERSION: UmiVersion = UmiVersion { major: 1, minor: 7 };
 
 impl UmiVersion {
     /// Whether a host of version `self` can load a mod built for `mod_version`.

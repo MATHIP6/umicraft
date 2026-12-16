@@ -5,10 +5,11 @@
 use core::ffi::c_void;
 
 use crate::{
-    UmiBytes, UmiCameraCx, UmiCameraFn, UmiCommandFn, UmiEntity, UmiEntityVisitFn, UmiEventHeader,
-    UmiEventId, UmiHudCx, UmiHudDrawFn, UmiHudPlacement, UmiModHandle, UmiModuleDef, UmiPhysicsCx,
-    UmiPhysicsFn, UmiServiceMode, UmiSettingDef, UmiSettingValue, UmiStatus, UmiStr, UmiVersion,
-    UmiWorldCx, UmiWorldDrawFn,
+    UmiBodyLook, UmiBytes, UmiCameraCx, UmiCameraFn, UmiCommandFn, UmiEntity, UmiEntityVisitFn,
+    UmiEventHeader, UmiEventId, UmiHudCx, UmiHudDrawFn, UmiHudPlacement, UmiItemLook,
+    UmiLookTarget, UmiModHandle, UmiModuleDef, UmiPhysicsCx, UmiPhysicsFn, UmiServiceMode,
+    UmiSettingDef, UmiSettingValue, UmiStatus, UmiStr, UmiTagLook, UmiVersion, UmiWorldCx,
+    UmiWorldDrawFn,
 };
 
 /// How a handler takes part in an event.
@@ -400,4 +401,33 @@ pub struct UmiHost {
     /// right and looks down), through the next input update, so the server
     /// sees it. Each within ±180. Same rules as `input_press`. Added in API 1.5.
     pub input_add_look: extern "C" fn(me: UmiModHandle, yaw: f32, pitch: f32) -> UmiStatus,
+    /// Sets the size, opacity and model `target` is drawn with, or removes
+    /// them when `look` is null. Any thread; `DENIED` without the `appearance`
+    /// permission or while the mod is not enabled, `INVALID_ARGUMENT` for a
+    /// bad target or value, `BUSY` past the mod's targets. Added in API 1.7.
+    pub look_body: extern "C" fn(
+        me: UmiModHandle,
+        target: *const UmiLookTarget,
+        look: *const UmiBodyLook,
+    ) -> UmiStatus,
+    /// Sets the name tag (`UMI_TAG_MAIN`) or an extra line (`UMI_TAG_ABOVE`,
+    /// `UMI_TAG_BELOW`) of `target`, or removes it when `look` is null. Same
+    /// rules as `look_body`. Added in API 1.7.
+    pub look_tag: extern "C" fn(
+        me: UmiModHandle,
+        target: *const UmiLookTarget,
+        slot: u32,
+        look: *const UmiTagLook,
+    ) -> UmiStatus,
+    /// Sets the item drawn in slot `UMI_LOOK_SLOT_*` of `target`, or removes
+    /// it when `look` is null. Same rules as `look_body`. Added in API 1.7.
+    pub look_item: extern "C" fn(
+        me: UmiModHandle,
+        target: *const UmiLookTarget,
+        slot: u32,
+        look: *const UmiItemLook,
+    ) -> UmiStatus,
+    /// Forgets every look of the mod. `DENIED` without `appearance`. Added in
+    /// API 1.7.
+    pub look_clear: extern "C" fn(me: UmiModHandle) -> UmiStatus,
 }

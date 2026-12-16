@@ -12,6 +12,7 @@ mod camera;
 mod event;
 mod hud;
 mod input;
+mod look;
 mod menu;
 mod packet;
 mod physics;
@@ -202,6 +203,10 @@ pub fn host_table() -> UmiHost {
         input_press: input::host_input_press,
         input_clear_press: input::host_input_clear_press,
         input_add_look: input::host_input_add_look,
+        look_body: look::host_look_body,
+        look_tag: look::host_look_tag,
+        look_item: look::host_look_item,
+        look_clear: look::host_look_clear,
     }
 }
 

@@ -3,6 +3,9 @@
 //! The player-facing side of [`ModHost`]: what the client's menus, HUD, controls
 //! page and chat need from the loaded mods (F3.4, ADR-0086).
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
 use crossbeam_channel::Receiver;
 use umicraft_builtin_mods::{HudPlacement, SettingValue};
 
@@ -10,6 +13,7 @@ use super::ModHost;
 use crate::error::ConfigureError;
 use crate::events::{ButtonPressed, ModuleToggled};
 use crate::input::InputQueue;
+use crate::looks::{LookTable, LooksStamp};
 use crate::manifest::ModId;
 use crate::packets::PacketOutbox;
 use crate::ui::commands::CommandTable;
@@ -18,6 +22,33 @@ use crate::ui::hud::DrawnWidget;
 use crate::ui::view::{KeyBinding, ModView};
 
 impl ModHost {
+    /// Rebuilds `table` from the entity looks of the enabled mods (API 1.7) when a
+    /// look changed or a mod was switched since `stamp`, which it then updates.
+    /// Returns whether it rebuilt the table. Called once per frame by the client:
+    /// without a change it only reads a counter and the mods' switches.
+    pub fn looks(&self, stamp: &mut LooksStamp, table: &mut LookTable) -> bool {
+        let mut enabled = DefaultHasher::new();
+        for loaded in &self.mods {
+            loaded.context.is_enabled().hash(&mut enabled);
+        }
+        let now = LooksStamp::new(self.shared.looks_generation(), enabled.finish());
+        if now == *stamp {
+            return false;
+        }
+        *stamp = now;
+        table.rebuild(self.mods.iter().map(|loaded| &*loaded.context));
+        true
+    }
+
+    /// Forgets the entity looks of every mod: entity ids belong to the server of the
+    /// session that ended (ADR-0110).
+    pub fn forget_looks(&self) {
+        for loaded in &self.mods {
+            loaded.context.looks.clear();
+        }
+        self.shared.bump_looks();
+    }
+
     /// Every loaded mod as the mods menu shows it, in load order. Includes mods the
     /// player switched off and mods that failed.
     pub fn mods(&self) -> impl Iterator<Item = ModView<'_>> {

@@ -80,6 +80,10 @@ pub struct Permissions {
     /// look (`INPUT`, `input_*`, API 1.5). Not held off by server-compat mode, by the
     /// owner's choice (ADR-0098); the mods menu shows it.
     pub input: bool,
+    /// May change how entities are drawn (`look_*`, API 1.7). Held off by
+    /// server-compat mode: a larger or opaque enemy can help in a fight
+    /// (ADR-0110).
+    pub appearance: bool,
     /// May access the filesystem beyond its own directory.
     pub filesystem: bool,
     /// May make HTTP requests.

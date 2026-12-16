@@ -50,7 +50,7 @@ fn layouts_are_stable_on_64_bit() {
 
     // 184 in 1.0; appended functions grow it (1.1: 224, 1.2: 272, 1.3: 280, 1.4: 360,
     // 1.5: 384).
-    assert_eq!((size_of::<UmiHost>(), align_of::<UmiHost>()), (384, 8));
+    assert_eq!((size_of::<UmiHost>(), align_of::<UmiHost>()), (416, 8));
     assert_eq!(offset_of!(UmiHost, size), 0);
     assert_eq!(offset_of!(UmiHost, version), 8);
     assert_eq!(offset_of!(UmiHost, log), 16);
@@ -515,7 +515,6 @@ fn a_1_5_host_loads_older_mods_and_a_1_4_host_refuses_1_5_mods() {
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn api_1_6_layouts() {
-    assert_eq!(UMI_API_VERSION, UmiVersion { major: 1, minor: 6 });
     for (offset, expected) in [
         (offset_of!(UmiHandshake, header), 0),
         (offset_of!(UmiHandshake, port), 12),
@@ -530,7 +529,6 @@ fn api_1_6_layouts() {
         (48, 8)
     );
     assert_eq!(UmiEventId::HANDSHAKE, UmiEventId(17));
-    assert_eq!(size_of::<UmiHost>(), 384);
 }
 
 #[test]
@@ -539,5 +537,97 @@ fn a_1_6_host_loads_older_mods_and_a_1_5_host_refuses_1_6_mods() {
     assert!(UMI_API_VERSION.accepts(v(1, 5)));
     assert!(UMI_API_VERSION.accepts(v(1, 6)));
     assert!(!v(1, 5).accepts(v(1, 6)));
-    assert!(!UMI_API_VERSION.accepts(v(1, 7)));
+}
+
+#[test]
+fn api_1_7_layouts() {
+    assert_eq!(UMI_API_VERSION, UmiVersion { major: 1, minor: 7 });
+    for (offset, expected) in [
+        (offset_of!(UmiLookTarget, kind), 0),
+        (offset_of!(UmiLookTarget, entity), 4),
+        (offset_of!(UmiLookTarget, uuid), 8),
+        (offset_of!(UmiBodyLook, size), 0),
+        (offset_of!(UmiBodyLook, flags), 4),
+        (offset_of!(UmiBodyLook, scale), 8),
+        (offset_of!(UmiBodyLook, opacity), 20),
+        (offset_of!(UmiBodyLook, model), 24),
+        (offset_of!(UmiBodyLook, model_offset), 28),
+        (offset_of!(UmiTagState, distance), 0),
+        (offset_of!(UmiTagState, opacity), 4),
+        (offset_of!(UmiTagState, wall_opacity), 8),
+        (offset_of!(UmiTagState, scale), 12),
+        (offset_of!(UmiTagState, teams), 16),
+        (offset_of!(UmiTagLook, size), 0),
+        (offset_of!(UmiTagLook, frame_color), 4),
+        (offset_of!(UmiTagLook, text), 8),
+        (offset_of!(UmiTagLook, normal), 24),
+        (offset_of!(UmiTagLook, sneaking), 44),
+        (offset_of!(UmiTagLook, pointed), 64),
+        (offset_of!(UmiItemLook, size), 0),
+        (offset_of!(UmiItemLook, item), 4),
+        (offset_of!(UmiItemLook, damage), 6),
+        (offset_of!(UmiItemLook, nbt), 8),
+        (offset_of!(UmiHost, look_body), 384),
+        (offset_of!(UmiHost, look_tag), 392),
+        (offset_of!(UmiHost, look_item), 400),
+        (offset_of!(UmiHost, look_clear), 408),
+    ] {
+        assert_eq!(offset, expected);
+    }
+    let layout = |size, align| (size, align);
+    assert_eq!(
+        (size_of::<UmiLookTarget>(), align_of::<UmiLookTarget>()),
+        layout(24, 4)
+    );
+    assert_eq!(
+        (size_of::<UmiBodyLook>(), align_of::<UmiBodyLook>()),
+        layout(40, 4)
+    );
+    assert_eq!(
+        (size_of::<UmiTagState>(), align_of::<UmiTagState>()),
+        layout(20, 4)
+    );
+    assert_eq!(
+        (size_of::<UmiTagLook>(), align_of::<UmiTagLook>()),
+        layout(88, 8)
+    );
+    assert_eq!(
+        (size_of::<UmiItemLook>(), align_of::<UmiItemLook>()),
+        layout(24, 8)
+    );
+    assert_eq!([UMI_LOOK_TARGET_ENTITY, UMI_LOOK_TARGET_PLAYER], [0, 1]);
+    assert_eq!(
+        [UMI_LOOK_SCALE, UMI_LOOK_OPACITY, UMI_LOOK_MODEL],
+        [1, 2, 4]
+    );
+    assert_eq!(UMI_LOOK_MODEL_PLAYER, -1);
+    assert_eq!([UMI_TAG_MAIN, UMI_TAG_ABOVE, UMI_TAG_BELOW], [0, 1, 2]);
+    assert_eq!(
+        [
+            UMI_TAG_TEAMS_ALWAYS,
+            UMI_TAG_TEAMS_NEVER,
+            UMI_TAG_TEAMS_HIDE_OTHER,
+            UMI_TAG_TEAMS_HIDE_OWN
+        ],
+        [0, 1, 2, 3]
+    );
+    assert_eq!(
+        [
+            UMI_LOOK_SLOT_HELD,
+            UMI_LOOK_SLOT_FEET,
+            UMI_LOOK_SLOT_LEGS,
+            UMI_LOOK_SLOT_CHEST,
+            UMI_LOOK_SLOT_HEAD
+        ],
+        [0, 1, 2, 3, 4]
+    );
+}
+
+#[test]
+fn a_1_7_host_loads_older_mods_and_a_1_6_host_refuses_1_7_mods() {
+    let v = |major, minor| UmiVersion { major, minor };
+    assert!(UMI_API_VERSION.accepts(v(1, 6)));
+    assert!(UMI_API_VERSION.accepts(v(1, 7)));
+    assert!(!v(1, 6).accepts(v(1, 7)));
+    assert!(!UMI_API_VERSION.accepts(v(1, 8)));
 }

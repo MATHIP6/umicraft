@@ -116,8 +116,8 @@ pub struct ModView<'a> {
     pub failure: Option<String>,
     /// What the mod's manifest asks for, for the menu's badges.
     pub permissions: Permissions,
-    /// Whether the mod may change packets or movement (`network_packets` or
-    /// `movement`); the menu badges it.
+    /// Whether the mod may change packets, movement or entity looks
+    /// (`network_packets`, `movement` or `appearance`); the menu badges it.
     pub alters_game: bool,
     /// Whether server-compat mode holds the mod off, so its switch has no effect.
     pub held_by_compat: bool,

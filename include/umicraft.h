@@ -101,6 +101,97 @@
 #define UMI_MAX_INPUT_PRESSES 8
 
 /**
+ * [`UmiLookTarget::kind`]: `entity` is the server's entity id.
+ */
+#define UMI_LOOK_TARGET_ENTITY 0
+
+/**
+ * [`UmiLookTarget::kind`]: `uuid` is a player's UUID, matched to the entity
+ * when it is drawn.
+ */
+#define UMI_LOOK_TARGET_PLAYER 1
+
+/**
+ * [`UmiBodyLook::flags`]: `scale` applies.
+ */
+#define UMI_LOOK_SCALE 1
+
+/**
+ * [`UmiBodyLook::flags`]: `opacity` applies.
+ */
+#define UMI_LOOK_OPACITY 2
+
+/**
+ * [`UmiBodyLook::flags`]: `model` and `model_offset` apply.
+ */
+#define UMI_LOOK_MODEL 4
+
+/**
+ * [`UmiBodyLook::model`]: the player model.
+ */
+#define UMI_LOOK_MODEL_PLAYER -1
+
+/**
+ * `look_tag` slot: the entity's own name tag.
+ */
+#define UMI_TAG_MAIN 0
+
+/**
+ * `look_tag` slot: a line above the name tag.
+ */
+#define UMI_TAG_ABOVE 1
+
+/**
+ * `look_tag` slot: a line below the name tag.
+ */
+#define UMI_TAG_BELOW 2
+
+/**
+ * [`UmiTagState::teams`]: shown to everyone.
+ */
+#define UMI_TAG_TEAMS_ALWAYS 0
+
+/**
+ * [`UmiTagState::teams`]: hidden from every player in a team.
+ */
+#define UMI_TAG_TEAMS_NEVER 1
+
+/**
+ * [`UmiTagState::teams`]: hidden from the players of other teams.
+ */
+#define UMI_TAG_TEAMS_HIDE_OTHER 2
+
+/**
+ * [`UmiTagState::teams`]: hidden from the players of the entity's team.
+ */
+#define UMI_TAG_TEAMS_HIDE_OWN 3
+
+/**
+ * `look_item` slot: the held item.
+ */
+#define UMI_LOOK_SLOT_HELD 0
+
+/**
+ * `look_item` slot: boots.
+ */
+#define UMI_LOOK_SLOT_FEET 1
+
+/**
+ * `look_item` slot: leggings.
+ */
+#define UMI_LOOK_SLOT_LEGS 2
+
+/**
+ * `look_item` slot: chestplate.
+ */
+#define UMI_LOOK_SLOT_CHEST 3
+
+/**
+ * `look_item` slot: helmet or head.
+ */
+#define UMI_LOOK_SLOT_HEAD 4
+
+/**
  * [`UmiPlayerPhysics::flags`]: the player stands on a block. Writable.
  */
 #define UMI_PHYSICS_ON_GROUND 1
@@ -453,6 +544,36 @@ typedef struct UmiButtonPressed {
    */
   struct UmiStr key;
 } UmiButtonPressed;
+
+/**
+ * The size, opacity and model an entity is drawn with.
+ */
+typedef struct UmiBodyLook {
+  /**
+   * `size_of::<UmiBodyLook>()`; a later API may grow the struct.
+   */
+  uint32_t size;
+  /**
+   * `UMI_LOOK_*`: which of the fields below apply.
+   */
+  uint32_t flags;
+  /**
+   * Width, height and depth factors, each in `0.01..=16`, about the feet.
+   */
+  float scale[3];
+  /**
+   * `0..=1`; below 1 the model is translucent, at 0 it is not drawn.
+   */
+  float opacity;
+  /**
+   * A 1.8 mob type id (as in `Spawn Mob`) or `UMI_LOOK_MODEL_PLAYER`.
+   */
+  int32_t model;
+  /**
+   * Added to the model's position, in blocks, each within 16.
+   */
+  float model_offset[3];
+} UmiBodyLook;
 
 /**
  * Borrowed bytes of any content, valid for the duration of the call only.
@@ -1223,6 +1344,104 @@ typedef struct UmiWorldCx {
 } UmiWorldCx;
 
 /**
+ * The entity a look applies to.
+ */
+typedef struct UmiLookTarget {
+  /**
+   * `UMI_LOOK_TARGET_*`.
+   */
+  uint32_t kind;
+  /**
+   * The server's entity id, for `UMI_LOOK_TARGET_ENTITY`.
+   */
+  int32_t entity;
+  /**
+   * The player's UUID, big-endian as on the wire, for `UMI_LOOK_TARGET_PLAYER`.
+   */
+  uint8_t uuid[16];
+} UmiLookTarget;
+
+/**
+ * How a tag is drawn in one state of the entity.
+ */
+typedef struct UmiTagState {
+  /**
+   * Farthest distance it is drawn at, in blocks, at most 256; negative
+   * keeps the vanilla one.
+   */
+  float distance;
+  /**
+   * Text opacity in `0..=1`; negative keeps the vanilla one.
+   */
+  float opacity;
+  /**
+   * Text opacity behind blocks in `0..=1`; negative keeps the vanilla one.
+   */
+  float wall_opacity;
+  /**
+   * Size factor, at most 16; zero or negative keeps the vanilla one.
+   */
+  float scale;
+  /**
+   * `UMI_TAG_TEAMS_*`.
+   */
+  uint32_t teams;
+} UmiTagState;
+
+/**
+ * A name tag or a line above or below it.
+ */
+typedef struct UmiTagLook {
+  /**
+   * `size_of::<UmiTagLook>()`; a later API may grow the struct.
+   */
+  uint32_t size;
+  /**
+   * `0xAARRGGBB` of a one-pixel frame; alpha 0 draws none.
+   */
+  uint32_t frame_color;
+  /**
+   * Legacy `§` text, at most 256 UTF-16 units. Empty on the main slot keeps
+   * the entity's name; an empty extra line is not drawn.
+   */
+  struct UmiStr text;
+  /**
+   * While the entity stands.
+   */
+  struct UmiTagState normal;
+  /**
+   * While the entity sneaks.
+   */
+  struct UmiTagState sneaking;
+  /**
+   * While the local player points at the entity.
+   */
+  struct UmiTagState pointed;
+} UmiTagLook;
+
+/**
+ * The item an entity is drawn with in one slot.
+ */
+typedef struct UmiItemLook {
+  /**
+   * `size_of::<UmiItemLook>()`; a later API may grow the struct.
+   */
+  uint32_t size;
+  /**
+   * Item id; `-1` draws the slot empty.
+   */
+  int16_t item;
+  /**
+   * Item damage (metadata).
+   */
+  int16_t damage;
+  /**
+   * Raw NBT compound as on the wire, at most 32 KiB; empty for none.
+   */
+  struct UmiBytes nbt;
+} UmiItemLook;
+
+/**
  * The host function table, append-only (ADR-0087).
  *
  * A mod must check `size` before using a field added in a later minor.
@@ -1626,6 +1845,37 @@ typedef struct UmiHost {
    * sees it. Each within ±180. Same rules as `input_press`. Added in API 1.5.
    */
   UmiStatus (*input_add_look)(UmiModHandle me, float yaw, float pitch);
+  /**
+   * Sets the size, opacity and model `target` is drawn with, or removes
+   * them when `look` is null. Any thread; `DENIED` without the `appearance`
+   * permission or while the mod is not enabled, `INVALID_ARGUMENT` for a
+   * bad target or value, `BUSY` past the mod's targets. Added in API 1.7.
+   */
+  UmiStatus (*look_body)(UmiModHandle me,
+                         const struct UmiLookTarget *target,
+                         const struct UmiBodyLook *look);
+  /**
+   * Sets the name tag (`UMI_TAG_MAIN`) or an extra line (`UMI_TAG_ABOVE`,
+   * `UMI_TAG_BELOW`) of `target`, or removes it when `look` is null. Same
+   * rules as `look_body`. Added in API 1.7.
+   */
+  UmiStatus (*look_tag)(UmiModHandle me,
+                        const struct UmiLookTarget *target,
+                        uint32_t slot,
+                        const struct UmiTagLook *look);
+  /**
+   * Sets the item drawn in slot `UMI_LOOK_SLOT_*` of `target`, or removes
+   * it when `look` is null. Same rules as `look_body`. Added in API 1.7.
+   */
+  UmiStatus (*look_item)(UmiModHandle me,
+                         const struct UmiLookTarget *target,
+                         uint32_t slot,
+                         const struct UmiItemLook *look);
+  /**
+   * Forgets every look of the mod. `DENIED` without `appearance`. Added in
+   * API 1.7.
+   */
+  UmiStatus (*look_clear)(UmiModHandle me);
 } UmiHost;
 
 /**
@@ -1973,8 +2223,9 @@ typedef UmiStatus (*UmiWorldDrawFn)(struct UmiWorldCx *world, void *user);
  * mods menu (ADR-0095); 1.3 added `camera_capture`, for a free camera
  * (ADR-0096); 1.4 added the combat facts, world layers and the entity mask
  * (ADR-0097); 1.5 added the `INPUT` event and the input host functions
- * (ADR-0098); 1.6 added the `HANDSHAKE` event (ADR-0109).
+ * (ADR-0098); 1.6 added the `HANDSHAKE` event (ADR-0109); 1.7 added the entity
+ * looks (ADR-0110).
  */
-#define UMI_API_VERSION (UmiVersion){ .major = 1, .minor = 6 }
+#define UMI_API_VERSION (UmiVersion){ .major = 1, .minor = 7 }
 
 #endif  /* UMICRAFT_H */

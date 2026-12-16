@@ -37,6 +37,8 @@ pub struct HostShared {
     input: Sender<InputRequest>,
     input_inbox: Receiver<InputRequest>,
     game_focus: AtomicBool,
+    /// Bumped by every change of a mod's entity looks (API 1.7).
+    looks: AtomicU64,
 }
 
 impl Default for HostShared {
@@ -55,11 +57,22 @@ impl Default for HostShared {
             input,
             input_inbox,
             game_focus: AtomicBool::new(false),
+            looks: AtomicU64::new(0),
         }
     }
 }
 
 impl HostShared {
+    /// Records that a mod's entity looks changed.
+    pub(crate) fn bump_looks(&self) {
+        self.looks.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// How many times the entity looks changed.
+    pub(crate) fn looks_generation(&self) -> u64 {
+        self.looks.load(Ordering::Acquire)
+    }
+
     /// A handle to run and complete the registered commands; cheap to clone and
     /// `Send`, so the client can move it to the game thread.
     pub fn commands(self: &Arc<Self>) -> CommandTable {

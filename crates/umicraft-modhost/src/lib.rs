@@ -43,6 +43,7 @@ mod hook;
 mod host;
 mod input;
 mod load;
+pub mod looks;
 pub mod manifest;
 mod packets;
 mod physics;
@@ -77,6 +78,10 @@ pub use events::{
 pub use ffi::{host_table, UserPtr};
 pub use host::ModHost;
 pub use input::{InputAction, InputQueue, InputRequest, INPUT_QUEUE_CAPACITY, MAX_LOOK_DELTA};
+pub use looks::{
+    BodyLook, EntityLook, ItemLook, LookPart, LookTable, LookTarget, LooksStamp, ModelLook,
+    TagLook, TagState, TagTeams, MAX_ITEM_NBT_BYTES, MAX_LOOK_TARGETS, MAX_TAG_TEXT_UNITS,
+};
 pub use manifest::{
     library_file_name, platform_dir, ApiVersion, ApiVersionError, Arch, Load, Manifest, ModId, Os,
     Permissions, ServiceId, KNOWN_SERVICES, PLAYER_PHYSICS,

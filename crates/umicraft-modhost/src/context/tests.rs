@@ -159,6 +159,7 @@ const PACKETS: Permissions = Permissions {
     network_http: false,
     camera: false,
     input: false,
+    appearance: false,
 };
 const MOVEMENT: Permissions = Permissions {
     network_packets: false,
@@ -167,6 +168,7 @@ const MOVEMENT: Permissions = Permissions {
     network_http: false,
     camera: false,
     input: false,
+    appearance: false,
 };
 
 #[test]

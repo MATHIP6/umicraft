@@ -15,6 +15,7 @@ use crate::budget::{ModStats, Stats};
 use crate::camera::RenderCamera;
 use crate::events::is_known;
 use crate::ffi::UserPtr;
+use crate::looks::ModLooks;
 use crate::manifest::{Load, ModId, Permissions};
 use crate::physics::PlayerPhysics;
 use crate::service::ServiceSlot;
@@ -68,6 +69,8 @@ pub struct ModContext {
     camera: ServiceSlot<RenderCamera>,
     worker: WorkerSlot,
     pub(crate) ui: UiState,
+    /// The entity looks the mod set (API 1.7).
+    pub(crate) looks: ModLooks,
     pub(crate) shared: Arc<HostShared>,
     /// The API version the library was built for; the host's own until the loader
     /// records it. Decides the size of the structs the host writes into the mod's
@@ -133,6 +136,7 @@ impl ModContext {
             camera: ServiceSlot::new(load, permissions.camera),
             worker: WorkerSlot::default(),
             ui: UiState::default(),
+            looks: ModLooks::default(),
             shared,
             api_version: OnceLock::new(),
             me: me.clone(),
@@ -161,10 +165,11 @@ impl ModContext {
         self.permissions
     }
 
-    /// Whether the mod may change what the server sees: it declared `network_packets`
-    /// or `movement`. Server-compat mode holds such a mod off.
+    /// Whether the mod may change what the server sees or how other players look: it
+    /// declared `network_packets`, `movement` or, from API 1.7, `appearance`
+    /// (ADR-0110). Server-compat mode holds such a mod off.
     pub fn alters_game(&self) -> bool {
-        self.permissions.network_packets || self.permissions.movement
+        self.permissions.network_packets || self.permissions.movement || self.permissions.appearance
     }
 
     /// Whether server-compat mode holds this mod off: the mode is on and the mod
