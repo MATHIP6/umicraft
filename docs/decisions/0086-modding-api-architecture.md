@@ -178,3 +178,6 @@ screens, ECS components.
 - **2026-12-15, F3.5 extended — the handshake address (ADR-0109).** `network_packets`
   also gates the `HANDSHAKE` event, in which an intercepting mod may append to the
   server address the login `Handshake` carries, never change what is already there.
+- **2026-12-15, entity looks (ADR-0110).** A new `appearance` permission lets a mod
+  change how entities are drawn (scale, opacity, model, name tags, drawn items), never
+  what the game or the server reads. Server-compatible mode holds such a mod off.

@@ -114,3 +114,9 @@ crates may use `unsafe`.
 - **2026-12-15 — 1.6 (ADR-0109).** Event 17 (`HANDSHAKE`) with the new `UmiHandshake`,
   and `event_set_text` accepting it under an append-only rule. No host function and no
   existing struct changed.
+- **2026-12-15 — 1.7 (ADR-0110).** Four host functions appended after
+  `input_add_look` (`look_body`, `look_tag`, `look_item`, `look_clear`), the new
+  `UmiLookTarget`, `UmiBodyLook`, `UmiTagState`, `UmiTagLook` and `UmiItemLook`, and the
+  `appearance` permission. The three look structs a mod passes start with their own
+  `size`, so they can grow without a new function. Only the `UmiHost` size assertion
+  changed.
