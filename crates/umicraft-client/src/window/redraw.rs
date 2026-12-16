@@ -260,6 +260,13 @@ impl App {
             .as_ref()
             .map(|world| world.environment(now, self.options.video.render_distance))
             .unwrap_or_default();
+        // A mod's world environment (API 1.8, ADR-0111): the sky, fog, clouds
+        // and light of another dimension, drawn only.
+        if let (Some(dimension), true) =
+            (self.mod_world.looks.screen.world_env, self.world.is_some())
+        {
+            environment.dimension = dimension;
+        }
         environment.gamma = self.options.video.gamma;
         apply_details(&mut environment, &self.options.video);
         environment.colors = self.assets.world_colors.overrides(

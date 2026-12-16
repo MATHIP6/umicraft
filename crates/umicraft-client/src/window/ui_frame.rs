@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use crate::scene::entity::cull::{self, CullView};
 use umicraft_game::inventory::HOTBAR_START;
+use umicraft_modhost::ScreenSlot;
 use umicraft_render::{
     chat_input_hit, chat_run_at, chat_scroll_after, gui_scale, ChatInputView, HudState,
 };
@@ -396,6 +397,12 @@ impl App {
     ) -> Option<Done> {
         match screen {
             Screen::GameMenu => {
+                let screen = &self.mod_world.looks.screen;
+                let label = |slot| screen.button(slot).map(|button| &*button.label);
+                self.game_menu.set_mod_buttons(
+                    label(ScreenSlot::MenuAchievements),
+                    label(ScreenSlot::MenuStats),
+                );
                 self.menu_action = self.game_menu.show(&mut self.ui, atlas, &self.lang)
             }
             Screen::Options => {

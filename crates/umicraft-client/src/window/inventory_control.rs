@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use umicraft_game::inventory::{drag_preview, DragPreview, WindowKind, WindowView};
+use umicraft_modhost::ScreenButton;
 use umicraft_ui::{Rect, ScreenLayout};
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, KeyEvent, MouseButton};
@@ -22,7 +23,9 @@ use crate::game::GameEvent;
 use crate::options::{Action, Binding};
 use crate::screens::anvil_field::Edit;
 use crate::screens::inventory::custom_gui::custom_region;
-use crate::screens::inventory::draw::{screen_input, slot_has_stack, ScreenFacts};
+use crate::screens::inventory::draw::{
+    mod_button_rects, screen_input, screen_kind, slot_has_stack, ScreenFacts,
+};
 use crate::screens::inventory::input::{
     Button, ContainerAction, Context, InventoryAction, InventoryKey,
 };
@@ -88,6 +91,13 @@ impl App {
                 view,
                 self.camera.position().y.floor() as i32,
             ),
+            mod_buttons: self
+                .mod_world
+                .looks
+                .screen
+                .inventory_buttons()
+                .map(|button| Arc::clone(&button.label))
+                .collect(),
         }
     }
     /// The facts of the open inventory screen; the default when none is open.
@@ -183,6 +193,16 @@ impl App {
             self.inventory_input.pointer_moved(&layout, point, context);
         }
     }
+    /// The mod button of the player's inventory under the pointer (API 1.8).
+    fn mod_inventory_button(&self, layout: &ScreenLayout) -> Option<ScreenButton> {
+        let kind = screen_kind(self.world.as_ref()?.window_view().container.as_ref());
+        let buttons: Vec<&ScreenButton> = self.mod_world.looks.screen.inventory_buttons().collect();
+        let (x, y) = self.input.pointer;
+        mod_button_rects(layout, kind, buttons.len())
+            .iter()
+            .position(|rect| rect.contains([x, y]))
+            .map(|index| buttons[index].clone())
+    }
     /// Feeds a mouse button to the inventory input.
     pub(super) fn inventory_button(&mut self, state: ElementState, button: MouseButton) {
         // A mouse button bound to a hotbar slot or to drop acts like its key.
@@ -197,6 +217,10 @@ impl App {
             return;
         };
         if state == ElementState::Pressed && button == Button::Left {
+            if let Some(pressed) = self.mod_inventory_button(&layout) {
+                self.press_screen_button(&pressed);
+                return;
+            }
             if let Some(hotspot) = layout.hotspot_at(self.input.pointer) {
                 self.send_container(ContainerAction::Press(hotspot));
                 return;

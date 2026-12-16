@@ -360,6 +360,12 @@ impl App {
         }
     }
 
+    /// Sends the click on a mod's screen button (API 1.8, ADR-0111) to that mod.
+    pub(super) fn press_screen_button(&mut self, button: &umicraft_modhost::ScreenButton) {
+        let mut event = umicraft_modhost::screen_button_pressed(button);
+        self.render_bus.dispatch(&mut event);
+    }
+
     /// Tells the game thread which 1.7 animations to run (ADR-0079).
     pub(super) fn send_legacy_animations(&self) {
         self.send_event(GameEvent::LegacyAnimations(self.mods.legacy_animations()));

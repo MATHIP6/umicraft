@@ -19,8 +19,9 @@ use umicraft_core::lang::Lang;
 use crate::context::Ui;
 use crate::draw::TextStyle;
 use crate::geom::Rect;
+use crate::legacy_text::button_label;
 use crate::text::FontAtlas;
-use crate::widgets::{button, button_enabled, gui_scale};
+use crate::widgets::{button, button_enabled, button_tinted, gui_scale};
 
 /// The localized labels displayed by the game menu, borrowed from a [`Lang`].
 ///
@@ -79,7 +80,7 @@ pub enum GameMenuAction {
 }
 
 /// The layout of the game menu from the last frame.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct GameMenu {
     resume_rect: Rect,
     achievements_rect: Rect,
@@ -88,7 +89,13 @@ pub struct GameMenu {
     lan_rect: Rect,
     quit_rect: Rect,
     is_singleplayer: bool,
+    /// Labels a mod gave the achievements and statistics buttons (API 1.8), as
+    /// set and as drawn (text and tint).
+    mod_buttons: [Option<(String, ModLabel)>; 2],
 }
+
+/// A mod's button label, without codes, and its tint.
+type ModLabel = (String, Option<[f32; 4]>);
 
 impl GameMenu {
     /// Creates the menu; the rectangles are [`Rect::ZERO`] until the first
@@ -104,6 +111,18 @@ impl GameMenu {
     /// `menu.disconnect`, and `menu.shareToLan` is enabled.
     pub fn set_singleplayer(&mut self, singleplayer: bool) {
         self.is_singleplayer = singleplayer;
+    }
+
+    /// Sets the labels a mod gave the achievements and statistics buttons
+    /// (legacy `§` text, `None` for the vanilla button). A replaced button still
+    /// answers [`GameMenuAction::Achievements`] or [`GameMenuAction::Stats`]; the
+    /// caller sends the click to the mod.
+    pub fn set_mod_buttons(&mut self, achievements: Option<&str>, stats: Option<&str>) {
+        for (slot, label) in self.mod_buttons.iter_mut().zip([achievements, stats]) {
+            if slot.as_ref().map(|(set, _)| set.as_str()) != label {
+                *slot = label.map(|label| (label.to_owned(), button_label(label)));
+            }
+        }
     }
 
     /// Returns whether the menu is configured for singleplayer.
@@ -206,15 +225,23 @@ impl GameMenu {
         };
 
         let resume = button(ui, resume_id, resume_rect, atlas, labels.resume).clicked;
-        let achievements = button(
+        let [achievements_label, stats_label] = self.mod_buttons.each_ref().map(|slot| {
+            slot.as_ref()
+                .map(|(_, (text, tint))| (text.as_str(), *tint))
+        });
+        let (text, tint) = achievements_label.unwrap_or((labels.achievements, None));
+        let achievements = button_tinted(
             ui,
             achievements_id,
             achievements_rect,
             atlas,
-            labels.achievements,
+            text,
+            true,
+            tint,
         )
         .clicked;
-        let stats = button(ui, stats_id, stats_rect, atlas, labels.stats).clicked;
+        let (text, tint) = stats_label.unwrap_or((labels.stats, None));
+        let stats = button_tinted(ui, stats_id, stats_rect, atlas, text, true, tint).clicked;
         let options = button(ui, options_id, options_rect, atlas, labels.options).clicked;
         let _lan = button_enabled(
             ui,
@@ -356,6 +383,24 @@ mod tests {
         assert_eq!(menu.resume_rect().height, 20.0 * s);
         assert_eq!(menu.quit_rect().height, 20.0 * s);
         assert_eq!(menu.options_rect().height, 20.0 * s);
+    }
+
+    #[test]
+    fn a_mod_label_replaces_a_button_that_still_reports_its_action() {
+        let mut menu = GameMenu::new();
+        menu.set_mod_buttons(Some("§6Shop"), None);
+        let (set, (text, tint)) = menu.mod_buttons[0].clone().unwrap();
+        assert_eq!((set.as_str(), text.as_str()), ("§6Shop", "Shop"));
+        assert!(tint.is_some());
+        assert!(menu.mod_buttons[1].is_none());
+        frame(&mut menu, UiInput::default());
+        let rect = menu.achievements_rect();
+        assert_eq!(
+            frame(&mut menu, click_at(rect)),
+            Some(GameMenuAction::Achievements)
+        );
+        menu.set_mod_buttons(None, None);
+        assert!(menu.mod_buttons.iter().all(Option::is_none));
     }
 
     #[test]

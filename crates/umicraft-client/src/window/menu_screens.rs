@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use umicraft_core::lang::Lang;
+use umicraft_modhost::ScreenSlot;
 use umicraft_ui::game_menu::GameMenuAction;
 use umicraft_ui::menus::{draw_toast, TitleStyle, Toast};
 use umicraft_ui::{FontAtlas, Ui};
@@ -86,6 +87,17 @@ impl App {
 
     /// Applies the entry the player clicked in the pause menu.
     pub(super) fn apply_game_menu_action(&mut self, action: GameMenuAction) {
+        // A button a mod took (API 1.8) goes to that mod, not to the vanilla screen.
+        let slot = match action {
+            GameMenuAction::Achievements => Some(ScreenSlot::MenuAchievements),
+            GameMenuAction::Stats => Some(ScreenSlot::MenuStats),
+            _ => None,
+        };
+        let taken = slot.and_then(|slot| self.mod_world.looks.screen.button(slot).cloned());
+        if let Some(button) = taken {
+            self.press_screen_button(&button);
+            return;
+        }
         match action {
             GameMenuAction::Resume => {
                 self.set_screen(Screen::None);

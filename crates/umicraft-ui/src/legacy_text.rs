@@ -135,6 +135,30 @@ pub fn parse_legacy(text: &str, base: Color) -> Vec<StyledRun> {
     runs
 }
 
+/// A button label from legacy text: the text without its codes and the colour of
+/// its first coloured run, `None` when no code colours it. A button draws its
+/// label in one colour.
+///
+/// ```
+/// use umicraft_ui::legacy_text::button_label;
+///
+/// let (text, tint) = button_label("§6§lShop");
+/// assert_eq!(text, "Shop");
+/// assert!(tint.is_some());
+/// assert_eq!(button_label("Plain"), ("Plain".to_owned(), None));
+/// ```
+#[must_use]
+pub fn button_label(text: &str) -> (String, Option<Color>) {
+    const BASE: Color = [-1.0, -1.0, -1.0, 1.0];
+    let runs = parse_legacy(text, BASE);
+    let tint = runs
+        .iter()
+        .find(|run| !run.text.trim().is_empty())
+        .map(|run| run.color)
+        .filter(|color| *color != BASE);
+    (runs.into_iter().map(|run| run.text).collect(), tint)
+}
+
 /// Splits `text` into lines no wider than `max_width` GUI units, breaking at
 /// spaces (or inside a word wider than a line) and at `\n`. Every line after
 /// the first starts with the codes of the format active at the break.
