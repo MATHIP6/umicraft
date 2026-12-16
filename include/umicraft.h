@@ -192,6 +192,37 @@
 #define UMI_LOOK_SLOT_HEAD 4
 
 /**
+ * `screen_button` slot: the achievements button of the game menu.
+ */
+#define UMI_SCREEN_MENU_ACHIEVEMENTS 0
+
+/**
+ * `screen_button` slot: the statistics button of the game menu.
+ */
+#define UMI_SCREEN_MENU_STATS 1
+
+/**
+ * `screen_button` slot: the cosmetics button of the player's inventory.
+ */
+#define UMI_SCREEN_INVENTORY_COSMETICS 2
+
+/**
+ * `screen_button` slot: the first of the seven free buttons of the player's
+ * inventory (3 to 9).
+ */
+#define UMI_SCREEN_INVENTORY_BUTTON 3
+
+/**
+ * Number of `screen_button` slots.
+ */
+#define UMI_SCREEN_SLOTS 10
+
+/**
+ * `world_env`: no override, the server's dimension is drawn.
+ */
+#define UMI_WORLD_ENV_NONE INT32_MIN
+
+/**
  * [`UmiPlayerPhysics::flags`]: the player stands on a block. Writable.
  */
 #define UMI_PHYSICS_ON_GROUND 1
@@ -1876,6 +1907,23 @@ typedef struct UmiHost {
    * API 1.7.
    */
   UmiStatus (*look_clear)(UmiModHandle me);
+  /**
+   * Sets the button of `slot` (`UMI_SCREEN_*`) to legacy text `label` (at
+   * most 64 UTF-16 units) and the mod's `key` (1 to 64 bytes); an empty
+   * label gives the slot back. A click sends `BUTTON_PRESSED` to this mod
+   * with module `UMI_SCREEN_BUTTON_MODULE`. Any thread; `DENIED` while the
+   * mod is not enabled, `INVALID_ARGUMENT` for a bad slot, key or label.
+   * Added in API 1.8.
+   */
+  UmiStatus (*screen_button)(UmiModHandle me, uint32_t slot, struct UmiStr key, struct UmiStr label);
+  /**
+   * Draws the sky, fog, clouds and light of `dimension` (`-1`, `0`, `1`)
+   * instead of the server's, or the server's again for
+   * `UMI_WORLD_ENV_NONE`. Any thread; `DENIED` without the `appearance`
+   * permission or while the mod is not enabled, `INVALID_ARGUMENT` for
+   * another value. Added in API 1.8.
+   */
+  UmiStatus (*world_env)(UmiModHandle me, int32_t dimension);
 } UmiHost;
 
 /**
@@ -2226,6 +2274,6 @@ typedef UmiStatus (*UmiWorldDrawFn)(struct UmiWorldCx *world, void *user);
  * (ADR-0098); 1.6 added the `HANDSHAKE` event (ADR-0109); 1.7 added the entity
  * looks (ADR-0110).
  */
-#define UMI_API_VERSION (UmiVersion){ .major = 1, .minor = 7 }
+#define UMI_API_VERSION (UmiVersion){ .major = 1, .minor = 8 }
 
 #endif  /* UMICRAFT_H */

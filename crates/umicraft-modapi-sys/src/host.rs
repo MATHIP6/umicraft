@@ -430,4 +430,18 @@ pub struct UmiHost {
     /// Forgets every look of the mod. `DENIED` without `appearance`. Added in
     /// API 1.7.
     pub look_clear: extern "C" fn(me: UmiModHandle) -> UmiStatus,
+    /// Sets the button of `slot` (`UMI_SCREEN_*`) to legacy text `label` (at
+    /// most 64 UTF-16 units) and the mod's `key` (1 to 64 bytes); an empty
+    /// label gives the slot back. A click sends `BUTTON_PRESSED` to this mod
+    /// with module `UMI_SCREEN_BUTTON_MODULE`. Any thread; `DENIED` while the
+    /// mod is not enabled, `INVALID_ARGUMENT` for a bad slot, key or label.
+    /// Added in API 1.8.
+    pub screen_button:
+        extern "C" fn(me: UmiModHandle, slot: u32, key: UmiStr, label: UmiStr) -> UmiStatus,
+    /// Draws the sky, fog, clouds and light of `dimension` (`-1`, `0`, `1`)
+    /// instead of the server's, or the server's again for
+    /// `UMI_WORLD_ENV_NONE`. Any thread; `DENIED` without the `appearance`
+    /// permission or while the mod is not enabled, `INVALID_ARGUMENT` for
+    /// another value. Added in API 1.8.
+    pub world_env: extern "C" fn(me: UmiModHandle, dimension: i32) -> UmiStatus,
 }

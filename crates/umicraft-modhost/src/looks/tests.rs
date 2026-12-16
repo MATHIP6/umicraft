@@ -8,6 +8,7 @@ use umicraft_modapi_sys::{UmiBytes, UmiLookTarget, UmiStr, UMI_TAG_MAIN};
 use super::*;
 use crate::ffi::{handle_of, host_table};
 use crate::manifest::Permissions;
+use crate::screen::ScreenSlot;
 use crate::ui::shared::HostShared;
 
 fn context_in(shared: &Arc<HostShared>, id: &str, appearance: bool) -> Arc<ModContext> {
@@ -297,4 +298,60 @@ fn the_host_functions_read_check_and_store() {
     );
     assert_eq!((host.look_clear)(me), UmiStatus::OK);
     assert_eq!(cx.looks.len(), 0);
+}
+
+#[test]
+fn screen_buttons_and_the_world_env_are_checked_and_merged() {
+    let cx = context(false);
+    let host = host_table();
+    let me = handle_of(&cx);
+    let s = |text: &'static str| UmiStr {
+        ptr: if text.is_empty() {
+            core::ptr::null()
+        } else {
+            text.as_ptr()
+        },
+        len: text.len(),
+    };
+    assert_eq!(
+        (host.screen_button)(me, 2, s("cosmetics"), s("§6Cosmetics")),
+        UmiStatus::OK
+    );
+    assert_eq!(
+        (host.screen_button)(me, 10, s("k"), s("x")),
+        UmiStatus::INVALID_ARGUMENT
+    );
+    assert_eq!(
+        (host.screen_button)(me, 0, s(""), s("x")),
+        UmiStatus::INVALID_ARGUMENT
+    );
+    let long = "x".repeat(65);
+    assert_eq!(
+        cx.set_screen_button(0, "k", &long),
+        UmiStatus::INVALID_ARGUMENT
+    );
+    // The world environment needs `appearance`.
+    assert_eq!((host.world_env)(me, 1), UmiStatus::DENIED);
+    let mut table = LookTable::default();
+    table.rebuild(std::iter::once(&*cx));
+    let button = table.screen.button(ScreenSlot::InventoryCosmetics).unwrap();
+    assert_eq!((&*button.key, &*button.label), ("cosmetics", "§6Cosmetics"));
+    assert_eq!(table.screen.world_env, None);
+
+    let cx = context(true);
+    let me = handle_of(&cx);
+    assert_eq!((host.world_env)(me, 2), UmiStatus::INVALID_ARGUMENT);
+    assert_eq!((host.world_env)(me, 1), UmiStatus::OK);
+    table.rebuild(std::iter::once(&*cx));
+    assert_eq!(table.screen.world_env, Some(1));
+    assert_eq!(
+        (host.world_env)(me, umicraft_modapi_sys::UMI_WORLD_ENV_NONE),
+        UmiStatus::OK
+    );
+    // An empty label gives the slot back.
+    assert_eq!(cx.set_screen_button(2, "", ""), UmiStatus::OK);
+    table.rebuild(std::iter::once(&*cx));
+    assert_eq!(table.screen, crate::ScreenTable::default());
+    cx.set_wanted(false);
+    assert_eq!(cx.set_screen_button(2, "k", "x"), UmiStatus::DENIED);
 }

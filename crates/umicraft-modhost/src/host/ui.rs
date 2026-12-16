@@ -40,11 +40,13 @@ impl ModHost {
         true
     }
 
-    /// Forgets the entity looks of every mod: entity ids belong to the server of the
-    /// session that ended (ADR-0110).
+    /// Forgets the entity looks, screen buttons and world environments of every
+    /// mod: they belong to the server of the session that ended (ADR-0110,
+    /// ADR-0111).
     pub fn forget_looks(&self) {
         for loaded in &self.mods {
             loaded.context.looks.clear();
+            loaded.context.screen.clear();
         }
         self.shared.bump_looks();
     }

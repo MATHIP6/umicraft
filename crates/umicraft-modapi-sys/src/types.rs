@@ -89,7 +89,7 @@ pub struct UmiVersion {
 /// (ADR-0097); 1.5 added the `INPUT` event and the input host functions
 /// (ADR-0098); 1.6 added the `HANDSHAKE` event (ADR-0109); 1.7 added the entity
 /// looks (ADR-0110).
-pub const UMI_API_VERSION: UmiVersion = UmiVersion { major: 1, minor: 7 };
+pub const UMI_API_VERSION: UmiVersion = UmiVersion { major: 1, minor: 8 };
 
 impl UmiVersion {
     /// Whether a host of version `self` can load a mod built for `mod_version`.

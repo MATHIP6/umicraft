@@ -51,6 +51,7 @@ mod post;
 mod post_pass;
 mod profile;
 pub mod resolve;
+pub mod screen;
 mod sentinel;
 mod service;
 mod snapshot;
@@ -92,6 +93,10 @@ pub use post::{compose, validate, PostShaderError, MAX_SOURCE_BYTES, PRELUDE};
 pub use post_pass::{PostPassView, MAX_POST_PASSES};
 pub use profile::{ModProfile, ModState};
 pub use resolve::{resolve, Candidate, RejectReason, Rejection, Resolution};
+pub use screen::{
+    screen_button_pressed, ScreenButton, ScreenSlot, ScreenTable, MAX_SCREEN_KEY_BYTES,
+    MAX_SCREEN_LABEL_UNITS, SCREEN_SLOTS,
+};
 pub use sentinel::{Arming, CrashSentinel, SentinelGuard};
 pub use snapshot::{with_entity_snapshot, EntitySnapshot, MAX_SNAPSHOT_ENTITIES};
 pub use trust::{sha256_file, TrustList};

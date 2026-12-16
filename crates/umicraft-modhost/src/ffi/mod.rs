@@ -17,6 +17,7 @@ mod menu;
 mod packet;
 mod physics;
 mod post;
+mod screen;
 mod service;
 mod ui;
 mod world;
@@ -207,6 +208,8 @@ pub fn host_table() -> UmiHost {
         look_tag: look::host_look_tag,
         look_item: look::host_look_item,
         look_clear: look::host_look_clear,
+        screen_button: screen::host_screen_button,
+        world_env: screen::host_world_env,
     }
 }
 

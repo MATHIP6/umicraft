@@ -50,7 +50,7 @@ fn layouts_are_stable_on_64_bit() {
 
     // 184 in 1.0; appended functions grow it (1.1: 224, 1.2: 272, 1.3: 280, 1.4: 360,
     // 1.5: 384).
-    assert_eq!((size_of::<UmiHost>(), align_of::<UmiHost>()), (416, 8));
+    assert_eq!((size_of::<UmiHost>(), align_of::<UmiHost>()), (432, 8));
     assert_eq!(offset_of!(UmiHost, size), 0);
     assert_eq!(offset_of!(UmiHost, version), 8);
     assert_eq!(offset_of!(UmiHost, log), 16);
@@ -541,7 +541,6 @@ fn a_1_6_host_loads_older_mods_and_a_1_5_host_refuses_1_6_mods() {
 
 #[test]
 fn api_1_7_layouts() {
-    assert_eq!(UMI_API_VERSION, UmiVersion { major: 1, minor: 7 });
     for (offset, expected) in [
         (offset_of!(UmiLookTarget, kind), 0),
         (offset_of!(UmiLookTarget, entity), 4),
@@ -629,5 +628,32 @@ fn a_1_7_host_loads_older_mods_and_a_1_6_host_refuses_1_7_mods() {
     assert!(UMI_API_VERSION.accepts(v(1, 6)));
     assert!(UMI_API_VERSION.accepts(v(1, 7)));
     assert!(!v(1, 6).accepts(v(1, 7)));
-    assert!(!UMI_API_VERSION.accepts(v(1, 8)));
+}
+
+#[test]
+fn api_1_8_layouts() {
+    assert_eq!(UMI_API_VERSION, UmiVersion { major: 1, minor: 8 });
+    assert_eq!(offset_of!(UmiHost, screen_button), 416);
+    assert_eq!(offset_of!(UmiHost, world_env), 424);
+    assert_eq!(
+        [
+            UMI_SCREEN_MENU_ACHIEVEMENTS,
+            UMI_SCREEN_MENU_STATS,
+            UMI_SCREEN_INVENTORY_COSMETICS,
+            UMI_SCREEN_INVENTORY_BUTTON,
+            UMI_SCREEN_SLOTS
+        ],
+        [0, 1, 2, 3, 10]
+    );
+    assert_eq!(UMI_SCREEN_BUTTON_MODULE, "@screen");
+    assert_eq!(UMI_WORLD_ENV_NONE, i32::MIN);
+}
+
+#[test]
+fn a_1_8_host_loads_older_mods_and_a_1_7_host_refuses_1_8_mods() {
+    let v = |major, minor| UmiVersion { major, minor };
+    assert!(UMI_API_VERSION.accepts(v(1, 7)));
+    assert!(UMI_API_VERSION.accepts(v(1, 8)));
+    assert!(!v(1, 7).accepts(v(1, 8)));
+    assert!(!UMI_API_VERSION.accepts(v(1, 9)));
 }

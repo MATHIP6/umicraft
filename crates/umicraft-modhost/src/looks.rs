@@ -21,6 +21,7 @@ use umicraft_modapi_sys::{
 };
 
 use crate::context::ModContext;
+use crate::screen::ScreenTable;
 
 /// Targets one mod may give looks to.
 pub const MAX_LOOK_TARGETS: usize = 4096;
@@ -357,10 +358,12 @@ pub struct LookTable {
     pub by_entity: HashMap<i32, EntityLook>,
     /// By player UUID.
     pub by_player: HashMap<[u8; 16], EntityLook>,
+    /// The screen buttons and the world environment (API 1.8).
+    pub screen: ScreenTable,
 }
 
 impl LookTable {
-    /// Whether no mod set any look.
+    /// Whether no mod set any entity look (the screen table aside).
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.by_entity.is_empty() && self.by_player.is_empty()
@@ -386,8 +389,10 @@ impl LookTable {
     pub(crate) fn rebuild<'a>(&mut self, contexts: impl Iterator<Item = &'a ModContext>) {
         self.by_entity.clear();
         self.by_player.clear();
+        self.screen.clear();
         for context in contexts.filter(|context| context.is_enabled()) {
             context.looks.overlay_into(self);
+            context.screen.overlay_into(context.id(), &mut self.screen);
         }
     }
 }
