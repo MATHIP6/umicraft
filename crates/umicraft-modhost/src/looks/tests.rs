@@ -57,6 +57,8 @@ fn tag(text: &'static str, frame_color: u32) -> UmiTagLook {
         normal: state(),
         sneaking: state(),
         pointed: state(),
+        frame_image: 0,
+        frame_flags: 0,
     }
 }
 
@@ -88,27 +90,27 @@ fn body_values_are_checked_and_unflagged_ones_ignored() {
 
 #[test]
 fn tag_defaults_frame_and_text_limits() {
-    let look = TagLook::from_raw(&tag("", 0), b"").unwrap();
+    let look = TagLook::from_raw(&tag("", 0), b"", None).unwrap();
     assert_eq!(look.frame, None);
     assert_eq!(look.normal, TagState::default());
 
-    let look = TagLook::from_raw(&tag("", 0xFF00_80FF), "§6Gold".as_bytes()).unwrap();
+    let look = TagLook::from_raw(&tag("", 0xFF00_80FF), "§6Gold".as_bytes(), None).unwrap();
     assert_eq!(&*look.text, "§6Gold");
     assert_eq!(look.frame, Some([0.0, 128.0 / 255.0, 1.0, 1.0]));
 
-    assert!(TagLook::from_raw(&tag("", 0), &[0xFF]).is_none());
-    assert!(TagLook::from_raw(&tag("", 0), "a".repeat(257).as_bytes()).is_none());
-    assert!(TagLook::from_raw(&tag("", 0), "a".repeat(256).as_bytes()).is_some());
+    assert!(TagLook::from_raw(&tag("", 0), &[0xFF], None).is_none());
+    assert!(TagLook::from_raw(&tag("", 0), "a".repeat(257).as_bytes(), None).is_none());
+    assert!(TagLook::from_raw(&tag("", 0), "a".repeat(256).as_bytes(), None).is_some());
 
     let mut raw = tag("", 0);
     raw.normal.distance = 300.0;
-    assert!(TagLook::from_raw(&raw, b"").is_none());
+    assert!(TagLook::from_raw(&raw, b"", None).is_none());
     raw.normal.distance = 12.0;
     raw.pointed.teams = 4;
-    assert!(TagLook::from_raw(&raw, b"").is_none());
+    assert!(TagLook::from_raw(&raw, b"", None).is_none());
     raw.pointed.teams = UMI_TAG_TEAMS_HIDE_OWN;
     raw.sneaking.scale = 2.0;
-    let look = TagLook::from_raw(&raw, b"").unwrap();
+    let look = TagLook::from_raw(&raw, b"", None).unwrap();
     assert_eq!(look.normal.distance, Some(12.0));
     assert_eq!(look.sneaking.scale, Some(2.0));
     assert_eq!(look.pointed.teams, TagTeams::HideOwn);
@@ -354,4 +356,102 @@ fn screen_buttons_and_the_world_env_are_checked_and_merged() {
     assert_eq!(table.screen, crate::ScreenTable::default());
     cx.set_wanted(false);
     assert_eq!(cx.set_screen_button(2, "k", "x"), UmiStatus::DENIED);
+}
+
+#[test]
+fn a_tag_look_holds_its_mods_frame_and_an_older_struct_has_none() {
+    use umicraft_modapi_sys::{UmiTagFrame, UMI_TAG_FRAME_CHROMATIC, UMI_TAG_LOOK_SIZE_1_7};
+
+    let cx = context(true);
+    let host = host_table();
+    let me = handle_of(&cx);
+    let target = UmiLookTarget {
+        kind: UMI_LOOK_TARGET_PLAYER,
+        entity: 0,
+        uuid: [2; 16],
+    };
+    let pixels = vec![9u8; 64 * 32 * 4];
+    let mut frame = UmiTagFrame {
+        rgba: pixels.as_ptr(),
+        width: 64,
+        height: 32,
+        left: 8,
+        right: 8,
+        top: 16,
+        scale: 0.5,
+        anchor: [2.0, 9.0, 62.0, 23.0],
+    };
+    // A look naming a frame the mod has not given.
+    let mut framed = tag("", 0xFF55_FF55);
+    framed.frame_image = 1;
+    assert_eq!(
+        (host.look_tag)(me, &target, UMI_TAG_MAIN, &framed),
+        UmiStatus::INVALID_ARGUMENT
+    );
+    assert_eq!((host.tag_frames)(me, &frame, 1), UmiStatus::OK);
+    framed.frame_flags = UMI_TAG_FRAME_CHROMATIC;
+    assert_eq!(
+        (host.look_tag)(me, &target, UMI_TAG_MAIN, &framed),
+        UmiStatus::OK
+    );
+    let mut table = LookTable::default();
+    table.rebuild([&*cx].into_iter());
+    let look = table.get(0, Some([2; 16])).unwrap();
+    let main = look.tags[0].as_ref().unwrap();
+    let held = main.frame_image.as_ref().unwrap();
+    assert_eq!((held.width, held.left, held.top), (64, 8, 16));
+    assert_eq!(&*held.rgba, &pixels[..]);
+    assert!(main.chromatic);
+
+    // New frames leave the looks already set with theirs.
+    assert_eq!((host.tag_frames)(me, core::ptr::null(), 0), UmiStatus::OK);
+    table.rebuild([&*cx].into_iter());
+    let look = table.get(0, Some([2; 16])).unwrap();
+    assert!(look.tags[0].as_ref().unwrap().frame_image.is_some());
+
+    // Unknown flag bits, bad frames, too many frames.
+    assert_eq!((host.tag_frames)(me, &frame, 1), UmiStatus::OK);
+    framed.frame_flags = 2;
+    assert_eq!(
+        (host.look_tag)(me, &target, UMI_TAG_MAIN, &framed),
+        UmiStatus::INVALID_ARGUMENT
+    );
+    frame.right = 60;
+    assert_eq!(
+        (host.tag_frames)(me, &frame, 1),
+        UmiStatus::INVALID_ARGUMENT
+    );
+    frame.right = 8;
+    let nine = [frame; 9];
+    assert_eq!(
+        (host.tag_frames)(me, nine.as_ptr(), 9),
+        UmiStatus::INVALID_ARGUMENT
+    );
+
+    // A 1.7 struct: its tail is not read, even if the memory there says
+    // otherwise.
+    let mut old = framed;
+    old.size = UMI_TAG_LOOK_SIZE_1_7;
+    old.frame_image = 7;
+    old.frame_flags = 0xFFFF;
+    assert_eq!(
+        (host.look_tag)(me, &target, UMI_TAG_MAIN, &old),
+        UmiStatus::OK
+    );
+    table.rebuild([&*cx].into_iter());
+    let look = table.get(0, Some([2; 16])).unwrap();
+    let main = look.tags[0].as_ref().unwrap();
+    assert!(main.frame_image.is_none() && !main.chromatic);
+    assert_eq!(
+        main.frame,
+        Some([0x55 as f32 / 255.0, 1.0, 0x55 as f32 / 255.0, 1.0])
+    );
+    old.size = UMI_TAG_LOOK_SIZE_1_7 - 8;
+    assert_eq!(
+        (host.look_tag)(me, &target, UMI_TAG_MAIN, &old),
+        UmiStatus::INVALID_ARGUMENT
+    );
+
+    cx.fail("test");
+    assert_eq!((host.tag_frames)(me, &frame, 1), UmiStatus::DENIED);
 }

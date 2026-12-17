@@ -18,7 +18,7 @@ use umicraft_modapi::{
     Handshake, InitCx, InputAction, ItemLook, ItemSlot, KeyPressed, Looks, Mod, ModError, Model,
     Module, ModuleSpec, ModuleToggled, PacketReceived, PacketSend, Packets, Physics, Placement,
     PlayerInput, Pointed, PostPass, PostTick, PreTick, Screen, ScreenClosed, ScreenOpened,
-    ScreenSlot, Setting, TagLook, TagSlot, TagState, TagTeams, Target, UseAction, World,
+    ScreenSlot, Setting, TagFrame, TagLook, TagSlot, TagState, TagTeams, Target, UseAction, World,
 };
 use umicraft_modapi_sys::*;
 
@@ -914,6 +914,7 @@ fn host() -> UmiHost {
         screen_button: fake_screen_button,
         world_env: fake_world_env,
         glyph_set: fake_glyph_set,
+        tag_frames: fake_tag_frames,
     }
 }
 
@@ -1116,8 +1117,11 @@ extern "C" fn fake_look_tag(
         String::from_utf8_lossy(bytes).into_owned()
     };
     look_call(format!(
-        "tag {target} {slot} {text:?} frame={:08x} normal={} {} {} {} {} sneak_teams={}",
+        "tag {target} {slot} {text:?} frame={:08x} image={} flags={} size={} normal={} {} {} {} {} sneak_teams={}",
         look.frame_color,
+        look.frame_image,
+        look.frame_flags,
+        look.size,
         look.normal.distance,
         look.normal.opacity,
         look.normal.wall_opacity,
@@ -1165,6 +1169,28 @@ extern "C" fn fake_screen_button(
 
 extern "C" fn fake_world_env(_me: UmiModHandle, dimension: i32) -> UmiStatus {
     look_call(format!("env {dimension}"))
+}
+
+extern "C" fn fake_tag_frames(
+    _me: UmiModHandle,
+    frames: *const UmiTagFrame,
+    count: u32,
+) -> UmiStatus {
+    if count == 0 {
+        return look_call(format!("frames none null={}", frames.is_null()));
+    }
+    // SAFETY: the module under test passes `count` live frames for the call.
+    let frames = unsafe { std::slice::from_raw_parts(frames, count as usize) };
+    let text: Vec<String> = frames
+        .iter()
+        .map(|f| {
+            format!(
+                "{}x{} cut={},{},{} scale={} anchor={:?}",
+                f.width, f.height, f.left, f.right, f.top, f.scale, f.anchor
+            )
+        })
+        .collect();
+    look_call(format!("frames {}", text.join(" | ")))
 }
 
 extern "C" fn fake_glyph_set(_me: UmiModHandle, set: *const UmiGlyphSet) -> UmiStatus {
@@ -1725,7 +1751,7 @@ fn looks_hand_the_host_their_structs() {
         [
             "body entity 42 size=40 flags=5 scale=[2.0, 3.0, 2.0] opacity=1 model=-1 offset=[0.0, 1.0, 0.0]",
             "body player ab none",
-            "tag entity 42 2 \"§6Gold\" frame=ff00ff00 normal=8 -1 -1 0 0 sneak_teams=3",
+            "tag entity 42 2 \"§6Gold\" frame=ff00ff00 image=0 flags=0 size=96 normal=8 -1 -1 0 0 sneak_teams=3",
             "item entity 42 4 397 3 nbt=2",
             "item entity 42 0 -1 0 nbt=0",
             "clear",
@@ -2815,5 +2841,55 @@ fn a_glyph_set_reaches_the_host_and_bad_pixels_do_not() {
             "glyphs size=48 marker=eeee images=[(32, 16, 16, 16)] 8 9 [0.0, -0.5] 😀@0,👋@1",
             "glyphs none",
         ]
+    );
+}
+
+#[test]
+fn tag_frames_and_a_framed_tag_reach_the_host() {
+    let _guard = fresh();
+    init_ok();
+    let pixels = vec![0u8; 64 * 32 * 4];
+    let frame = TagFrame {
+        rgba: &pixels,
+        width: 64,
+        height: 32,
+        left: 8,
+        right: 8,
+        top: 16,
+        scale: 0.5,
+        anchor: [2.0, 9.0, 62.0, 23.0],
+    };
+    Looks.tag_frames(&[frame]).unwrap();
+    Looks.tag_frames(&[]).unwrap();
+    assert_eq!(
+        Looks.tag_frames(&[TagFrame {
+            rgba: &pixels[1..],
+            ..frame
+        }]),
+        Err(ModError::HostRefused(UmiStatus::INVALID_ARGUMENT))
+    );
+    Looks
+        .tag(
+            Target::Entity(1),
+            TagSlot::Main,
+            Some(&TagLook {
+                frame_image: Some(2),
+                chromatic: true,
+                ..TagLook::default()
+            }),
+        )
+        .unwrap();
+    let calls = LOOK_CALLS.lock().unwrap();
+    assert_eq!(
+        calls[..2],
+        [
+            "frames 64x32 cut=8,8,16 scale=0.5 anchor=[2.0, 9.0, 62.0, 23.0]",
+            "frames none null=true",
+        ]
+    );
+    assert!(
+        calls[2].starts_with("tag entity 1 0 \"\" frame=ffffffff image=3 flags=1 size=96"),
+        "{}",
+        calls[2]
     );
 }

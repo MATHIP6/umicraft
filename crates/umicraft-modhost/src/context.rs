@@ -21,6 +21,7 @@ use crate::manifest::{Load, ModId, Permissions};
 use crate::physics::PlayerPhysics;
 use crate::screen::ModScreen;
 use crate::service::ServiceSlot;
+use crate::tag_frames::ModTagFrames;
 use crate::ui::shared::HostShared;
 use crate::ui::state::UiState;
 use crate::worker::WorkerSlot;
@@ -77,6 +78,8 @@ pub struct ModContext {
     pub(crate) screen: ModScreen,
     /// The inline glyph set the mod gave (API 1.9).
     pub(crate) glyphs: ModGlyphs,
+    /// The name tag frames the mod gave (API 1.10).
+    pub(crate) tag_frames: ModTagFrames,
     pub(crate) shared: Arc<HostShared>,
     /// The API version the library was built for; the host's own until the loader
     /// records it. Decides the size of the structs the host writes into the mod's
@@ -145,6 +148,7 @@ impl ModContext {
             looks: ModLooks::default(),
             screen: ModScreen::default(),
             glyphs: ModGlyphs::default(),
+            tag_frames: ModTagFrames::default(),
             shared,
             api_version: OnceLock::new(),
             me: me.clone(),

@@ -20,6 +20,7 @@ mod physics;
 mod post;
 mod screen;
 mod service;
+mod tag_frame;
 mod ui;
 mod world;
 mod world_layer;
@@ -212,6 +213,7 @@ pub fn host_table() -> UmiHost {
         screen_button: screen::host_screen_button,
         world_env: screen::host_world_env,
         glyph_set: glyph::host_glyph_set,
+        tag_frames: tag_frame::host_tag_frames,
     }
 }
 

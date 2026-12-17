@@ -9,6 +9,7 @@ use std::mem::size_of;
 
 use umicraft_modapi_sys::{
     UmiBodyLook, UmiBytes, UmiItemLook, UmiLookTarget, UmiModHandle, UmiStatus, UmiTagLook,
+    UMI_TAG_LOOK_SIZE_1_7,
 };
 
 use super::{bytes_of, guarded};
@@ -44,6 +45,38 @@ fn sized<T: Copy>(look: *const T) -> Result<Option<T>, ()> {
     // SAFETY: the mod declared at least `size_of::<T>()` readable bytes, which is
     // every field this host knows; a later API's extra fields are not read.
     Ok(Some(unsafe { look.read() }))
+}
+
+/// Reads a tag look: the whole struct from a 1.10 mod, the 1.7 fields from an
+/// older one (no frame image, no flags). `Ok(None)` for a null pointer,
+/// `Err(())` below the 1.7 size.
+fn tag_look_of(look: *const UmiTagLook) -> Result<Option<UmiTagLook>, ()> {
+    if look.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: as in `sized`: the struct starts with its `u32` size.
+    let size = unsafe { look.cast::<u32>().read() } as usize;
+    if size >= size_of::<UmiTagLook>() {
+        return sized(look);
+    }
+    if size < UMI_TAG_LOOK_SIZE_1_7 as usize {
+        return Err(());
+    }
+    // SAFETY: the mod declared the 1.7 size readable; the fields of the 1.7
+    // struct end before it, so reading them one by one stays inside.
+    let raw = unsafe {
+        UmiTagLook {
+            size: size as u32,
+            frame_color: (&raw const (*look).frame_color).read(),
+            text: (&raw const (*look).text).read(),
+            normal: (&raw const (*look).normal).read(),
+            sneaking: (&raw const (*look).sneaking).read(),
+            pointed: (&raw const (*look).pointed).read(),
+            frame_image: 0,
+            frame_flags: 0,
+        }
+    };
+    Ok(Some(raw))
 }
 
 /// Borrows mod-provided NBT, `None` when longer than the limit or a null pointer
@@ -91,7 +124,8 @@ pub(super) extern "C" fn host_look_tag(
 ) -> UmiStatus {
     guarded(me, |cx| {
         let slot = slot as usize;
-        let (Some(target), Ok(look), true) = (target_of(target), sized(look), slot < TAG_SLOTS)
+        let (Some(target), Ok(look), true) =
+            (target_of(target), tag_look_of(look), slot < TAG_SLOTS)
         else {
             return UmiStatus::INVALID_ARGUMENT;
         };
@@ -101,7 +135,10 @@ pub(super) extern "C" fn host_look_tag(
                 if raw.text.len > MAX_TAG_TEXT_BYTES {
                     return UmiStatus::INVALID_ARGUMENT;
                 }
-                match TagLook::from_raw(&raw, bytes_of(raw.text, MAX_TAG_TEXT_BYTES)) {
+                let Ok(frame) = cx.tag_frame(raw.frame_image) else {
+                    return UmiStatus::INVALID_ARGUMENT;
+                };
+                match TagLook::from_raw(&raw, bytes_of(raw.text, MAX_TAG_TEXT_BYTES), frame) {
                     Some(tag) => Some(tag),
                     None => return UmiStatus::INVALID_ARGUMENT,
                 }

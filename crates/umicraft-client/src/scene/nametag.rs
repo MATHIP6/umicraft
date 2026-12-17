@@ -551,6 +551,8 @@ mod tests {
         TagLook {
             text: Arc::from(text),
             frame: Some([1.0, 0.0, 0.0, 1.0]),
+            frame_image: None,
+            chromatic: false,
             normal,
             sneaking: TagState::default(),
             pointed: TagState::default(),

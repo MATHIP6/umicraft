@@ -5,11 +5,12 @@
 use std::mem::size_of;
 
 use umicraft_modapi_sys::{
-    UmiBodyLook, UmiBytes, UmiItemLook, UmiLookTarget, UmiStr, UmiTagLook, UmiTagState,
-    UMI_LOOK_MODEL, UMI_LOOK_MODEL_PLAYER, UMI_LOOK_OPACITY, UMI_LOOK_SCALE, UMI_LOOK_SLOT_CHEST,
-    UMI_LOOK_SLOT_FEET, UMI_LOOK_SLOT_HEAD, UMI_LOOK_SLOT_HELD, UMI_LOOK_SLOT_LEGS,
-    UMI_LOOK_TARGET_ENTITY, UMI_LOOK_TARGET_PLAYER, UMI_TAG_ABOVE, UMI_TAG_BELOW, UMI_TAG_MAIN,
-    UMI_TAG_TEAMS_ALWAYS, UMI_TAG_TEAMS_HIDE_OTHER, UMI_TAG_TEAMS_HIDE_OWN, UMI_TAG_TEAMS_NEVER,
+    UmiBodyLook, UmiBytes, UmiItemLook, UmiLookTarget, UmiStatus, UmiStr, UmiTagFrame, UmiTagLook,
+    UmiTagState, UMI_LOOK_MODEL, UMI_LOOK_MODEL_PLAYER, UMI_LOOK_OPACITY, UMI_LOOK_SCALE,
+    UMI_LOOK_SLOT_CHEST, UMI_LOOK_SLOT_FEET, UMI_LOOK_SLOT_HEAD, UMI_LOOK_SLOT_HELD,
+    UMI_LOOK_SLOT_LEGS, UMI_LOOK_TARGET_ENTITY, UMI_LOOK_TARGET_PLAYER, UMI_TAG_ABOVE,
+    UMI_TAG_BELOW, UMI_TAG_FRAME_CHROMATIC, UMI_TAG_MAIN, UMI_TAG_TEAMS_ALWAYS,
+    UMI_TAG_TEAMS_HIDE_OTHER, UMI_TAG_TEAMS_HIDE_OWN, UMI_TAG_TEAMS_NEVER,
 };
 
 use crate::{host, ModError};
@@ -152,14 +153,52 @@ pub struct TagLook<'a> {
     /// Legacy `§` text, at most 256 UTF-16 units. Empty on the main tag keeps
     /// the entity's name; an empty extra line is not drawn.
     pub text: &'a str,
-    /// `0xAARRGGBB` of a one-pixel frame around the tag.
+    /// `0xAARRGGBB` of a one-pixel frame around the tag, or the tint of
+    /// `frame_image`.
     pub frame: Option<u32>,
+    /// One of the mod's [`Looks::tag_frames`], by index, drawn around the tag
+    /// instead of the one-pixel frame and tinted by `frame` (white without
+    /// it). API 1.10.
+    pub frame_image: Option<u8>,
+    /// Cycles the frame image's tint through the hues, keeping `frame`'s
+    /// alpha. API 1.10.
+    pub chromatic: bool,
     /// While the entity stands.
     pub normal: TagState,
     /// While the entity sneaks.
     pub sneaking: TagState,
     /// While the local player points at the entity.
     pub pointed: TagState,
+}
+
+/// A frame image drawn around name tags (API 1.10), cut into six pieces: a
+/// `left` and a `right` column and the centre between them, a `top` band and
+/// the bottom below it. The left pieces follow the left edge of the tag's box,
+/// the right pieces its right edge and the centre pieces stay centred; the top
+/// pieces follow the top edge and the bottom ones the bottom edge. Nothing is
+/// stretched.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TagFrame<'a> {
+    /// `width * height * 4` bytes of straight-alpha RGBA, row by row from the
+    /// top.
+    pub rgba: &'a [u8],
+    /// Width in pixels, 1 to 512.
+    pub width: u32,
+    /// Height in pixels, 1 to 512.
+    pub height: u32,
+    /// Width of the left column.
+    pub left: u32,
+    /// Width of the right column; `left + right <= width`.
+    pub right: u32,
+    /// Height of the top band, at most `height`.
+    pub top: u32,
+    /// Tag units (the font's pixels at the tag's scale) per image pixel, in
+    /// `(0, 4]`.
+    pub scale: f32,
+    /// In image pixels, each within 1024: the column laid on the box's left
+    /// edge, the row laid on its top edge, the column laid on its right edge
+    /// and the row laid on its bottom edge.
+    pub anchor: [f32; 4],
 }
 
 /// The slot of an item.
@@ -238,6 +277,50 @@ impl Looks {
         host::call(|host, me| (host.look_body)(me, &target, look)).and_then(ModError::check)
     }
 
+    /// Gives the tag renderer the mod's frame images (API 1.10), replacing the
+    /// ones before; an empty slice removes them. A [`TagLook`] names one by
+    /// its index here; a look already set keeps the frame it named. Needs no
+    /// permission and works during `init`.
+    ///
+    /// # Errors
+    /// [`ModError::HostRefused`] with `INVALID_ARGUMENT` for more than 8
+    /// frames or a bad one (also one whose `rgba` is not `width * height * 4`
+    /// bytes, refused before the host reads it), with `DENIED` once the mod
+    /// has failed.
+    pub fn tag_frames(&self, frames: &[TagFrame<'_>]) -> Result<(), ModError> {
+        let sized = frames.iter().all(|frame| {
+            (frame.width as usize)
+                .checked_mul(frame.height as usize)
+                .and_then(|pixels| pixels.checked_mul(4))
+                == Some(frame.rgba.len())
+        });
+        let Ok(count) = u32::try_from(frames.len()) else {
+            return Err(ModError::HostRefused(UmiStatus::INVALID_ARGUMENT));
+        };
+        if !sized {
+            return Err(ModError::HostRefused(UmiStatus::INVALID_ARGUMENT));
+        }
+        let raw: Vec<UmiTagFrame> = frames
+            .iter()
+            .map(|frame| UmiTagFrame {
+                rgba: frame.rgba.as_ptr(),
+                width: frame.width,
+                height: frame.height,
+                left: frame.left,
+                right: frame.right,
+                top: frame.top,
+                scale: frame.scale,
+                anchor: frame.anchor,
+            })
+            .collect();
+        let frames = if raw.is_empty() {
+            core::ptr::null()
+        } else {
+            raw.as_ptr()
+        };
+        host::call(|host, me| (host.tag_frames)(me, frames, count)).and_then(ModError::check)
+    }
+
     /// Sets a tag of `target`; `None` removes it.
     ///
     /// # Errors
@@ -256,11 +339,21 @@ impl Looks {
         };
         let raw = look.map(|look| UmiTagLook {
             size: size_of::<UmiTagLook>() as u32,
-            frame_color: look.frame.unwrap_or(0),
+            frame_color: match (look.frame, look.frame_image) {
+                (Some(color), _) => color,
+                (None, Some(_)) => 0xFFFF_FFFF,
+                (None, None) => 0,
+            },
             text: str_view(look.text),
             normal: look.normal.raw(),
             sneaking: look.sneaking.raw(),
             pointed: look.pointed.raw(),
+            frame_image: look.frame_image.map_or(0, |index| u32::from(index) + 1),
+            frame_flags: if look.chromatic {
+                UMI_TAG_FRAME_CHROMATIC
+            } else {
+                0
+            },
         });
         let look = raw.as_ref().map_or(core::ptr::null(), core::ptr::from_ref);
         host::call(|host, me| (host.look_tag)(me, &target, slot, look)).and_then(ModError::check)

@@ -16,12 +16,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use umicraft_modapi_sys::{
     UmiBodyLook, UmiItemLook, UmiStatus, UmiTagLook, UmiTagState, UMI_LOOK_MODEL,
     UMI_LOOK_MODEL_PLAYER, UMI_LOOK_OPACITY, UMI_LOOK_SCALE, UMI_LOOK_TARGET_ENTITY,
-    UMI_LOOK_TARGET_PLAYER, UMI_TAG_TEAMS_ALWAYS, UMI_TAG_TEAMS_HIDE_OTHER, UMI_TAG_TEAMS_HIDE_OWN,
-    UMI_TAG_TEAMS_NEVER,
+    UMI_LOOK_TARGET_PLAYER, UMI_TAG_FRAME_CHROMATIC, UMI_TAG_TEAMS_ALWAYS,
+    UMI_TAG_TEAMS_HIDE_OTHER, UMI_TAG_TEAMS_HIDE_OWN, UMI_TAG_TEAMS_NEVER,
 };
 
 use crate::context::ModContext;
 use crate::screen::ScreenTable;
+use crate::tag_frames::TagFrame;
 
 /// Targets one mod may give looks to.
 pub const MAX_LOOK_TARGETS: usize = 4096;
@@ -178,8 +179,14 @@ impl TagState {
 pub struct TagLook {
     /// Legacy `§` text; empty on the main tag keeps the entity's name.
     pub text: Arc<str>,
-    /// Straight-alpha RGBA of a one-pixel frame.
+    /// Straight-alpha RGBA of the frame: a one-pixel frame without
+    /// `frame_image`, the image's tint with it.
     pub frame: Option<[f32; 4]>,
+    /// The mod's frame image drawn around the tag (API 1.10), as it was when
+    /// the look was set.
+    pub frame_image: Option<Arc<TagFrame>>,
+    /// Whether the frame's tint cycles through the hues (API 1.10).
+    pub chromatic: bool,
     /// While the entity stands.
     pub normal: TagState,
     /// While it sneaks.
@@ -189,10 +196,19 @@ pub struct TagLook {
 }
 
 impl TagLook {
-    /// Validates a mod's struct with its text already read; `None` for invalid
-    /// UTF-8, a text over [`MAX_TAG_TEXT_UNITS`] or a value out of range.
+    /// Validates a mod's struct with its text already read and its
+    /// `frame_image` already resolved to `frame_image`; `None` for invalid
+    /// UTF-8, a text over [`MAX_TAG_TEXT_UNITS`], a value out of range or an
+    /// unknown frame flag.
     #[must_use]
-    pub fn from_raw(raw: &UmiTagLook, text: &[u8]) -> Option<Self> {
+    pub fn from_raw(
+        raw: &UmiTagLook,
+        text: &[u8],
+        frame_image: Option<Arc<TagFrame>>,
+    ) -> Option<Self> {
+        if raw.frame_flags & !UMI_TAG_FRAME_CHROMATIC != 0 {
+            return None;
+        }
         let text = std::str::from_utf8(text).ok()?;
         if text.encode_utf16().count() > MAX_TAG_TEXT_UNITS {
             return None;
@@ -202,6 +218,8 @@ impl TagLook {
         Some(Self {
             text: Arc::from(text),
             frame: (alpha != 0).then(|| [channel(16), channel(8), channel(0), channel(24)]),
+            frame_image,
+            chromatic: raw.frame_flags & UMI_TAG_FRAME_CHROMATIC != 0,
             normal: TagState::from_raw(&raw.normal)?,
             sneaking: TagState::from_raw(&raw.sneaking)?,
             pointed: TagState::from_raw(&raw.pointed)?,

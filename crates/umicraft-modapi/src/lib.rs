@@ -119,7 +119,8 @@ pub use init::{InitCx, Mod};
 pub use input::{Controller, InputAction, Pointed, UseAction, MAX_PRESSES};
 pub use logger::Logger;
 pub use looks::{
-    BodyLook, ItemLook, ItemSlot, Looks, Model, TagLook, TagSlot, TagState, TagTeams, Target,
+    BodyLook, ItemLook, ItemSlot, Looks, Model, TagFrame, TagLook, TagSlot, TagState, TagTeams,
+    Target,
 };
 pub use menu::{Card, Category, Module, ModuleSpec};
 pub use packets::Packets;
