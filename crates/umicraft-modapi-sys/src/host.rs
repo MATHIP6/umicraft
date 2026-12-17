@@ -6,7 +6,7 @@ use core::ffi::c_void;
 
 use crate::{
     UmiBodyLook, UmiBytes, UmiCameraCx, UmiCameraFn, UmiCommandFn, UmiEntity, UmiEntityVisitFn,
-    UmiEventHeader, UmiEventId, UmiHudCx, UmiHudDrawFn, UmiHudPlacement, UmiItemLook,
+    UmiEventHeader, UmiEventId, UmiGlyphSet, UmiHudCx, UmiHudDrawFn, UmiHudPlacement, UmiItemLook,
     UmiLookTarget, UmiModHandle, UmiModuleDef, UmiPhysicsCx, UmiPhysicsFn, UmiServiceMode,
     UmiSettingDef, UmiSettingValue, UmiStatus, UmiStr, UmiTagLook, UmiVersion, UmiWorldCx,
     UmiWorldDrawFn,
@@ -444,4 +444,9 @@ pub struct UmiHost {
     /// permission or while the mod is not enabled, `INVALID_ARGUMENT` for
     /// another value. Added in API 1.8.
     pub world_env: extern "C" fn(me: UmiModHandle, dimension: i32) -> UmiStatus,
+    /// Sets the mod's inline glyph set, replacing the one before, or removes
+    /// it when `set` is null. The host copies the images and sequences. Any
+    /// thread; `DENIED` while the mod is not enabled, `INVALID_ARGUMENT` for a
+    /// bad marker, image, glyph or metric. Added in API 1.9.
+    pub glyph_set: extern "C" fn(me: UmiModHandle, set: *const UmiGlyphSet) -> UmiStatus,
 }

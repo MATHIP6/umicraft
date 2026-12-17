@@ -45,6 +45,31 @@
 #define UMI_CHAT_POSITION_ACTION_BAR 2
 
 /**
+ * Most images in one glyph set.
+ */
+#define UMI_GLYPH_MAX_IMAGES 4
+
+/**
+ * Most glyphs in one glyph set.
+ */
+#define UMI_GLYPH_MAX_GLYPHS 16384
+
+/**
+ * Longest sequence, in bytes.
+ */
+#define UMI_GLYPH_MAX_SEQUENCE_BYTES 64
+
+/**
+ * Largest side of a glyph image, in pixels.
+ */
+#define UMI_GLYPH_MAX_IMAGE_SIDE 8192
+
+/**
+ * Most pixel bytes of all the images of a set together (96 MiB).
+ */
+#define UMI_GLYPH_MAX_PIXEL_BYTES (96 << 20)
+
+/**
  * `UmiInput::pointed_kind`: nothing in reach (MCP `MovingObjectType.MISS`).
  */
 #define UMI_POINTED_MISS 0
@@ -1473,6 +1498,94 @@ typedef struct UmiItemLook {
 } UmiItemLook;
 
 /**
+ * One atlas of a glyph set: a grid of square cells counted row by row from
+ * the top left, each glyph in the top left of its cell.
+ */
+typedef struct UmiGlyphImage {
+  /**
+   * `width * height * 4` bytes of straight-alpha RGBA, row by row from the
+   * top.
+   */
+  const uint8_t *rgba;
+  /**
+   * Width in pixels, 1 to 8192.
+   */
+  uint32_t width;
+  /**
+   * Height in pixels, 1 to 8192.
+   */
+  uint32_t height;
+  /**
+   * Side of a cell in pixels, at most the width and the height.
+   */
+  uint32_t cell;
+  /**
+   * Side of a glyph in pixels, 1 to `cell`.
+   */
+  uint32_t glyph;
+} UmiGlyphImage;
+
+/**
+ * A sequence and the cell that draws it.
+ */
+typedef struct UmiGlyph {
+  /**
+   * 1 to `UMI_GLYPH_MAX_SEQUENCE_BYTES` bytes of UTF-8, without control
+   * characters, the marker or a plane 15 character.
+   */
+  struct UmiStr sequence;
+  /**
+   * The cell, the same in every image of the set.
+   */
+  uint32_t cell;
+} UmiGlyph;
+
+/**
+ * What `glyph_set` takes: a marker, the images and glyphs, and the metrics
+ * in text units (the game font's pixels at scale 1).
+ */
+typedef struct UmiGlyphSet {
+  /**
+   * `size_of::<UmiGlyphSet>()`; a later API may grow the struct.
+   */
+  uint32_t size;
+  /**
+   * The character that introduces a glyph: U+E000 to U+F8FF or U+100000 to
+   * U+10FFFD.
+   */
+  uint32_t marker;
+  /**
+   * `image_count` images of the same glyphs at different sizes.
+   */
+  const struct UmiGlyphImage *images;
+  /**
+   * `glyph_count` glyphs.
+   */
+  const struct UmiGlyph *glyphs;
+  /**
+   * 1 to `UMI_GLYPH_MAX_IMAGES`.
+   */
+  uint32_t image_count;
+  /**
+   * 1 to `UMI_GLYPH_MAX_GLYPHS`.
+   */
+  uint32_t glyph_count;
+  /**
+   * Side the glyph is drawn at, `0 < glyph_size <= 64`.
+   */
+  float glyph_size;
+  /**
+   * How far the pen moves past a glyph, `0..=64`.
+   */
+  float advance;
+  /**
+   * Offset of the glyph from the pen position and the top of the line,
+   * each within 16.
+   */
+  float offset[2];
+} UmiGlyphSet;
+
+/**
  * The host function table, append-only (ADR-0087).
  *
  * A mod must check `size` before using a field added in a later minor.
@@ -1924,6 +2037,13 @@ typedef struct UmiHost {
    * another value. Added in API 1.8.
    */
   UmiStatus (*world_env)(UmiModHandle me, int32_t dimension);
+  /**
+   * Sets the mod's inline glyph set, replacing the one before, or removes
+   * it when `set` is null. The host copies the images and sequences. Any
+   * thread; `DENIED` while the mod is not enabled, `INVALID_ARGUMENT` for a
+   * bad marker, image, glyph or metric. Added in API 1.9.
+   */
+  UmiStatus (*glyph_set)(UmiModHandle me, const struct UmiGlyphSet *set);
 } UmiHost;
 
 /**
@@ -2272,8 +2392,9 @@ typedef UmiStatus (*UmiWorldDrawFn)(struct UmiWorldCx *world, void *user);
  * (ADR-0096); 1.4 added the combat facts, world layers and the entity mask
  * (ADR-0097); 1.5 added the `INPUT` event and the input host functions
  * (ADR-0098); 1.6 added the `HANDSHAKE` event (ADR-0109); 1.7 added the entity
- * looks (ADR-0110).
+ * looks (ADR-0110); 1.8 added the screen buttons and the world environment
+ * (ADR-0111); 1.9 added the inline glyphs (ADR-0112).
  */
-#define UMI_API_VERSION (UmiVersion){ .major = 1, .minor = 8 }
+#define UMI_API_VERSION (UmiVersion){ .major = 1, .minor = 9 }
 
 #endif  /* UMICRAFT_H */

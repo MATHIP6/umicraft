@@ -15,6 +15,7 @@
 mod camera;
 mod events;
 mod exports;
+mod glyph;
 mod host;
 mod input;
 mod look;
@@ -34,6 +35,10 @@ pub use events::{
 pub use exports::{
     UmiModApiVersionFn, UmiModInitFn, UmiModShutdownFn, UMI_MOD_API_VERSION_SYMBOL,
     UMI_MOD_INIT_SYMBOL, UMI_MOD_SHUTDOWN_SYMBOL,
+};
+pub use glyph::{
+    UmiGlyph, UmiGlyphImage, UmiGlyphSet, UMI_GLYPH_MAX_GLYPHS, UMI_GLYPH_MAX_IMAGES,
+    UMI_GLYPH_MAX_IMAGE_SIDE, UMI_GLYPH_MAX_PIXEL_BYTES, UMI_GLYPH_MAX_SEQUENCE_BYTES,
 };
 pub use host::{UmiHandlerFn, UmiHost, UmiLevel, UmiMode};
 pub use input::{

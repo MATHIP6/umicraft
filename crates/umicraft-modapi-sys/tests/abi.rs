@@ -49,8 +49,8 @@ fn layouts_are_stable_on_64_bit() {
     }
 
     // 184 in 1.0; appended functions grow it (1.1: 224, 1.2: 272, 1.3: 280, 1.4: 360,
-    // 1.5: 384).
-    assert_eq!((size_of::<UmiHost>(), align_of::<UmiHost>()), (432, 8));
+    // 1.5: 384, 1.8: 432).
+    assert_eq!((size_of::<UmiHost>(), align_of::<UmiHost>()), (440, 8));
     assert_eq!(offset_of!(UmiHost, size), 0);
     assert_eq!(offset_of!(UmiHost, version), 8);
     assert_eq!(offset_of!(UmiHost, log), 16);
@@ -632,7 +632,6 @@ fn a_1_7_host_loads_older_mods_and_a_1_6_host_refuses_1_7_mods() {
 
 #[test]
 fn api_1_8_layouts() {
-    assert_eq!(UMI_API_VERSION, UmiVersion { major: 1, minor: 8 });
     assert_eq!(offset_of!(UmiHost, screen_button), 416);
     assert_eq!(offset_of!(UmiHost, world_env), 424);
     assert_eq!(
@@ -655,5 +654,62 @@ fn a_1_8_host_loads_older_mods_and_a_1_7_host_refuses_1_8_mods() {
     assert!(UMI_API_VERSION.accepts(v(1, 7)));
     assert!(UMI_API_VERSION.accepts(v(1, 8)));
     assert!(!v(1, 7).accepts(v(1, 8)));
-    assert!(!UMI_API_VERSION.accepts(v(1, 9)));
+}
+
+#[test]
+fn api_1_9_layouts() {
+    assert_eq!(UMI_API_VERSION, UmiVersion { major: 1, minor: 9 });
+    assert_eq!(offset_of!(UmiHost, glyph_set), 432);
+    assert_eq!(
+        (size_of::<UmiGlyphImage>(), align_of::<UmiGlyphImage>()),
+        (24, 8)
+    );
+    for (offset, expected) in [
+        (offset_of!(UmiGlyphImage, rgba), 0),
+        (offset_of!(UmiGlyphImage, width), 8),
+        (offset_of!(UmiGlyphImage, height), 12),
+        (offset_of!(UmiGlyphImage, cell), 16),
+        (offset_of!(UmiGlyphImage, glyph), 20),
+    ] {
+        assert_eq!(offset, expected);
+    }
+    assert_eq!((size_of::<UmiGlyph>(), align_of::<UmiGlyph>()), (24, 8));
+    assert_eq!(offset_of!(UmiGlyph, sequence), 0);
+    assert_eq!(offset_of!(UmiGlyph, cell), 16);
+    assert_eq!(
+        (size_of::<UmiGlyphSet>(), align_of::<UmiGlyphSet>()),
+        (48, 8)
+    );
+    for (offset, expected) in [
+        (offset_of!(UmiGlyphSet, size), 0),
+        (offset_of!(UmiGlyphSet, marker), 4),
+        (offset_of!(UmiGlyphSet, images), 8),
+        (offset_of!(UmiGlyphSet, glyphs), 16),
+        (offset_of!(UmiGlyphSet, image_count), 24),
+        (offset_of!(UmiGlyphSet, glyph_count), 28),
+        (offset_of!(UmiGlyphSet, glyph_size), 32),
+        (offset_of!(UmiGlyphSet, advance), 36),
+        (offset_of!(UmiGlyphSet, offset), 40),
+    ] {
+        assert_eq!(offset, expected);
+    }
+    assert_eq!(
+        (
+            UMI_GLYPH_MAX_IMAGES,
+            UMI_GLYPH_MAX_GLYPHS,
+            UMI_GLYPH_MAX_IMAGE_SIDE
+        ),
+        (4, 16_384, 8192)
+    );
+    assert_eq!(UMI_GLYPH_MAX_SEQUENCE_BYTES, 64);
+    assert_eq!(UMI_GLYPH_MAX_PIXEL_BYTES, 96 << 20);
+}
+
+#[test]
+fn a_1_9_host_loads_older_mods_and_a_1_8_host_refuses_1_9_mods() {
+    let v = |major, minor| UmiVersion { major, minor };
+    assert!(UMI_API_VERSION.accepts(v(1, 8)));
+    assert!(UMI_API_VERSION.accepts(v(1, 9)));
+    assert!(!v(1, 8).accepts(v(1, 9)));
+    assert!(!UMI_API_VERSION.accepts(v(1, 10)));
 }
