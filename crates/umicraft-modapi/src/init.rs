@@ -17,8 +17,8 @@ use crate::host::utf8;
 use crate::menu::Card;
 use crate::post::key_too_long;
 use crate::{
-    Camera, Chat, Controller, Hud, Logger, Looks, ModError, Packets, Physics, Placement, PostPass,
-    Screen, Setting, World, WorldCx,
+    Camera, Chat, Controller, Glyphs, Hud, Logger, Looks, ModError, Packets, Physics, Placement,
+    PostPass, Screen, Setting, World, WorldCx,
 };
 
 /// A mod: built once by the host, told when it is shut down.
@@ -92,6 +92,12 @@ impl<'a> InitCx<'a> {
     /// `appearance = true` in `mod.toml`.
     pub fn screen(&self) -> Screen {
         Screen
+    }
+
+    /// A handle for the mod's inline glyph set (API 1.9), usable already
+    /// during `init`.
+    pub fn glyphs(&self) -> Glyphs {
+        Glyphs
     }
 
     /// A handle for pressing the attack and use bindings and turning the look

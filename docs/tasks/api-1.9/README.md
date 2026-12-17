@@ -1,6 +1,6 @@
 # API 1.9: inline glyphs
 
-Status: **in progress** (2026-12-16). Design: ADR-0112.
+Status: **done** (2026-12-16). Design: ADR-0112.
 
 | Phase | What | Status |
 |---|---|---|
@@ -9,7 +9,7 @@ Status: **in progress** (2026-12-16). Design: ADR-0112.
 | 1.9.3 | UI: substitution into plane 15, the font measures a glyph | done |
 | 1.9.4 | Renderer: glyph textures, UI pass and name tags draw glyphs | done |
 | 1.9.5 | Client: sets of the enabled mods reach the font and the renderer | done |
-| 1.9.6 | `umicraft-modapi` `Glyphs` handle, docs, template | |
+| 1.9.6 | `umicraft-modapi` `Glyphs` handle, docs, template | done |
 
 ## Frozen interface
 

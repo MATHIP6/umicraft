@@ -14,11 +14,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use umicraft_modapi::{
     umicraft_mod, Anchor, Block, BodyLook, ButtonPressed, Chat, ChatReceived, ChatSend, Connected,
-    Controller, Depth, Dimension, Disconnected, Frame, GameMode, Handshake, InitCx, InputAction,
-    ItemLook, ItemSlot, KeyPressed, Looks, Mod, ModError, Model, Module, ModuleSpec, ModuleToggled,
-    PacketReceived, PacketSend, Packets, Physics, Placement, PlayerInput, Pointed, PostPass,
-    PostTick, PreTick, Screen, ScreenClosed, ScreenOpened, ScreenSlot, Setting, TagLook, TagSlot,
-    TagState, TagTeams, Target, UseAction, World,
+    Controller, Depth, Dimension, Disconnected, Frame, GameMode, GlyphImage, GlyphSet, Glyphs,
+    Handshake, InitCx, InputAction, ItemLook, ItemSlot, KeyPressed, Looks, Mod, ModError, Model,
+    Module, ModuleSpec, ModuleToggled, PacketReceived, PacketSend, Packets, Physics, Placement,
+    PlayerInput, Pointed, PostPass, PostTick, PreTick, Screen, ScreenClosed, ScreenOpened,
+    ScreenSlot, Setting, TagLook, TagSlot, TagState, TagTeams, Target, UseAction, World,
 };
 use umicraft_modapi_sys::*;
 
@@ -913,6 +913,7 @@ fn host() -> UmiHost {
         look_clear: fake_look_clear,
         screen_button: fake_screen_button,
         world_env: fake_world_env,
+        glyph_set: fake_glyph_set,
     }
 }
 
@@ -1164,6 +1165,38 @@ extern "C" fn fake_screen_button(
 
 extern "C" fn fake_world_env(_me: UmiModHandle, dimension: i32) -> UmiStatus {
     look_call(format!("env {dimension}"))
+}
+
+extern "C" fn fake_glyph_set(_me: UmiModHandle, set: *const UmiGlyphSet) -> UmiStatus {
+    if set.is_null() {
+        return look_call("glyphs none".to_owned());
+    }
+    // SAFETY: the module under test passes a live set, images and glyphs for
+    // the call.
+    let set = unsafe { *set };
+    let images = unsafe { std::slice::from_raw_parts(set.images, set.image_count as usize) };
+    let glyphs = unsafe { std::slice::from_raw_parts(set.glyphs, set.glyph_count as usize) };
+    let sequences: Vec<String> = glyphs
+        .iter()
+        .map(|glyph| {
+            let bytes =
+                unsafe { std::slice::from_raw_parts(glyph.sequence.ptr, glyph.sequence.len) };
+            format!("{}@{}", String::from_utf8_lossy(bytes), glyph.cell)
+        })
+        .collect();
+    look_call(format!(
+        "glyphs size={} marker={:x} images={:?} {} {} {:?} {}",
+        set.size,
+        set.marker,
+        images
+            .iter()
+            .map(|i| (i.width, i.height, i.cell, i.glyph))
+            .collect::<Vec<_>>(),
+        set.glyph_size,
+        set.advance,
+        set.offset,
+        sequences.join(","),
+    ))
 }
 
 extern "C" fn fake_look_clear(_me: UmiModHandle) -> UmiStatus {
@@ -2743,4 +2776,44 @@ fn module_and_button_events_are_viewed() {
         UmiStatus::OK
     );
     assert_eq!(seen(), ["module=radar:true", "button=:reload"]);
+}
+
+#[test]
+fn a_glyph_set_reaches_the_host_and_bad_pixels_do_not() {
+    let _guard = fresh();
+    init_ok();
+    let pixels = vec![0u8; 32 * 16 * 4];
+    let image = GlyphImage {
+        rgba: &pixels,
+        width: 32,
+        height: 16,
+        cell: 16,
+        glyph: 16,
+    };
+    let mut set = GlyphSet {
+        marker: '\u{EEEE}',
+        images: &[image],
+        glyphs: &[("😀", 0), ("👋", 1)],
+        glyph_size: 8.0,
+        advance: 9.0,
+        offset: [0.0, -0.5],
+    };
+    Glyphs.set(&set).unwrap();
+    Glyphs.clear().unwrap();
+    let short = [GlyphImage {
+        rgba: &pixels[4..],
+        ..image
+    }];
+    set.images = &short;
+    assert_eq!(
+        Glyphs.set(&set),
+        Err(ModError::HostRefused(UmiStatus::INVALID_ARGUMENT))
+    );
+    assert_eq!(
+        *LOOK_CALLS.lock().unwrap(),
+        [
+            "glyphs size=48 marker=eeee images=[(32, 16, 16, 16)] 8 9 [0.0, -0.5] 😀@0,👋@1",
+            "glyphs none",
+        ]
+    );
 }

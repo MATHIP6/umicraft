@@ -1,8 +1,8 @@
 # Writing mods for Umicraft
 
 Guide and index of the modding API (ADR-0086, ADR-0087, spec §8). The API is
-version **1.8** (1.0 frozen in F3.9, 1.1 appended in ADR-0094, 1.2 in ADR-0095, 1.3 in
-ADR-0096, 1.4 in ADR-0097, 1.5 in ADR-0098, 1.6 in ADR-0109, 1.7 in ADR-0110, 1.8 in ADR-0111): a
+version **1.9** (1.0 frozen in F3.9, 1.1 appended in ADR-0094, 1.2 in ADR-0095, 1.3 in
+ADR-0096, 1.4 in ADR-0097, 1.5 in ADR-0098, 1.6 in ADR-0109, 1.7 in ADR-0110, 1.8 in ADR-0111, 1.9 in ADR-0112): a
 mod built for 1.y loads on every client offering 1.x with x ≥ y, and nothing a 1.0
 mod uses is ever removed or moved within major 1. API 1.1 added the camera of `FRAME`
 and `world_to_screen`, screen widgets with outlines and segments, entity facts and the
@@ -20,7 +20,8 @@ API 1.6 adds the `HANDSHAKE` event, in which a mod may append a marker to the se
 address of the login handshake. API 1.7 adds entity looks: the size, opacity and model
 an entity is drawn with, its name tag and lines around it, and the items it is drawn
 with. API 1.8 adds buttons in the game menu and the player's inventory, and the world
-environment (the sky, fog and light of another dimension).
+environment (the sky, fog and light of another dimension). API 1.9 adds inline glyphs:
+colour images, such as emoji, that a mod's marker and sequences stand for in any text.
 
 ## What a mod is
 
@@ -60,7 +61,7 @@ Unknown keys are errors, so a typo is reported instead of ignored.
 | `name` | string | required | Display name, not empty. |
 | `version` | string | required | The mod's own semantic version. |
 | `authors` | array of strings | required | Author names (may be empty). |
-| `api_version` | string | required | `major.minor`, e.g. `"1.8"`: the same major as the client and a minor no higher than the client's. (Before 1.0 the minor had to match exactly.) |
+| `api_version` | string | required | `major.minor`, e.g. `"1.9"`: the same major as the client and a minor no higher than the client's. (Before 1.0 the minor had to match exactly.) |
 | `license` | string | none | SPDX expression. |
 | `description` | string | none | One line for the mods menu. |
 | `library` | string | the id | Library file stem under `bin/<os>-<arch>/`; letters, digits, `_`, `-`. |
@@ -152,6 +153,7 @@ dropped and counted, never waited for. Counters feed the F3 profiler.
   items (needs `appearance`, API 1.7).
 - [screen.md](screen.md): buttons in the game menu and the player's inventory, and the
   world environment (API 1.8).
+- [glyphs.md](glyphs.md): inline glyphs, colour images drawn in text (API 1.9).
 - [draw.md](draw.md): world layers, lines, boxes and polygons in the world (API 1.4).
 - [post.md](post.md): WGSL post-process passes over the picture of the world, the scene
   depth and the entity mask.

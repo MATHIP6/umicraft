@@ -11,9 +11,9 @@ version = "0.1.0"
 # Who wrote it, as plain names.
 authors = ["Your name"]
 # The mod API this library was built for. A client of the same major and an
-# equal or newer minor loads it: "1.0" loads on a 1.0, 1.1 or 1.8 client, not on
+# equal or newer minor loads it: "1.0" loads on a 1.0, 1.1 or 1.9 client, not on
 # a 2.0 client or on a 1.0 client when you wrote "1.1".
-api_version = "1.8"
+api_version = "1.9"
 # Optional: an SPDX license expression.
 license = "MIT"
 # Optional: one line shown in the mods menu.

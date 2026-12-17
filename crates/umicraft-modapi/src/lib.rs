@@ -85,6 +85,7 @@ mod draw3d;
 mod error;
 mod event;
 mod ffi;
+mod glyphs;
 mod host;
 mod hud;
 mod init;
@@ -112,6 +113,7 @@ pub use event::{
     Frame, Handshake, KeyPressed, ModuleToggled, PacketReceived, PacketSend, PlayerInput, PostTick,
     PreRender, PreTick, ScreenClosed, ScreenOpened,
 };
+pub use glyphs::{GlyphImage, GlyphSet, Glyphs};
 pub use hud::{Anchor, Hud, Placement};
 pub use init::{InitCx, Mod};
 pub use input::{Controller, InputAction, Pointed, UseAction, MAX_PRESSES};
