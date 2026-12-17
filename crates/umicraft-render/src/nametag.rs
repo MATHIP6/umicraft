@@ -42,6 +42,9 @@ enum TagDrawKind {
     /// Inline glyphs of image `image` of set `set` (ADR-0112), where the tag
     /// is not behind the scene.
     Inline { set: u8, image: u8 },
+    /// The client texture `key` (a frame, ADR-0113), with the depth test
+    /// where `tested`.
+    Texture { key: u64, tested: bool },
 }
 
 /// One draw: a vertex range of the shared buffer and the tag it belongs to.
@@ -54,8 +57,10 @@ struct TagDraw {
 /// The depth-tested pipelines and the buffers of the tags of the frame.
 pub(crate) struct NametagRenderer {
     pipeline: wgpu::RenderPipeline,
-    /// The depth-tested pipeline over an inline glyph image.
+    /// The depth-tested pipeline over an inline glyph image or a texture.
     inline_pipeline: wgpu::RenderPipeline,
+    /// The same without the depth test, for textures drawn with the box.
+    image_always_pipeline: wgpu::RenderPipeline,
     scratch: UiPass,
     vertices: GrowBuffer,
     /// One depth per tag, read per instance.
@@ -70,11 +75,12 @@ pub(crate) struct NametagRenderer {
 }
 
 /// A pipeline that draws flat quads at the depth of their tag, tested against
-/// the scene, from `shader`'s `vs_tag` and `fs_main`.
+/// the scene with `compare`, from `shader`'s `vs_tag` and `fs_main`.
 fn tag_pipeline(
     device: &wgpu::Device,
     (shader, layout, label): (&wgpu::ShaderModule, &wgpu::BindGroupLayout, &str),
     format: wgpu::TextureFormat,
+    compare: wgpu::CompareFunction,
 ) -> wgpu::RenderPipeline {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
@@ -110,7 +116,7 @@ fn tag_pipeline(
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            depth_compare: Some(compare),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
@@ -140,11 +146,23 @@ impl NametagRenderer {
         format: wgpu::TextureFormat,
     ) -> Self {
         Self {
-            pipeline: tag_pipeline(device, (font.0, font.1, "nametag pipeline"), format),
+            pipeline: tag_pipeline(
+                device,
+                (font.0, font.1, "nametag pipeline"),
+                format,
+                wgpu::CompareFunction::LessEqual,
+            ),
             inline_pipeline: tag_pipeline(
                 device,
                 (gui.0, gui.1, "nametag inline glyph pipeline"),
                 format,
+                wgpu::CompareFunction::LessEqual,
+            ),
+            image_always_pipeline: tag_pipeline(
+                device,
+                (gui.0, gui.1, "nametag image pipeline"),
+                format,
+                wgpu::CompareFunction::Always,
             ),
             scratch: UiPass::new(1, 1),
             vertices: GrowBuffer::default(),
@@ -216,6 +234,10 @@ impl NametagRenderer {
                     TagDrawKind::Inline { set, image }
                 }
                 UiBatchKind::Inline { .. } => continue,
+                UiBatchKind::Texture { key } => TagDrawKind::Texture {
+                    key,
+                    tested: font == TagDrawKind::Tested,
+                },
                 _ => font,
             };
             let first = base + batch.first;
@@ -228,14 +250,18 @@ impl NametagRenderer {
     }
 
     /// Draws the tags: `always` with the overlay pipeline, `tested` with the
-    /// depth-tested one, both over the UI font atlas, and their inline glyphs
-    /// over the images of `inline` (by set, then image).
+    /// depth-tested one, both over the UI font atlas, their inline glyphs
+    /// over the images of `inline` (by set, then image) and their textures
+    /// over `textures` (by key).
     pub(crate) fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         overlay_pipeline: &wgpu::RenderPipeline,
         font_bind_group: &wgpu::BindGroup,
-        inline: &[Vec<Option<wgpu::BindGroup>>],
+        (inline, textures): (
+            &[Vec<Option<wgpu::BindGroup>>],
+            &std::collections::HashMap<u64, wgpu::BindGroup>,
+        ),
     ) {
         let (true, Some(vertices), Some(depths)) =
             (self.active, self.vertices.get(), self.depths.get())
@@ -265,6 +291,18 @@ impl NametagRenderer {
                         continue;
                     };
                     pass.set_pipeline(&self.inline_pipeline);
+                    pass.set_bind_group(0, group, &[]);
+                    draw.tag..draw.tag + 1
+                }
+                TagDrawKind::Texture { key, tested } => {
+                    let Some(group) = textures.get(&key) else {
+                        continue;
+                    };
+                    pass.set_pipeline(if tested {
+                        &self.inline_pipeline
+                    } else {
+                        &self.image_always_pipeline
+                    });
                     pass.set_bind_group(0, group, &[]);
                     draw.tag..draw.tag + 1
                 }

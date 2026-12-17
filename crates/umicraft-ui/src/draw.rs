@@ -273,6 +273,19 @@ pub enum DrawCommand {
         /// Destination rectangle in physical pixels.
         dst: Rect,
     },
+    /// Draw a sub-region of the RGBA texture the client registered with the
+    /// renderer under `key` (a name tag frame, API 1.10). Nothing is drawn
+    /// while no texture has that key.
+    Texture {
+        /// Opaque texture key chosen by the client.
+        key: u64,
+        /// Source UV rectangle in the texture.
+        src: [f32; 4],
+        /// Destination rectangle in physical pixels.
+        dst: Rect,
+        /// Tint colour multiplied with the texel (white = unmodified).
+        color: Color,
+    },
     /// Draw the item icon registered under `key` into `dst`.
     ///
     /// `key` is an opaque, client-chosen identifier that the renderer maps to
@@ -472,6 +485,18 @@ impl DrawList {
     pub fn image(&mut self, src: [f32; 4], dst: Rect, color: Color) {
         let color = self.faded(color);
         self.commands.push(DrawCommand::Image { src, dst, color });
+    }
+
+    /// Appends a sub-region of the client texture `key` (see
+    /// [`DrawCommand::Texture`]), tinted by `color`.
+    pub fn texture(&mut self, key: u64, src: [f32; 4], dst: Rect, color: Color) {
+        let color = self.faded(color);
+        self.commands.push(DrawCommand::Texture {
+            key,
+            src,
+            dst,
+            color,
+        });
     }
 
     /// Appends a textured rectangle drawn with the inverting blend of the

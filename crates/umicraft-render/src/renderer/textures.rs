@@ -258,15 +258,60 @@ impl Renderer {
         self.inline_bind_groups = groups;
     }
 
+    /// Keeps the client textures [`UiBatchKind::Texture`] names to exactly
+    /// `textures`, `(key, width, height, rgba)`: a key already uploaded is
+    /// kept as it is, a new one uploaded, one no longer listed dropped. An
+    /// image larger than the device allows or whose bytes are not `width *
+    /// height * 4` is skipped.
+    ///
+    /// [`UiBatchKind::Texture`]: crate::ui_pass::UiBatchKind::Texture
+    pub fn set_ui_textures(&mut self, textures: &[(u64, u32, u32, &[u8])]) {
+        let max = self.device.limits().max_texture_dimension_2d;
+        self.ui_textures
+            .retain(|key, _| textures.iter().any(|texture| texture.0 == *key));
+        for &(key, width, height, rgba) in textures {
+            let fits = (1..=max).contains(&width)
+                && (1..=max).contains(&height)
+                && rgba.len() == width as usize * height as usize * 4;
+            if fits && !self.ui_textures.contains_key(&key) {
+                let group =
+                    self.upload_rgba(("ui texture", &self.font_sampler), width, height, rgba);
+                self.ui_textures.insert(key, group);
+            }
+        }
+    }
+
+    /// Whether the client texture `key` is uploaded.
+    #[must_use]
+    pub fn has_ui_texture(&self, key: u64) -> bool {
+        self.ui_textures.contains_key(&key)
+    }
+
     /// One RGBA image of a glyph set and its linearly sampled binding.
     fn upload_inline_image(&self, width: u32, height: u32, rgba: &[u8]) -> wgpu::BindGroup {
+        self.upload_rgba(
+            ("inline glyph image", &self.brand_sampler),
+            width,
+            height,
+            rgba,
+        )
+    }
+
+    /// An RGBA texture and its binding on the GUI overlay layout.
+    fn upload_rgba(
+        &self,
+        (label, sampler): (&str, &wgpu::Sampler),
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> wgpu::BindGroup {
         let size = wgpu::Extent3d {
             width,
             height,
             depth_or_array_layers: 1,
         };
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("inline glyph image"),
+            label: Some(label),
             size,
             mip_level_count: 1,
             sample_count: 1,
@@ -291,12 +336,7 @@ impl Renderer {
             size,
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        create_font_bind_group(
-            &self.device,
-            &self.gui_overlay_layout,
-            &self.brand_sampler,
-            &view,
-        )
+        create_font_bind_group(&self.device, &self.gui_overlay_layout, sampler, &view)
     }
 
     /// The largest width or height of a 2D texture on this device, for the

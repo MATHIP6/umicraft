@@ -515,6 +515,7 @@ impl Renderer {
             icon_entity_bind_group,
             icon_gui_bind_group,
             inline_bind_groups: Vec::new(),
+            ui_textures: std::collections::HashMap::new(),
             glint,
             world_glint,
             icon_mesh: ItemMesh::default(),

@@ -119,7 +119,7 @@ impl Renderer {
                 &mut pass,
                 &self.overlay_pipeline,
                 &self.ui_bind_group,
-                &self.inline_bind_groups,
+                (&self.inline_bind_groups, &self.ui_textures),
             );
         }
 
@@ -262,7 +262,7 @@ impl Renderer {
                 &mut pass,
                 &self.overlay_pipeline,
                 &self.ui_bind_group,
-                &self.inline_bind_groups,
+                (&self.inline_bind_groups, &self.ui_textures),
             );
             pass
         } else if blur {
@@ -460,6 +460,13 @@ impl Renderer {
                             .and_then(|images| images.get(usize::from(image)))
                             .and_then(Option::as_ref)
                         else {
+                            continue;
+                        };
+                        pass.set_pipeline(&self.gui_overlay_pipeline);
+                        pass.set_bind_group(0, group, &[]);
+                    }
+                    UiBatchKind::Texture { key } => {
+                        let Some(group) = self.ui_textures.get(&key) else {
                             continue;
                         };
                         pass.set_pipeline(&self.gui_overlay_pipeline);

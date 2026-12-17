@@ -52,7 +52,18 @@ fn red_box() -> DrawList {
 /// Renders the wall and one tag whose anchor is at `z`; true if the middle of
 /// the frame is red.
 fn is_red(z: f32, always: DrawList, tested: DrawList) -> bool {
+    is_red_with(z, always, tested, |_| {})
+}
+
+/// [`is_red`], with `prepare` run on the renderer first.
+fn is_red_with(
+    z: f32,
+    always: DrawList,
+    tested: DrawList,
+    prepare: impl FnOnce(&mut Renderer),
+) -> bool {
     let mut renderer = Renderer::new_offscreen(WIDTH, HEIGHT).expect("offscreen renderer");
+    prepare(&mut renderer);
     renderer.upload_mesh(ChunkPos::new(0, -1), &wall());
     let mut camera = Camera::new(Vec3::new(8.0, 80.0, 0.0), 0.0, 0.0);
     camera.set_aspect(WIDTH, HEIGHT);
@@ -151,4 +162,39 @@ fn a_tag_behind_a_wall_is_not_blurred_by_the_motion_blur() {
             "{version:?}: nothing smears out of the box"
         );
     }
+}
+
+/// A white 2×1 texture tinted red, drawn over the middle of the frame.
+fn red_texture(key: u64) -> DrawList {
+    let mut list = DrawList::new();
+    list.texture(
+        key,
+        [0.0, 0.0, 1.0, 1.0],
+        Rect::new(54.0, 38.0, 20.0, 20.0),
+        RED,
+    );
+    list
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_texture_of_a_tag_is_drawn_through_terrain_in_the_always_part_only() {
+    let white = [255u8; 2 * 4];
+    let upload = |renderer: &mut Renderer| renderer.set_ui_textures(&[(5, 2, 1, &white[..])]);
+    assert!(
+        is_red_with(-10.0, red_texture(5), DrawList::new(), upload),
+        "always, behind the wall"
+    );
+    assert!(
+        !is_red_with(-10.0, DrawList::new(), red_texture(5), upload),
+        "tested, behind the wall"
+    );
+    assert!(
+        is_red_with(-3.0, DrawList::new(), red_texture(5), upload),
+        "tested, in front of the wall"
+    );
+    assert!(
+        !is_red_with(-10.0, red_texture(6), DrawList::new(), upload),
+        "an unknown key draws nothing"
+    );
 }

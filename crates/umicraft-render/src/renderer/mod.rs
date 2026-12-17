@@ -397,6 +397,9 @@ pub struct Renderer {
     /// linearly from the GUI overlay pipeline; `None` for an image that could
     /// not be uploaded.
     inline_bind_groups: Vec<Vec<Option<wgpu::BindGroup>>>,
+    /// The client's RGBA textures by key (name tag frames, ADR-0113), sampled
+    /// without filtering.
+    ui_textures: std::collections::HashMap<u64, wgpu::BindGroup>,
     /// The enchantment glint drawn over glinting icons.
     glint: GlintPass,
     /// The glint over world and hand item meshes.

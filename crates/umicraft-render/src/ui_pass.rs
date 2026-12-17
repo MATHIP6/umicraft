@@ -213,6 +213,12 @@ pub enum UiBatchKind {
         /// The image of the set, `0..4`.
         image: u8,
     },
+    /// The same pipeline as [`UiBatchKind::Gui`], bound to the client texture
+    /// `key` (a name tag frame, ADR-0113). Skipped while no texture has it.
+    Texture {
+        /// The key the client gave the texture.
+        key: u64,
+    },
 }
 
 /// One contiguous run of vertices drawn with the same pipeline.
@@ -464,6 +470,19 @@ impl UiPass {
                 DrawCommand::Image { src, dst, color } => {
                     self.flush_batch_if_needed(
                         UiBatchKind::Gui,
+                        &mut current_kind,
+                        &mut batch_start,
+                    );
+                    self.push_image(*src, *dst, *color);
+                }
+                DrawCommand::Texture {
+                    key,
+                    src,
+                    dst,
+                    color,
+                } => {
+                    self.flush_batch_if_needed(
+                        UiBatchKind::Texture { key: *key },
                         &mut current_kind,
                         &mut batch_start,
                     );
@@ -1427,6 +1446,34 @@ mod tests {
             (actual[0] - expected[0]).abs() < 1e-5 && (actual[1] - expected[1]).abs() < 1e-5,
             "expected {expected:?}, got {actual:?}"
         );
+    }
+
+    #[test]
+    fn a_texture_command_gets_its_own_batch_per_key() {
+        let font = FontAtlas::fallback();
+        let mut list = DrawList::new();
+        let dst = Rect::new(10.0, 10.0, 8.0, 8.0);
+        list.rect(dst, [0.0, 0.0, 0.0, 0.5]);
+        list.texture(7, [0.0, 0.0, 0.5, 1.0], dst, [1.0, 0.0, 0.0, 1.0]);
+        list.texture(7, [0.5, 0.0, 1.0, 1.0], dst, [1.0; 4]);
+        list.texture(8, [0.0, 0.0, 1.0, 1.0], dst, [1.0; 4]);
+        let mut pass = UiPass::new(200, 100);
+        pass.rebuild(&list, &font);
+        let kinds: Vec<(UiBatchKind, u32)> = pass
+            .batches()
+            .iter()
+            .map(|batch| (batch.kind, batch.count))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (UiBatchKind::Font, 6),
+                (UiBatchKind::Texture { key: 7 }, 12),
+                (UiBatchKind::Texture { key: 8 }, 6),
+            ]
+        );
+        let first = &pass.vertices()[pass.batches()[1].first as usize];
+        assert_eq!(first.color, [1.0, 0.0, 0.0, 1.0]);
     }
 
     #[test]
