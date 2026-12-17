@@ -33,6 +33,8 @@ pub(in crate::window) struct Assets {
     pub(in crate::window) ui_atlas: Option<Arc<FontAtlas>>,
     /// Which font `ui_atlas` was built for, so a theme or scale change swaps it.
     pub(in crate::window) font_choice: FontChoice,
+    /// The external mods' inline glyph sets given to `ui_atlas` (API 1.9).
+    pub(in crate::window) glyph_sync: crate::window::glyph_sync::GlyphSync,
     /// The brand atlas the renderer accepted; `None` keeps the classic
     /// title screen (ADR-0056).
     pub(in crate::window) brand_atlas: Option<FontAtlas>,

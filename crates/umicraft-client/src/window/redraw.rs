@@ -305,6 +305,7 @@ impl App {
         // The camera is final: the external mods see it in `Frame` and draw
         // their widgets with it, before the HUD is built.
         self.publish_frame((width, height), now);
+        self.sync_glyph_sets();
         // The dials first, so the icon keys of this frame name the frames the
         // block array shows.
         self.advance_dials(Duration::from_secs_f32(elapsed), environment);

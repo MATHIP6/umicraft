@@ -60,6 +60,7 @@ mod creative_window;
 mod death;
 mod debug_chords;
 mod font_sync;
+mod glyph_sync;
 mod handler;
 mod hotbar_scroll;
 mod inventory_control;

@@ -380,6 +380,7 @@ impl App {
                 leaf_layers: Vec::new(),
                 ui_atlas: None,
                 font_choice: FontChoice::Game,
+                glyph_sync: Default::default(),
                 brand_atlas: None,
                 gui_atlas: None,
                 items: None,
