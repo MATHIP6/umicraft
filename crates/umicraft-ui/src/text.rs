@@ -55,9 +55,13 @@
 //!
 //! All text indices in this module are `char` indices, never byte offsets.
 
+use std::borrow::Cow;
+use std::sync::Arc;
+
 use thiserror::Error;
 
 use crate::font_grid::{GRID_CELLS, GRID_CHARS};
+use crate::inline_glyphs::{is_internal, InlineGlyphs, InlineHandle};
 
 /// One glyph in a [`FontAtlas`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -101,6 +105,8 @@ pub struct FontAtlas {
     /// Where the Unicode glyphs start in `glyphs`: they follow the grid
     /// glyphs, sorted by character, so that a lookup can bisect them.
     unicode_from: usize,
+    /// The inline glyph sets (ADR-0112), shared by every copy of the atlas.
+    inline: InlineHandle,
 }
 
 /// Atlas width of the built-in 3×5 font.
@@ -267,6 +273,7 @@ impl FontAtlas {
             glyphs,
             line_height,
             white_uv,
+            inline: InlineHandle::default(),
         }
     }
 
@@ -590,6 +597,7 @@ impl FontAtlas {
             line_height: self.line_height,
             white_uv,
             unicode_from,
+            inline: self.inline.clone(),
         }
     }
 
@@ -600,7 +608,8 @@ impl FontAtlas {
     /// atlas. This is the same policy [`Self::advance`] uses for measurement.
     #[must_use]
     pub fn glyph_or_fallback(&self, character: char) -> Option<&Glyph> {
-        if character.is_control() {
+        // An inline glyph is drawn from its set's image, never from the font.
+        if character.is_control() || is_internal(character) {
             return None;
         }
         if let Some(glyph) = self.glyph(character) {
@@ -623,6 +632,9 @@ impl FontAtlas {
     /// glyph adds one unit on top of it.
     #[must_use]
     pub fn pen_advance(&self, character: char) -> f32 {
+        if is_internal(character) {
+            return self.inline_advance(character);
+        }
         self.glyph_or_fallback(character)
             .map_or(0.0, |glyph| glyph.pen.trunc())
     }
@@ -649,6 +661,7 @@ impl FontAtlas {
             return 0.0;
         }
 
+        let text = self.substitute(text);
         let mut line = 0.0f32;
         let mut widest = 0.0f32;
         for character in text.chars() {
@@ -744,8 +757,42 @@ impl FontAtlas {
 
     /// The unscaled advance of `character`, shared by the measuring methods.
     fn advance_unscaled(&self, character: char) -> f32 {
+        if is_internal(character) {
+            return self.inline_advance(character);
+        }
         self.glyph_or_fallback(character)
             .map_or(0.0, |glyph| glyph.advance)
+    }
+
+    /// The advance of an internal character: its set's, `0.0` when no set
+    /// has it.
+    fn inline_advance(&self, character: char) -> f32 {
+        self.inline
+            .get()
+            .locate(character)
+            .map_or(0.0, |glyph| glyph.set.advance)
+    }
+
+    /// The inline glyph sets this atlas draws (ADR-0112).
+    #[must_use]
+    pub fn inline_glyphs(&self) -> Arc<InlineGlyphs> {
+        self.inline.get()
+    }
+
+    /// Replaces the inline glyph sets of this atlas and of every copy of it.
+    pub fn set_inline_glyphs(&self, glyphs: InlineGlyphs) {
+        self.inline.set(glyphs);
+    }
+
+    /// `text` with each inline glyph as one internal character
+    /// ([`InlineGlyphs::substitute`]): what the per-character methods of this
+    /// atlas, and of the code that lays text out with them, expect.
+    #[must_use]
+    pub fn substitute<'t>(&self, text: &'t str) -> Cow<'t, str> {
+        match self.inline.get().substitute(text) {
+            Cow::Borrowed(_) => Cow::Borrowed(text),
+            Cow::Owned(owned) => Cow::Owned(owned),
+        }
     }
 }
 

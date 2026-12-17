@@ -166,6 +166,7 @@ pub fn button_label(text: &str) -> (String, Option<Color>) {
 /// Bold glyphs count one unit more, as drawn.
 #[must_use]
 pub fn wrap_legacy(font: &FontAtlas, text: &str, max_width: f32) -> Vec<String> {
+    let text = font.substitute(text);
     let mut wrapper = Wrapper::new(font, max_width);
     let mut chars = text.chars();
     while let Some(character) = chars.next() {

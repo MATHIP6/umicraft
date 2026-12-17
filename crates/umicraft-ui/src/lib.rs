@@ -43,6 +43,7 @@ pub mod game_menu;
 pub mod geom;
 pub mod icons;
 pub mod id;
+pub mod inline_glyphs;
 pub mod input;
 pub mod legacy_text;
 pub mod menus;
@@ -58,6 +59,7 @@ pub use context::{Ui, UiOutput, UiResponse};
 pub use draw::{Color, DrawCommand, DrawList, FontFace, SpriteSheet, TextStyle};
 pub use geom::{Axis, Insets, Layout, Rect, ScrollArea};
 pub use id::WidgetId;
+pub use inline_glyphs::{InlineGlyphs, InlineImage, InlineSet};
 pub use input::{InputEvent, Key, Modifiers, PointerButton, UiInput};
 pub use screens::{
     gui_scale, gui_scale_option, set_gui_scale_option, ScaledResolution, ScreenKind, ScreenLayout,

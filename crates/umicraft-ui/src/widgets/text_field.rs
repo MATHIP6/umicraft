@@ -650,7 +650,7 @@ fn draw_shadowed(
     ui.draw().text(
         [at[0] + scale, at[1] + scale],
         text,
-        TextStyle::new(scale, shadow),
+        TextStyle::new(scale, shadow).with_shadow(true),
     );
     ui.draw().text(at, text, TextStyle::new(scale, color));
 }

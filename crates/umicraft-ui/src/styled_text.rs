@@ -62,7 +62,11 @@ impl StyledRun {
 /// glyph they replace, so the result does not depend on the tick.
 #[must_use]
 pub fn styled_width(font: &FontAtlas, runs: &[StyledRun], scale: f32) -> f32 {
-    runs.iter().map(|run| run_width(font, run)).sum::<f32>() * scale
+    substituted(font, runs)
+        .iter()
+        .map(|run| run_width(font, run))
+        .sum::<f32>()
+        * scale
 }
 
 /// Draws `runs` starting at `at` (top-left, in pixels) and returns the advance.
@@ -91,10 +95,30 @@ pub fn draw_styled(
     shadow: bool,
     tick: u32,
 ) -> f32 {
+    let runs = substituted(font, runs);
     if shadow {
-        draw_pass(list, font, at, runs, scale, Pass::Shadow, tick);
+        draw_pass(list, font, at, &runs, scale, Pass::Shadow, tick);
     }
-    draw_pass(list, font, at, runs, scale, Pass::Text, tick)
+    draw_pass(list, font, at, &runs, scale, Pass::Text, tick)
+}
+
+/// `runs` with each inline glyph as one character ([`FontAtlas::substitute`]),
+/// borrowed when none has one.
+fn substituted<'r>(font: &FontAtlas, runs: &'r [StyledRun]) -> Cow<'r, [StyledRun]> {
+    if runs
+        .iter()
+        .all(|run| matches!(font.substitute(&run.text), Cow::Borrowed(_)))
+    {
+        return Cow::Borrowed(runs);
+    }
+    Cow::Owned(
+        runs.iter()
+            .map(|run| StyledRun {
+                text: font.substitute(&run.text).into_owned(),
+                ..run.clone()
+            })
+            .collect(),
+    )
 }
 
 /// Which of the two passes of `drawStringWithShadow` is drawn.
@@ -163,8 +187,10 @@ fn draw_run(
     } else {
         Cow::Borrowed(&run.text)
     };
-    let style = TextStyle::new(scale, color).with_italic(run.italic);
     let shadow = pass == Pass::Shadow;
+    let style = TextStyle::new(scale, color)
+        .with_italic(run.italic)
+        .with_shadow(shadow);
     // The glyphs of the shadow are one unit down and right, except the
     // Unicode ones, which `renderStringAtPos` pulls back onto the glyph.
     let shifted = if shadow {

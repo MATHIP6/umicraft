@@ -105,6 +105,10 @@ pub struct TextStyle {
     /// style of `FontRenderer.renderChar` does: the top edge moves right
     /// and the bottom edge left by `scale` pixels.
     pub italic: bool,
+    /// The run is the shadow of another (`drawStringWithShadow`): inline
+    /// glyphs (ADR-0112) take their place but are not drawn, as they have no
+    /// shadow.
+    pub shadow: bool,
 }
 
 impl TextStyle {
@@ -117,7 +121,15 @@ impl TextStyle {
             rotation: 0.0,
             face: FontFace::Game,
             italic: false,
+            shadow: false,
         }
+    }
+
+    /// The same style marked as the shadow of another run when `shadow`.
+    #[must_use]
+    pub const fn with_shadow(mut self, shadow: bool) -> Self {
+        self.shadow = shadow;
+        self
     }
 
     /// The same style sheared like vanilla italic text when `italic`.

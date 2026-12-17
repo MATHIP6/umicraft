@@ -694,7 +694,7 @@ fn draw_text(
         list.text(
             [at[0] + unit, at[1] + unit],
             text,
-            TextStyle::new(unit, shadow),
+            TextStyle::new(unit, shadow).with_shadow(true),
         );
     }
     list.text(at, text, TextStyle::new(unit, ink));

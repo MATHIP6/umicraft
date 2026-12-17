@@ -50,8 +50,10 @@ plane 15 (U+F0000 + n, private use and not accepted as a marker or in a
 sequence), which the game font measures with the set's advance and the UI pass
 draws from the set's image. Every width, wrap, caret position and centring
 computed character by character therefore counts a glyph as one character, and
-none of that code changes. Plane 15 characters that come in text are dropped
-while a set is in use, so a server cannot draw a glyph without the marker.
+none of that code changes. Substituting is idempotent, so text is substituted
+where it is measured and again where it is drawn. A plane 15 character that
+comes in text is drawn as the glyph it stands for: it shows nothing the marker
+could not.
 
 ### Rules
 
