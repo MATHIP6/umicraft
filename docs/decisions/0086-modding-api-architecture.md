@@ -185,3 +185,6 @@ screens, ECS components.
   replace the achievements and statistics buttons of the game menu and add buttons to
   the player's inventory; a click reaches that mod only. `appearance` also gates the
   world environment override (the sky, fog and light of another dimension).
+- **2026-12-16, inline glyphs (ADR-0112).** Any mod may give the text renderer a set
+  of colour glyphs drawn where text holds the mod's private-use marker followed by
+  one of its sequences. No permission: only how marked text is drawn changes.

@@ -123,3 +123,7 @@ crates may use `unsafe`.
 - **2026-12-15 — 1.8 (ADR-0111).** Two host functions appended after `look_clear`
   (`screen_button`, `world_env`). A screen button's click reuses event 15
   (`BUTTON_PRESSED`) with module `@screen`. Only the `UmiHost` size assertion changed.
+- **2026-12-16 — 1.9 (ADR-0112).** One host function appended after `world_env`
+  (`glyph_set`) and the new `UmiGlyphImage`, `UmiGlyph` and `UmiGlyphSet`; the last
+  starts with its own `size`, like the look structs. Only the `UmiHost` size assertion
+  changed.
