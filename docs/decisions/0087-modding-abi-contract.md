@@ -127,3 +127,8 @@ crates may use `unsafe`.
   (`glyph_set`) and the new `UmiGlyphImage`, `UmiGlyph` and `UmiGlyphSet`; the last
   starts with its own `size`, like the look structs. Only the `UmiHost` size assertion
   changed.
+- **2026-12-16 — 1.10 (ADR-0113).** One host function appended after `glyph_set`
+  (`tag_frames`) and the new `UmiTagFrame`. `UmiTagLook` grows by two fields at its
+  end (`frame_image`, `frame_flags`), from 88 to 96 bytes: the host reads them only
+  from a struct whose `size` covers them and still takes the 1.7 size. Besides the
+  `UmiHost` size assertion, the first look struct read at two sizes.

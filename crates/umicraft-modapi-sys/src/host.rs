@@ -8,8 +8,8 @@ use crate::{
     UmiBodyLook, UmiBytes, UmiCameraCx, UmiCameraFn, UmiCommandFn, UmiEntity, UmiEntityVisitFn,
     UmiEventHeader, UmiEventId, UmiGlyphSet, UmiHudCx, UmiHudDrawFn, UmiHudPlacement, UmiItemLook,
     UmiLookTarget, UmiModHandle, UmiModuleDef, UmiPhysicsCx, UmiPhysicsFn, UmiServiceMode,
-    UmiSettingDef, UmiSettingValue, UmiStatus, UmiStr, UmiTagLook, UmiVersion, UmiWorldCx,
-    UmiWorldDrawFn,
+    UmiSettingDef, UmiSettingValue, UmiStatus, UmiStr, UmiTagFrame, UmiTagLook, UmiVersion,
+    UmiWorldCx, UmiWorldDrawFn,
 };
 
 /// How a handler takes part in an event.
@@ -450,4 +450,12 @@ pub struct UmiHost {
     /// `INVALID_ARGUMENT` for a bad marker, image, glyph or metric. Added in
     /// API 1.9.
     pub glyph_set: extern "C" fn(me: UmiModHandle, set: *const UmiGlyphSet) -> UmiStatus,
+    /// Sets the mod's name tag frames, replacing the ones before; `count` 0
+    /// removes them. `frames` points to `count` frames, at most
+    /// `UMI_TAG_FRAMES_MAX`; the host copies them. A tag look names one with
+    /// `frame_image`. Any thread, also during `init`; `DENIED` once the mod has
+    /// failed, `INVALID_ARGUMENT` for a bad count, size, cut, scale or anchor.
+    /// Added in API 1.10.
+    pub tag_frames:
+        extern "C" fn(me: UmiModHandle, frames: *const UmiTagFrame, count: u32) -> UmiStatus,
 }

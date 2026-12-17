@@ -192,6 +192,28 @@
 #define UMI_TAG_TEAMS_HIDE_OWN 3
 
 /**
+ * `size` of a 1.7 to 1.9 [`UmiTagLook`], without `frame_image` and
+ * `frame_flags`; the host still takes it.
+ */
+#define UMI_TAG_LOOK_SIZE_1_7 88
+
+/**
+ * `frame_flags`: the tint cycles through the hues instead of using
+ * `frame_color`'s RGB.
+ */
+#define UMI_TAG_FRAME_CHROMATIC 1
+
+/**
+ * Most frames a mod gives `tag_frames`.
+ */
+#define UMI_TAG_FRAMES_MAX 8
+
+/**
+ * Largest side of a frame image, in pixels.
+ */
+#define UMI_TAG_FRAME_MAX_SIDE 512
+
+/**
  * `look_item` slot: the held item.
  */
 #define UMI_LOOK_SLOT_HELD 0
@@ -1473,6 +1495,16 @@ typedef struct UmiTagLook {
    * While the local player points at the entity.
    */
   struct UmiTagState pointed;
+  /**
+   * 0 for none, `n` for the mod's frame `n - 1` given by `tag_frames`,
+   * drawn instead of the one-pixel frame and tinted by `frame_color`.
+   * Read only from a struct whose `size` covers it. Added in API 1.10.
+   */
+  uint32_t frame_image;
+  /**
+   * `UMI_TAG_FRAME_*` bits. Added in API 1.10.
+   */
+  uint32_t frame_flags;
 } UmiTagLook;
 
 /**
@@ -1584,6 +1616,52 @@ typedef struct UmiGlyphSet {
    */
   float offset[2];
 } UmiGlyphSet;
+
+/**
+ * A frame drawn around name tags (API 1.10, ADR-0113): an image cut into a
+ * left and a right column and the centre between them, a top band and the
+ * bottom below it. The left pieces follow the left edge of the tag's box,
+ * the right pieces its right edge, the centre pieces stay centred; the top
+ * pieces follow the top edge and the bottom ones the bottom edge.
+ */
+typedef struct UmiTagFrame {
+  /**
+   * `width * height * 4` bytes of straight-alpha RGBA, row by row from the
+   * top, read during the call.
+   */
+  const uint8_t *rgba;
+  /**
+   * Width in pixels, 1 to 512.
+   */
+  uint32_t width;
+  /**
+   * Height in pixels, 1 to 512.
+   */
+  uint32_t height;
+  /**
+   * Width of the left column.
+   */
+  uint32_t left;
+  /**
+   * Width of the right column; `left + right <= width`.
+   */
+  uint32_t right;
+  /**
+   * Height of the top band, at most `height`; the bottom band is the rest.
+   */
+  uint32_t top;
+  /**
+   * Tag units (the font's pixels at the tag's scale) per image pixel, in
+   * `(0, 4]`.
+   */
+  float scale;
+  /**
+   * In image pixels, each finite and within 1024: the column laid on the
+   * box's left edge, the row laid on its top edge, the column laid on its
+   * right edge, the row laid on its bottom edge.
+   */
+  float anchor[4];
+} UmiTagFrame;
 
 /**
  * The host function table, append-only (ADR-0087).
@@ -2045,6 +2123,15 @@ typedef struct UmiHost {
    * API 1.9.
    */
   UmiStatus (*glyph_set)(UmiModHandle me, const struct UmiGlyphSet *set);
+  /**
+   * Sets the mod's name tag frames, replacing the ones before; `count` 0
+   * removes them. `frames` points to `count` frames, at most
+   * `UMI_TAG_FRAMES_MAX`; the host copies them. A tag look names one with
+   * `frame_image`. Any thread, also during `init`; `DENIED` once the mod has
+   * failed, `INVALID_ARGUMENT` for a bad count, size, cut, scale or anchor.
+   * Added in API 1.10.
+   */
+  UmiStatus (*tag_frames)(UmiModHandle me, const struct UmiTagFrame *frames, uint32_t count);
 } UmiHost;
 
 /**
@@ -2394,8 +2481,9 @@ typedef UmiStatus (*UmiWorldDrawFn)(struct UmiWorldCx *world, void *user);
  * (ADR-0097); 1.5 added the `INPUT` event and the input host functions
  * (ADR-0098); 1.6 added the `HANDSHAKE` event (ADR-0109); 1.7 added the entity
  * looks (ADR-0110); 1.8 added the screen buttons and the world environment
- * (ADR-0111); 1.9 added the inline glyphs (ADR-0112).
+ * (ADR-0111); 1.9 added the inline glyphs (ADR-0112); 1.10 added the name tag
+ * frames (ADR-0113).
  */
-#define UMI_API_VERSION (UmiVersion){ .major = 1, .minor = 9 }
+#define UMI_API_VERSION (UmiVersion){ .major = 1, .minor = 10 }
 
 #endif  /* UMICRAFT_H */

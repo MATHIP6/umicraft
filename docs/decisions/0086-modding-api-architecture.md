@@ -188,3 +188,6 @@ screens, ECS components.
 - **2026-12-16, inline glyphs (ADR-0112).** Any mod may give the text renderer a set
   of colour glyphs drawn where text holds the mod's private-use marker followed by
   one of its sequences. No permission: only how marked text is drawn changes.
+- **2026-12-16, name tag frames (ADR-0113).** Any mod may give the tag renderer up
+  to eight frame images; a tag look (still gated by `appearance`) may draw one of its
+  own mod's frames around the tag, tinted or cycling through the hues.

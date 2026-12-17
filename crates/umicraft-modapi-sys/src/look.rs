@@ -100,6 +100,56 @@ pub struct UmiTagLook {
     pub sneaking: UmiTagState,
     /// While the local player points at the entity.
     pub pointed: UmiTagState,
+    /// 0 for none, `n` for the mod's frame `n - 1` given by `tag_frames`,
+    /// drawn instead of the one-pixel frame and tinted by `frame_color`.
+    /// Read only from a struct whose `size` covers it. Added in API 1.10.
+    pub frame_image: u32,
+    /// `UMI_TAG_FRAME_*` bits. Added in API 1.10.
+    pub frame_flags: u32,
+}
+
+/// `size` of a 1.7 to 1.9 [`UmiTagLook`], without `frame_image` and
+/// `frame_flags`; the host still takes it.
+pub const UMI_TAG_LOOK_SIZE_1_7: u32 = 88;
+
+/// `frame_flags`: the tint cycles through the hues instead of using
+/// `frame_color`'s RGB.
+pub const UMI_TAG_FRAME_CHROMATIC: u32 = 1;
+
+/// Most frames a mod gives `tag_frames`.
+pub const UMI_TAG_FRAMES_MAX: u32 = 8;
+
+/// Largest side of a frame image, in pixels.
+pub const UMI_TAG_FRAME_MAX_SIDE: u32 = 512;
+
+/// A frame drawn around name tags (API 1.10, ADR-0113): an image cut into a
+/// left and a right column and the centre between them, a top band and the
+/// bottom below it. The left pieces follow the left edge of the tag's box,
+/// the right pieces its right edge, the centre pieces stay centred; the top
+/// pieces follow the top edge and the bottom ones the bottom edge.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UmiTagFrame {
+    /// `width * height * 4` bytes of straight-alpha RGBA, row by row from the
+    /// top, read during the call.
+    pub rgba: *const u8,
+    /// Width in pixels, 1 to 512.
+    pub width: u32,
+    /// Height in pixels, 1 to 512.
+    pub height: u32,
+    /// Width of the left column.
+    pub left: u32,
+    /// Width of the right column; `left + right <= width`.
+    pub right: u32,
+    /// Height of the top band, at most `height`; the bottom band is the rest.
+    pub top: u32,
+    /// Tag units (the font's pixels at the tag's scale) per image pixel, in
+    /// `(0, 4]`.
+    pub scale: f32,
+    /// In image pixels, each finite and within 1024: the column laid on the
+    /// box's left edge, the row laid on its top edge, the column laid on its
+    /// right edge, the row laid on its bottom edge.
+    pub anchor: [f32; 4],
 }
 
 /// `look_item` slot: the held item.

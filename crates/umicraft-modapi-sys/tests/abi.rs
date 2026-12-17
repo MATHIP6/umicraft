@@ -50,7 +50,7 @@ fn layouts_are_stable_on_64_bit() {
 
     // 184 in 1.0; appended functions grow it (1.1: 224, 1.2: 272, 1.3: 280, 1.4: 360,
     // 1.5: 384, 1.8: 432).
-    assert_eq!((size_of::<UmiHost>(), align_of::<UmiHost>()), (440, 8));
+    assert_eq!((size_of::<UmiHost>(), align_of::<UmiHost>()), (448, 8));
     assert_eq!(offset_of!(UmiHost, size), 0);
     assert_eq!(offset_of!(UmiHost, version), 8);
     assert_eq!(offset_of!(UmiHost, log), 16);
@@ -588,7 +588,7 @@ fn api_1_7_layouts() {
     );
     assert_eq!(
         (size_of::<UmiTagLook>(), align_of::<UmiTagLook>()),
-        layout(88, 8)
+        layout(96, 8)
     );
     assert_eq!(
         (size_of::<UmiItemLook>(), align_of::<UmiItemLook>()),
@@ -658,7 +658,6 @@ fn a_1_8_host_loads_older_mods_and_a_1_7_host_refuses_1_8_mods() {
 
 #[test]
 fn api_1_9_layouts() {
-    assert_eq!(UMI_API_VERSION, UmiVersion { major: 1, minor: 9 });
     assert_eq!(offset_of!(UmiHost, glyph_set), 432);
     assert_eq!(
         (size_of::<UmiGlyphImage>(), align_of::<UmiGlyphImage>()),
@@ -711,5 +710,58 @@ fn a_1_9_host_loads_older_mods_and_a_1_8_host_refuses_1_9_mods() {
     assert!(UMI_API_VERSION.accepts(v(1, 8)));
     assert!(UMI_API_VERSION.accepts(v(1, 9)));
     assert!(!v(1, 8).accepts(v(1, 9)));
-    assert!(!UMI_API_VERSION.accepts(v(1, 10)));
+}
+
+#[test]
+fn api_1_10_layouts() {
+    assert_eq!(
+        UMI_API_VERSION,
+        UmiVersion {
+            major: 1,
+            minor: 10
+        }
+    );
+    assert_eq!(offset_of!(UmiHost, tag_frames), 440);
+    assert_eq!(
+        (size_of::<UmiTagFrame>(), align_of::<UmiTagFrame>()),
+        (48, 8)
+    );
+    for (offset, expected) in [
+        (offset_of!(UmiTagFrame, rgba), 0),
+        (offset_of!(UmiTagFrame, width), 8),
+        (offset_of!(UmiTagFrame, height), 12),
+        (offset_of!(UmiTagFrame, left), 16),
+        (offset_of!(UmiTagFrame, right), 20),
+        (offset_of!(UmiTagFrame, top), 24),
+        (offset_of!(UmiTagFrame, scale), 28),
+        (offset_of!(UmiTagFrame, anchor), 32),
+        (offset_of!(UmiTagLook, frame_image), 84),
+        (offset_of!(UmiTagLook, frame_flags), 88),
+    ] {
+        assert_eq!(offset, expected);
+    }
+    // The 1.7 struct ended at `pointed`, padded to its 8-byte alignment.
+    assert_eq!(
+        offset_of!(UmiTagLook, pointed) + size_of::<UmiTagState>(),
+        84
+    );
+    assert_eq!(UMI_TAG_LOOK_SIZE_1_7, 88);
+    assert_eq!(size_of::<UmiTagLook>(), 96);
+    assert_eq!(
+        (
+            UMI_TAG_FRAMES_MAX,
+            UMI_TAG_FRAME_MAX_SIDE,
+            UMI_TAG_FRAME_CHROMATIC
+        ),
+        (8, 512, 1)
+    );
+}
+
+#[test]
+fn a_1_10_host_loads_older_mods_and_a_1_9_host_refuses_1_10_mods() {
+    let v = |major, minor| UmiVersion { major, minor };
+    assert!(UMI_API_VERSION.accepts(v(1, 9)));
+    assert!(UMI_API_VERSION.accepts(v(1, 10)));
+    assert!(!v(1, 9).accepts(v(1, 10)));
+    assert!(!UMI_API_VERSION.accepts(v(1, 11)));
 }
