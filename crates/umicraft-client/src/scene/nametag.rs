@@ -19,7 +19,7 @@ use glam::{Vec3, Vec4};
 use umicraft_game::entity::meta::Variant;
 use umicraft_game::entity::{EntityKind, EntityRenderSnapshot};
 use umicraft_game::hud::team_names::SCORE_LABEL_RANGE_SQ;
-use umicraft_modhost::{EntityLook, LookTable, TagLook, TagState, TagTeams};
+use umicraft_modhost::{EntityLook, LookTable, TagFrame, TagLook, TagState, TagTeams};
 use umicraft_render::{Camera, Nametag};
 use umicraft_ui::{Color, DrawList, FontAtlas, Rect, TextStyle};
 
@@ -59,8 +59,13 @@ pub struct PlacedTag {
     pub opacity: f32,
     /// Alpha of the copy of the text seen through terrain (`0x20` in vanilla).
     pub wall_opacity: f32,
-    /// A one-pixel frame around the box (API 1.7 looks).
+    /// A one-pixel frame around the box (API 1.7 looks), or the tint of
+    /// `frame_image`.
     pub frame: Option<Color>,
+    /// A mod's frame image around the box (API 1.10).
+    pub frame_image: Option<Arc<TagFrame>>,
+    /// Whether the frame image's tint cycles through the hues.
+    pub chromatic: bool,
 }
 
 /// What the tags need from the external mods' looks (API 1.7, ADR-0110).
@@ -104,7 +109,7 @@ impl TagViewer<'_> {
 }
 
 /// How one tag of an entity is drawn this frame.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Style {
     range: f32,
     scale: f32,
@@ -112,6 +117,8 @@ struct Style {
     wall_opacity: f32,
     teams: TagTeams,
     frame: Option<Color>,
+    frame_image: Option<Arc<TagFrame>>,
+    chromatic: bool,
 }
 
 impl Style {
@@ -123,6 +130,8 @@ impl Style {
             wall_opacity: FAINT_ALPHA,
             teams: TagTeams::Always,
             frame: None,
+            frame_image: None,
+            chromatic: false,
         }
     }
 
@@ -154,6 +163,8 @@ impl Style {
             }
         }
         style.frame = look.frame;
+        style.frame_image.clone_from(&look.frame_image);
+        style.chromatic = look.chromatic;
         style
     }
 }
@@ -248,6 +259,8 @@ pub fn place_tags_into(
             opacity: style.opacity,
             wall_opacity: style.wall_opacity,
             frame: style.frame,
+            frame_image: style.frame_image.clone(),
+            chromatic: style.chromatic,
         };
         let line_step = FONT_HEIGHT * 1.15 * pixel;
         if let Some(look) = &look {
@@ -346,12 +359,90 @@ fn project(view_projection: glam::Mat4, point: Vec3, width: f32, height: f32) ->
 #[cfg(test)]
 pub fn draw_tags(font: &FontAtlas, tags: &[PlacedTag]) -> Vec<Nametag> {
     let mut out = Vec::with_capacity(tags.len());
-    draw_tags_into(font, tags, &mut out);
+    draw_tags_into(font, tags, 0.0, &mut out);
     out
 }
 
+/// How long a chromatic frame takes to go through the hues, in seconds.
+const CHROMATIC_PERIOD: f32 = 3.0;
+
+/// The tint of a frame image: its colour (white without one), or at
+/// `seconds` the hue of the cycle with the colour's alpha.
+fn frame_tint(color: Option<Color>, chromatic: bool, seconds: f32) -> Color {
+    let base = color.unwrap_or([1.0; 4]);
+    if !chromatic {
+        return base;
+    }
+    let hue = (seconds / CHROMATIC_PERIOD).rem_euclid(1.0) * 6.0;
+    let channel = |offset: f32| {
+        let k = (offset + hue).rem_euclid(6.0);
+        1.0 - (k.min(4.0 - k).clamp(0.0, 1.0))
+    };
+    [channel(5.0), channel(3.0), channel(1.0), base[3]]
+}
+
+/// Draws the six pieces of `frame` around `around` (the tag's box), `scale`
+/// screen pixels per tag unit (ADR-0113): the left pieces follow its left
+/// edge, the right pieces its right edge, the centre ones its middle; the top
+/// pieces its top edge, the bottom ones its bottom edge.
+fn draw_frame(list: &mut DrawList, frame: &TagFrame, around: Rect, scale: f32, tint: Color) {
+    let pixel = scale * frame.scale;
+    let (width, height) = (frame.width as f32, frame.height as f32);
+    let [left, top, right, bottom] = frame.anchor;
+    let (cut_left, cut_right) = (frame.left as f32, width - frame.right as f32);
+    let cut_top = frame.top as f32;
+    // Each band: the image range, and where the image's 0 lands on screen.
+    let columns = [
+        (0.0, cut_left, around.x - left * pixel),
+        (
+            cut_left,
+            cut_right,
+            around.x + around.width / 2.0 - width / 2.0 * pixel,
+        ),
+        (cut_right, width, around.right() - right * pixel),
+    ];
+    let rows = [
+        (0.0, cut_top, around.y - top * pixel),
+        (cut_top, height, around.bottom() - bottom * pixel),
+    ];
+    for &(x0, x1, origin_x) in columns.iter().filter(|c| c.1 > c.0) {
+        for &(y0, y1, origin_y) in rows.iter().filter(|r| r.1 > r.0) {
+            list.texture(
+                frame.id,
+                [x0 / width, y0 / height, x1 / width, y1 / height],
+                Rect::new(
+                    origin_x + x0 * pixel,
+                    origin_y + y0 * pixel,
+                    (x1 - x0) * pixel,
+                    (y1 - y0) * pixel,
+                ),
+                tint,
+            );
+        }
+    }
+}
+
+/// Every frame image the looks of `looks` use, once each, for the renderer.
+#[must_use]
+pub fn tag_frames(looks: &LookTable) -> Vec<Arc<TagFrame>> {
+    let mut frames: Vec<Arc<TagFrame>> = Vec::new();
+    let all = looks.by_entity.values().chain(looks.by_player.values());
+    for frame in all.flat_map(|look| {
+        look.tags
+            .iter()
+            .flatten()
+            .filter_map(|tag| tag.frame_image.as_ref())
+    }) {
+        if !frames.iter().any(|known| known.id == frame.id) {
+            frames.push(Arc::clone(frame));
+        }
+    }
+    frames
+}
+
 /// Draws `tags` into a reusable `out` buffer, retaining `Vec<Nametag>` capacity.
-pub fn draw_tags_into(font: &FontAtlas, tags: &[PlacedTag], out: &mut Vec<Nametag>) {
+/// `seconds` drives the chromatic frames.
+pub fn draw_tags_into(font: &FontAtlas, tags: &[PlacedTag], seconds: f32, out: &mut Vec<Nametag>) {
     out.clear();
     out.reserve(tags.len());
     for tag in tags {
@@ -372,7 +463,10 @@ pub fn draw_tags_into(font: &FontAtlas, tags: &[PlacedTag], out: &mut Vec<Nameta
             FONT_HEIGHT * tag.scale,
         );
         backdrop.rect(frame_box, BOX_COLOR);
-        if let Some(color) = tag.frame {
+        if let Some(frame) = &tag.frame_image {
+            let tint = frame_tint(tag.frame, tag.chromatic, seconds);
+            draw_frame(&mut backdrop, frame, frame_box, tag.scale, tint);
+        } else if let Some(color) = tag.frame {
             // One font pixel wide, around the box.
             let (x, y, w, h, t) = (
                 frame_box.x - tag.scale,
@@ -505,7 +599,100 @@ mod tests {
             opacity: 1.0,
             wall_opacity: FAINT_ALPHA,
             frame: None,
+            frame_image: None,
+            chromatic: false,
         }
+    }
+
+    fn frame() -> Arc<TagFrame> {
+        let frame = umicraft_modhost::TagFrameParts {
+            width: 64,
+            height: 32,
+            left: 8,
+            right: 8,
+            top: 16,
+            scale: 0.5,
+            anchor: [2.0, 9.0, 62.0, 23.0],
+            rgba: vec![255; 64 * 32 * 4].into(),
+        };
+        Arc::new(frame.validate().unwrap())
+    }
+
+    #[test]
+    fn a_frame_image_is_cut_in_six_pieces_that_follow_the_box() {
+        let frame = frame();
+        let mut tag = placed(false);
+        tag.frame = Some([0.0, 1.0, 0.0, 1.0]);
+        tag.frame_image = Some(Arc::clone(&frame));
+        let font = FontAtlas::fallback();
+        let width = font.measure("Bob", 2.0);
+        let tags = draw_tags(&font, &[tag]);
+        let pieces: Vec<([f32; 4], Rect, Color)> = tags[0]
+            .always
+            .commands()
+            .iter()
+            .filter_map(|command| match *command {
+                umicraft_ui::DrawCommand::Texture {
+                    key,
+                    src,
+                    dst,
+                    color,
+                } if key == frame.id => Some((src, dst, color)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pieces.len(), 6);
+        // The box: one font pixel (2 screen pixels) around the text.
+        let (box_x, box_y) = (100.0 - width / 2.0 - 2.0, 50.0 - 2.0);
+        let (box_right, box_bottom) = (box_x + width + 4.0, box_y + 18.0);
+        // One image pixel is half a tag unit, one screen pixel at scale 2.
+        let (top_left, bottom_left) = (pieces[0], pieces[1]);
+        assert_eq!(top_left.0, [0.0, 0.0, 8.0 / 64.0, 0.5]);
+        assert_eq!(top_left.1, Rect::new(box_x - 2.0, box_y - 9.0, 8.0, 16.0));
+        assert_eq!(
+            bottom_left.1,
+            Rect::new(box_x - 2.0, box_bottom - 7.0, 8.0, 16.0)
+        );
+        let (top_middle, top_right) = (pieces[2], pieces[4]);
+        assert_eq!(top_middle.1.x + top_middle.1.width / 2.0, 100.0);
+        assert_eq!(top_middle.1.width, 48.0);
+        assert_eq!(top_right.1.x + 6.0, box_right);
+        assert!(pieces.iter().all(|piece| piece.2 == [0.0, 1.0, 0.0, 1.0]));
+        // The one-pixel frame is not drawn with an image.
+        let rects = tags[0]
+            .always
+            .commands()
+            .iter()
+            .filter(|command| matches!(command, umicraft_ui::DrawCommand::Rect { .. }))
+            .count();
+        assert_eq!(rects, 1);
+    }
+
+    #[test]
+    fn a_chromatic_tint_goes_round_the_hues_and_keeps_the_alpha() {
+        let half = Some([1.0, 1.0, 1.0, 0.5]);
+        assert_eq!(frame_tint(half, true, 0.0), [1.0, 0.0, 0.0, 0.5]);
+        assert_eq!(frame_tint(half, true, 1.0), [0.0, 1.0, 0.0, 0.5]);
+        assert_eq!(frame_tint(half, true, 2.0), [0.0, 0.0, 1.0, 0.5]);
+        assert_eq!(frame_tint(half, true, 3.0), [1.0, 0.0, 0.0, 0.5]);
+        assert_eq!(frame_tint(None, false, 1.0), [1.0; 4]);
+        assert_eq!(frame_tint(half, false, 1.0), [1.0, 1.0, 1.0, 0.5]);
+    }
+
+    #[test]
+    fn the_frames_of_the_looks_are_listed_once() {
+        let frame = frame();
+        let mut look = tag_look("a", TagState::default());
+        look.frame_image = Some(Arc::clone(&frame));
+        let mut entity = EntityLook::default();
+        entity.tags[0] = Some(look.clone());
+        entity.tags[1] = Some(look);
+        let mut table = LookTable::default();
+        table.by_entity.insert(1, entity.clone());
+        table.by_player.insert([0; 16], entity);
+        let frames = tag_frames(&table);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].id, frame.id);
     }
 
     fn texts(list: &DrawList) -> Vec<f32> {

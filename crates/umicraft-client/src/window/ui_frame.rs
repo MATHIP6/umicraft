@@ -141,7 +141,12 @@ impl App {
                 &mut self.frame.placed_tags,
             );
             self.frame.tag_teams = teams;
-            draw_tags_into(atlas, &self.frame.placed_tags, &mut self.frame.nametags);
+            draw_tags_into(
+                atlas,
+                &self.frame.placed_tags,
+                chromatic_seconds(),
+                &mut self.frame.nametags,
+            );
         }
 
         if self.death_screen_visible() {
@@ -523,4 +528,10 @@ impl App {
         }
         None
     }
+}
+
+/// Seconds since the first call, for the chromatic name tag frames.
+fn chromatic_seconds() -> f32 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f32()
 }

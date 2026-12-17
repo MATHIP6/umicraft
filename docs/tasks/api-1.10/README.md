@@ -7,7 +7,7 @@ Status: **in progress** (2026-12-16). Design: ADR-0113.
 | 1.10.1 | ADR, plan, ABI (`tag_frames`, `UmiTagFrame`, `UmiTagLook` tail), header, layout tests | done |
 | 1.10.2 | Host: validation, per-mod frames, looks hold their frame | done |
 | 1.10.3 | UI and renderer: `DrawCommand::Texture`, textures by key, UI pass and name tags | done |
-| 1.10.4 | Client: tags draw their frame, chromatic tint, frames reach the renderer | |
+| 1.10.4 | Client: tags draw their frame, chromatic tint, frames reach the renderer | done |
 | 1.10.5 | `umicraft-modapi`: `Looks::tag_frames`, `TagLook` frame fields, docs, template | |
 
 ## Frozen interface

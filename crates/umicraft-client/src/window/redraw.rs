@@ -572,6 +572,13 @@ impl App {
             entity_textures.set_marks(self.mod_world.highlights());
             if let Some(looks) = self.mod_world.take_changed_looks() {
                 entity_textures.set_looks(looks);
+                // The frame images the tags draw (API 1.10).
+                let frames = crate::scene::nametag::tag_frames(looks);
+                let textures: Vec<(u64, u32, u32, &[u8])> = frames
+                    .iter()
+                    .map(|frame| (frame.id, frame.width, frame.height, &*frame.rgba))
+                    .collect();
+                renderer.set_ui_textures(&textures);
             }
             entity_textures.set_viewer_spectator(
                 umicraft_game::gamemode::GameMode::from_wire(world.status().gamemode)

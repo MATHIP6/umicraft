@@ -53,7 +53,8 @@ large (a 1.7 to 1.9 mod's smaller struct keeps the one-pixel frame):
   once every three seconds, instead of `frame_color`'s RGB.
 
 With an image, `frame_color` tints it (multiplied, its alpha the frame's
-opacity) and the one-pixel frame is not drawn. A look holds the frame as it was
+opacity; a `frame_color` of alpha 0 leaves it untinted) and the one-pixel frame
+is not drawn. A look holds the frame as it was
 when the look was set: giving new frames later changes the tags whose looks are
 set afterwards.
 
