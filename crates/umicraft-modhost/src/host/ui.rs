@@ -5,6 +5,7 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use crossbeam_channel::Receiver;
 use umicraft_builtin_mods::{HudPlacement, SettingValue};
@@ -12,6 +13,7 @@ use umicraft_builtin_mods::{HudPlacement, SettingValue};
 use super::ModHost;
 use crate::error::ConfigureError;
 use crate::events::{ButtonPressed, ModuleToggled};
+use crate::glyphs::{merge_glyph_sets, GlyphSet};
 use crate::input::InputQueue;
 use crate::looks::{LookTable, LooksStamp};
 use crate::manifest::ModId;
@@ -38,6 +40,28 @@ impl ModHost {
         *stamp = now;
         table.rebuild(self.mods.iter().map(|loaded| &*loaded.context));
         true
+    }
+
+    /// The inline glyph sets to draw (API 1.9, ADR-0112), when a set changed or a
+    /// mod was switched since `stamp`, which it then updates; `None` without a
+    /// change. Sets of enabled mods only, in load order, merged by
+    /// [`merge_glyph_sets`]. Called once per frame by the client.
+    pub fn glyph_sets(&self, stamp: &mut LooksStamp) -> Option<Vec<Arc<GlyphSet>>> {
+        let mut enabled = DefaultHasher::new();
+        for loaded in &self.mods {
+            loaded.context.is_enabled().hash(&mut enabled);
+        }
+        let now = LooksStamp::new(self.shared.glyphs_generation(), enabled.finish());
+        if now == *stamp {
+            return None;
+        }
+        *stamp = now;
+        Some(merge_glyph_sets(
+            self.mods
+                .iter()
+                .filter(|loaded| loaded.context.is_enabled())
+                .filter_map(|loaded| loaded.context.glyphs.get()),
+        ))
     }
 
     /// Forgets the entity looks, screen buttons and world environments of every

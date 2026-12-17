@@ -15,6 +15,7 @@ use crate::budget::{ModStats, Stats};
 use crate::camera::RenderCamera;
 use crate::events::is_known;
 use crate::ffi::UserPtr;
+use crate::glyphs::ModGlyphs;
 use crate::looks::ModLooks;
 use crate::manifest::{Load, ModId, Permissions};
 use crate::physics::PlayerPhysics;
@@ -74,6 +75,8 @@ pub struct ModContext {
     pub(crate) looks: ModLooks,
     /// The screen buttons and world environment the mod set (API 1.8).
     pub(crate) screen: ModScreen,
+    /// The inline glyph set the mod gave (API 1.9).
+    pub(crate) glyphs: ModGlyphs,
     pub(crate) shared: Arc<HostShared>,
     /// The API version the library was built for; the host's own until the loader
     /// records it. Decides the size of the structs the host writes into the mod's
@@ -141,6 +144,7 @@ impl ModContext {
             ui: UiState::default(),
             looks: ModLooks::default(),
             screen: ModScreen::default(),
+            glyphs: ModGlyphs::default(),
             shared,
             api_version: OnceLock::new(),
             me: me.clone(),

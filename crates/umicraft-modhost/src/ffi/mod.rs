@@ -10,6 +10,7 @@
 
 mod camera;
 mod event;
+mod glyph;
 mod hud;
 mod input;
 mod look;
@@ -210,6 +211,7 @@ pub fn host_table() -> UmiHost {
         look_clear: look::host_look_clear,
         screen_button: screen::host_screen_button,
         world_env: screen::host_world_env,
+        glyph_set: glyph::host_glyph_set,
     }
 }
 

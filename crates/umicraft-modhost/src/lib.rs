@@ -39,6 +39,7 @@ mod dispatch;
 pub mod error;
 pub mod events;
 mod ffi;
+pub mod glyphs;
 mod hook;
 mod host;
 mod input;
@@ -77,6 +78,10 @@ pub use events::{
     ScreenClosed, ScreenOpened, UseKind, MAX_HANDSHAKE_ADDRESS_UNITS,
 };
 pub use ffi::{host_table, UserPtr};
+pub use glyphs::{
+    is_marker, merge_glyph_sets, GlyphImage, GlyphSet, GlyphSetParts, MAX_GLYPH_OFFSET,
+    MAX_GLYPH_SETS, MAX_GLYPH_SIZE,
+};
 pub use host::ModHost;
 pub use input::{InputAction, InputQueue, InputRequest, INPUT_QUEUE_CAPACITY, MAX_LOOK_DELTA};
 pub use looks::{

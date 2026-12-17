@@ -63,7 +63,8 @@ while a set is in use, so a server cannot draw a glyph without the marker.
 - No permission: it changes how text is drawn, not what the world or the server
   sees, and it applies to marked text only. Not held off by server-compatible
   mode.
-- `DENIED` while the mod is not enabled; `INVALID_ARGUMENT` for a bad marker,
+- Callable during `init`, so a mod can give its set before the first frame. `DENIED`
+  once the mod has failed; `INVALID_ARGUMENT` for a bad marker,
   sequence, cell, image or metric, or more than 96 MiB of pixels in all.
 - Drawn on screens, the HUD, chat, the tab list, the scoreboard, titles and
   name tags; not on signs and books.

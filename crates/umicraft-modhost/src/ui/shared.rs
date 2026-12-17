@@ -39,6 +39,8 @@ pub struct HostShared {
     game_focus: AtomicBool,
     /// Bumped by every change of a mod's entity looks (API 1.7).
     looks: AtomicU64,
+    /// Bumped by every change of a mod's inline glyph set (API 1.9).
+    glyphs: AtomicU64,
 }
 
 impl Default for HostShared {
@@ -58,6 +60,7 @@ impl Default for HostShared {
             input_inbox,
             game_focus: AtomicBool::new(false),
             looks: AtomicU64::new(0),
+            glyphs: AtomicU64::new(0),
         }
     }
 }
@@ -66,6 +69,16 @@ impl HostShared {
     /// Records that a mod's entity looks changed.
     pub(crate) fn bump_looks(&self) {
         self.looks.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Records that a mod's inline glyph set changed.
+    pub(crate) fn bump_glyphs(&self) {
+        self.glyphs.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// How many times an inline glyph set changed.
+    pub(crate) fn glyphs_generation(&self) -> u64 {
+        self.glyphs.load(Ordering::Acquire)
     }
 
     /// How many times the entity looks changed.
