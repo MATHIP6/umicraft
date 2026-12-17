@@ -7,6 +7,8 @@
 //! at the last space that fits, at an explicit newline, or inside a word that
 //! is wider than the line.
 
+use std::borrow::Cow;
+
 use umicraft_ui::styled_text::{draw_styled, styled_width, StyledRun};
 use umicraft_ui::{DrawList, FontAtlas};
 
@@ -70,12 +72,32 @@ pub(super) fn obfuscation_tick(state: &HudState) -> u32 {
         .map_or(0, |now| (now.elapsed().as_millis() / 50) as u32)
 }
 
+/// `runs` with each inline glyph as one character (ADR-0112), borrowed when
+/// none has one: what wrapping character by character needs.
+pub(super) fn substituted<'r>(font: &FontAtlas, runs: &'r [ChatRunView]) -> Cow<'r, [ChatRunView]> {
+    if runs
+        .iter()
+        .all(|run| matches!(font.substitute(&run.text), Cow::Borrowed(_)))
+    {
+        return Cow::Borrowed(runs);
+    }
+    Cow::Owned(
+        runs.iter()
+            .map(|run| ChatRunView {
+                text: font.substitute(&run.text).into_owned(),
+                ..run.clone()
+            })
+            .collect(),
+    )
+}
+
 /// Splits `runs` into rows no wider than `max_width`.
 pub(super) fn wrap(
     font: &FontAtlas,
     runs: &[ChatRunView],
     max_width: f32,
 ) -> Vec<Vec<ChatRunView>> {
+    let runs = &*substituted(font, runs);
     let glyphs: Vec<(char, usize)> = runs
         .iter()
         .enumerate()
@@ -161,6 +183,31 @@ mod tests {
             .iter()
             .map(|row| plain_text(row))
             .collect()
+    }
+
+    #[test]
+    fn inline_glyphs_wrap_as_one_wide_character() {
+        use umicraft_ui::{InlineGlyphs, InlineImage, InlineSet};
+
+        let font = FontAtlas::fallback();
+        font.set_inline_glyphs(InlineGlyphs::new(vec![InlineSet::new(
+            '\u{EEEE}',
+            vec![InlineImage {
+                width: 16,
+                height: 16,
+                cell: 16,
+                glyph: 16,
+            }],
+            [("😀", 0)],
+            (8.0, 9.0, [0.0, 0.0]),
+        )]));
+        let five = "\u{EEEE}😀".repeat(5);
+        // 45 units: three glyphs fit in 30, the sequences never split.
+        let rows: Vec<usize> = wrap(&font, &[run(&five)], 30.0)
+            .iter()
+            .map(|row| plain_text(row).chars().count())
+            .collect();
+        assert_eq!(rows, [3, 2]);
     }
 
     #[test]

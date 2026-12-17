@@ -115,8 +115,12 @@ impl Renderer {
         // With the motion blur they come after it instead: the blur moves a pixel
         // by the depth under it, and a tag seen through a wall has the wall's.
         if !motion {
-            self.nametags
-                .draw(&mut pass, &self.overlay_pipeline, &self.ui_bind_group);
+            self.nametags.draw(
+                &mut pass,
+                &self.overlay_pipeline,
+                &self.ui_bind_group,
+                &self.inline_bind_groups,
+            );
         }
 
         // Dropped items share the terrain pipeline and its texture array.
@@ -254,8 +258,12 @@ impl Renderer {
             );
             self.motion_blur.blit(&mut pass);
             // Sharp, and still tested against the depth buffer of the world.
-            self.nametags
-                .draw(&mut pass, &self.overlay_pipeline, &self.ui_bind_group);
+            self.nametags.draw(
+                &mut pass,
+                &self.overlay_pipeline,
+                &self.ui_bind_group,
+                &self.inline_bind_groups,
+            );
             pass
         } else if blur {
             self.scene_blur.blur(encoder);
@@ -444,6 +452,18 @@ impl Renderer {
                     UiBatchKind::Icon => {
                         pass.set_pipeline(&self.gui_overlay_pipeline);
                         pass.set_bind_group(0, &self.icon_gui_bind_group, &[]);
+                    }
+                    UiBatchKind::Inline { set, image } => {
+                        let Some(group) = self
+                            .inline_bind_groups
+                            .get(usize::from(set))
+                            .and_then(|images| images.get(usize::from(image)))
+                            .and_then(Option::as_ref)
+                        else {
+                            continue;
+                        };
+                        pass.set_pipeline(&self.gui_overlay_pipeline);
+                        pass.set_bind_group(0, group, &[]);
                     }
                     UiBatchKind::IconGlint => {
                         if !self.glint.bind(pass) {

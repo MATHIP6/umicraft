@@ -393,6 +393,10 @@ pub struct Renderer {
     icon_entity_bind_group: wgpu::BindGroup,
     /// Binding that samples the icon atlas from the GUI overlay pipeline.
     icon_gui_bind_group: wgpu::BindGroup,
+    /// By inline glyph set, the bindings of its images (ADR-0112), sampled
+    /// linearly from the GUI overlay pipeline; `None` for an image that could
+    /// not be uploaded.
+    inline_bind_groups: Vec<Vec<Option<wgpu::BindGroup>>>,
     /// The enchantment glint drawn over glinting icons.
     glint: GlintPass,
     /// The glint over world and hand item meshes.

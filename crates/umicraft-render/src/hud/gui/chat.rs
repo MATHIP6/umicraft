@@ -15,6 +15,7 @@ use umicraft_ui::styled_text::{draw_styled, StyledRun};
 use umicraft_ui::{Color, DrawList, FontAtlas, Rect, TextStyle};
 
 use super::fade::{age_ticks, line_alpha};
+use super::runs::substituted;
 use crate::hud::{ChatRunView, HudState};
 
 /// The wrapped rows `GuiNewChat` keeps (`field_146253_i` is cut at 100).
@@ -72,7 +73,7 @@ fn chat_rows(state: &HudState, font: &FontAtlas, wanted: Option<usize>) -> Vec<C
         }
         let age = age_ticks(line.received, state.now);
         let alpha = line_alpha(age, state.chat_open) * opacity;
-        let wrapped = wrap::wrap(&line.runs, max_width, &advance);
+        let wrapped = wrap::wrap(&substituted(font, &line.runs), max_width, &advance);
         rows.extend(
             wrapped
                 .into_iter()
@@ -110,7 +111,7 @@ pub fn chat_scroll_after(
         .chat
         .iter()
         .filter(|line| line.received > seen)
-        .map(|line| wrap::wrap(&line.runs, max_width, &advance).len())
+        .map(|line| wrap::wrap(&substituted(font, &line.runs), max_width, &advance).len())
         .sum();
     if added == 0 {
         return (scroll, newest);

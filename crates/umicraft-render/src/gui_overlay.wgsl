@@ -27,6 +27,24 @@ fn vs_main(in: VertexIn) -> VertexOut {
     return out;
 }
 
+// An inline glyph of a name tag (ADR-0112): a flat quad at the depth of its
+// anchor, one depth per instance, as `vs_tag` of the overlay shader.
+struct TagIn {
+    @location(0) position: vec2<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) depth: f32,
+};
+
+@vertex
+fn vs_tag(in: TagIn) -> VertexOut {
+    var out: VertexOut;
+    out.position = vec4<f32>(in.position, in.depth, 1.0);
+    out.uv = in.uv;
+    out.color = in.color;
+    return out;
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(gui_atlas, gui_sampler, in.uv);

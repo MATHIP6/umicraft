@@ -376,3 +376,50 @@ fn a_gui_atlas_or_glint_too_large_for_the_device_is_refused_before_the_gpu() {
         .render(&camera, &Overlay::new(WIDTH, HEIGHT))
         .expect("render");
 }
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn an_inline_glyph_draws_its_cell_untinted_over_the_text() {
+    use umicraft_ui::{InlineGlyphs, InlineImage, InlineSet};
+
+    let mut renderer = Renderer::new_offscreen(WIDTH, HEIGHT).expect("offscreen renderer");
+    let camera = Camera::default();
+    let hud = Overlay::new(WIDTH, HEIGHT);
+    let atlas = fallback_atlas();
+    renderer
+        .set_font_atlas(&atlas)
+        .expect("upload fallback atlas");
+    // An 8 × 4 image of two 4-pixel cells: green, then blue.
+    let mut rgba = Vec::new();
+    for _ in 0..4 {
+        rgba.extend_from_slice(&[0, 255, 0, 255].repeat(4));
+        rgba.extend_from_slice(&[0, 0, 255, 255].repeat(4));
+    }
+    renderer.set_inline_glyph_images(&[vec![(8, 4, rgba.as_slice())]]);
+    // The renderer's copy of the atlas shares the sets.
+    atlas.set_inline_glyphs(InlineGlyphs::new(vec![InlineSet::new(
+        '\u{EEEE}',
+        vec![InlineImage {
+            width: 8,
+            height: 4,
+            cell: 4,
+            glyph: 4,
+        }],
+        [("😀", 1)],
+        (8.0, 9.0, [0.0, 0.0]),
+    )]));
+    let mut list = DrawList::new();
+    // Red text: the glyph keeps its own colour.
+    list.text(
+        [10.0, 10.0],
+        "\u{EEEE}😀",
+        TextStyle::new(4.0, [1.0, 0.0, 0.0, 1.0]),
+    );
+    renderer
+        .render_with_ui(&camera, &hud, &list, &mut NoIcons)
+        .expect("render ui");
+    let image = renderer.read_pixels().expect("read ui");
+    // The glyph is 8 units at scale 4: 32 pixels from (10, 10).
+    assert_eq!(pixel(&image, 26, 26), [0, 0, 255, 255]);
+    assert_ne!(pixel(&image, 50, 26)[..3], [0, 0, 255]);
+}

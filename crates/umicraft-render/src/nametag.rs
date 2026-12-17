@@ -17,7 +17,7 @@ use umicraft_ui::{DrawList, FontAtlas};
 use crate::batch_buffer::GrowBuffer;
 use crate::overlay::OverlayVertex;
 use crate::renderer::{DEPTH_FORMAT, OVERLAY_ATTRIBUTES};
-use crate::ui_pass::UiPass;
+use crate::ui_pass::{UiBatchKind, UiPass};
 
 /// One tag: what is drawn regardless of the scene, what is drawn only where
 /// nothing hides it, and the depth (`0..1`) of the anchor. The lists are in
@@ -32,20 +32,35 @@ pub struct Nametag {
     pub depth: f32,
 }
 
-/// The vertex ranges of one tag in the shared buffer.
-struct Span {
-    always: Range<u32>,
-    tested: Range<u32>,
+/// What one draw of the tags binds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TagDrawKind {
+    /// Font glyphs and boxes, without a depth test.
+    Always,
+    /// Font glyphs and boxes, where the tag is not behind the scene.
+    Tested,
+    /// Inline glyphs of image `image` of set `set` (ADR-0112), where the tag
+    /// is not behind the scene.
+    Inline { set: u8, image: u8 },
 }
 
-/// The depth-tested pipeline and the buffers of the tags of the frame.
+/// One draw: a vertex range of the shared buffer and the tag it belongs to.
+struct TagDraw {
+    kind: TagDrawKind,
+    vertices: Range<u32>,
+    tag: u32,
+}
+
+/// The depth-tested pipelines and the buffers of the tags of the frame.
 pub(crate) struct NametagRenderer {
     pipeline: wgpu::RenderPipeline,
+    /// The depth-tested pipeline over an inline glyph image.
+    inline_pipeline: wgpu::RenderPipeline,
     scratch: UiPass,
     vertices: GrowBuffer,
     /// One depth per tag, read per instance.
     depths: GrowBuffer,
-    spans: Vec<Span>,
+    draws: Vec<TagDraw>,
     /// What the buffers hold this frame: the vertices of every tag and the
     /// depth of each, rebuilt in place so a steady frame allocates nothing.
     vertex_list: Vec<OverlayVertex>,
@@ -54,71 +69,87 @@ pub(crate) struct NametagRenderer {
     active: bool,
 }
 
+/// A pipeline that draws flat quads at the depth of their tag, tested against
+/// the scene, from `shader`'s `vs_tag` and `fs_main`.
+fn tag_pipeline(
+    device: &wgpu::Device,
+    (shader, layout, label): (&wgpu::ShaderModule, &wgpu::BindGroupLayout, &str),
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    let depth_attribute = [wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32,
+        offset: 0,
+        shader_location: 3,
+    }];
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_tag"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<OverlayVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &OVERLAY_ATTRIBUTES,
+                }),
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: 4,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &depth_attribute,
+                }),
+            ],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 impl NametagRenderer {
+    /// `font` is the overlay shader and the font layout, `gui` the GUI overlay
+    /// shader and layout the inline glyphs are drawn with.
     pub(crate) fn new(
         device: &wgpu::Device,
-        shader: &wgpu::ShaderModule,
-        layout: &wgpu::BindGroupLayout,
+        font: (&wgpu::ShaderModule, &wgpu::BindGroupLayout),
+        gui: (&wgpu::ShaderModule, &wgpu::BindGroupLayout),
         format: wgpu::TextureFormat,
     ) -> Self {
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("nametag pipeline layout"),
-            bind_group_layouts: &[Some(layout)],
-            immediate_size: 0,
-        });
-        let depth_attribute = [wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Float32,
-            offset: 0,
-            shader_location: 3,
-        }];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("nametag pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: shader,
-                entry_point: Some("vs_tag"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<OverlayVertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &OVERLAY_ATTRIBUTES,
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: 4,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &depth_attribute,
-                    }),
-                ],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
         Self {
-            pipeline,
+            pipeline: tag_pipeline(device, (font.0, font.1, "nametag pipeline"), format),
+            inline_pipeline: tag_pipeline(
+                device,
+                (gui.0, gui.1, "nametag inline glyph pipeline"),
+                format,
+            ),
             scratch: UiPass::new(1, 1),
             vertices: GrowBuffer::default(),
             depths: GrowBuffer::default(),
-            spans: Vec::new(),
+            draws: Vec::new(),
             vertex_list: Vec::new(),
             depth_list: Vec::new(),
             active: false,
@@ -137,7 +168,7 @@ impl NametagRenderer {
         size: (u32, u32),
         atlas: &FontAtlas,
     ) {
-        self.spans.clear();
+        self.draws.clear();
         self.vertex_list.clear();
         self.depth_list.clear();
         self.active = false;
@@ -145,22 +176,16 @@ impl NametagRenderer {
             return;
         }
         self.scratch.resize(size.0, size.1);
-        for tag in tags {
-            let mut append = |list: &DrawList| {
-                self.scratch.rebuild(list, atlas);
-                let first = self.vertex_list.len() as u32;
-                self.vertex_list.extend_from_slice(self.scratch.vertices());
-                first..self.vertex_list.len() as u32
-            };
-            let always = append(&tag.always);
-            let tested = append(&tag.tested);
-            self.spans.push(Span { always, tested });
+        for (index, tag) in tags.iter().enumerate() {
+            let index = index as u32;
+            self.append(&tag.always, atlas, TagDrawKind::Always, index);
+            self.append(&tag.tested, atlas, TagDrawKind::Tested, index);
             self.depth_list.push(tag.depth);
         }
         // Tags clipped away entirely leave nothing to bind (an empty buffer
         // slice is invalid).
         if self.vertex_list.is_empty() {
-            self.spans.clear();
+            self.draws.clear();
             return;
         }
         self.vertices.write(
@@ -178,32 +203,73 @@ impl NametagRenderer {
         self.active = true;
     }
 
+    /// Lays `list` out and records its draws: the font batches as `font`, the
+    /// inline glyph batches as their image's, except in the copy drawn through
+    /// the scene, which has text only.
+    fn append(&mut self, list: &DrawList, atlas: &FontAtlas, font: TagDrawKind, tag: u32) {
+        self.scratch.rebuild(list, atlas);
+        let base = self.vertex_list.len() as u32;
+        self.vertex_list.extend_from_slice(self.scratch.vertices());
+        for batch in self.scratch.batches() {
+            let kind = match batch.kind {
+                UiBatchKind::Inline { set, image } if font == TagDrawKind::Tested => {
+                    TagDrawKind::Inline { set, image }
+                }
+                UiBatchKind::Inline { .. } => continue,
+                _ => font,
+            };
+            let first = base + batch.first;
+            self.draws.push(TagDraw {
+                kind,
+                vertices: first..first + batch.count,
+                tag,
+            });
+        }
+    }
+
     /// Draws the tags: `always` with the overlay pipeline, `tested` with the
-    /// depth-tested one, both over the UI font atlas.
+    /// depth-tested one, both over the UI font atlas, and their inline glyphs
+    /// over the images of `inline` (by set, then image).
     pub(crate) fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         overlay_pipeline: &wgpu::RenderPipeline,
         font_bind_group: &wgpu::BindGroup,
+        inline: &[Vec<Option<wgpu::BindGroup>>],
     ) {
         let (true, Some(vertices), Some(depths)) =
             (self.active, self.vertices.get(), self.depths.get())
         else {
             return;
         };
-        pass.set_bind_group(0, font_bind_group, &[]);
         pass.set_vertex_buffer(0, vertices.slice(..));
         pass.set_vertex_buffer(1, depths.slice(..));
-        for (index, span) in self.spans.iter().enumerate() {
-            let index = index as u32;
-            if !span.always.is_empty() {
-                pass.set_pipeline(overlay_pipeline);
-                pass.draw(span.always.clone(), 0..1);
-            }
-            if !span.tested.is_empty() {
-                pass.set_pipeline(&self.pipeline);
-                pass.draw(span.tested.clone(), index..index + 1);
-            }
+        for draw in self.draws.iter().filter(|draw| !draw.vertices.is_empty()) {
+            let instances = match draw.kind {
+                TagDrawKind::Always => {
+                    pass.set_pipeline(overlay_pipeline);
+                    pass.set_bind_group(0, font_bind_group, &[]);
+                    0..1
+                }
+                TagDrawKind::Tested => {
+                    pass.set_pipeline(&self.pipeline);
+                    pass.set_bind_group(0, font_bind_group, &[]);
+                    draw.tag..draw.tag + 1
+                }
+                TagDrawKind::Inline { set, image } => {
+                    let Some(group) = inline
+                        .get(usize::from(set))
+                        .and_then(|images| images.get(usize::from(image)))
+                        .and_then(Option::as_ref)
+                    else {
+                        continue;
+                    };
+                    pass.set_pipeline(&self.inline_pipeline);
+                    pass.set_bind_group(0, group, &[]);
+                    draw.tag..draw.tag + 1
+                }
+            };
+            pass.draw(draw.vertices.clone(), instances);
         }
     }
 }

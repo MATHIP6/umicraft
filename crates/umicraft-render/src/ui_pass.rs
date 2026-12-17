@@ -42,6 +42,7 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use thiserror::Error;
+use umicraft_ui::inline_glyphs::InlineGlyph;
 use umicraft_ui::{DrawCommand, DrawList, FontAtlas, FontFace, Glyph, Rect, TextStyle};
 
 use crate::font;
@@ -203,6 +204,15 @@ pub enum UiBatchKind {
     /// rectangle `[u_min, v_min, u_max, v_max]` so the shader can place the
     /// glint inside the icon. Skipped while no glint texture is uploaded.
     IconGlint,
+    /// The same pipeline as [`UiBatchKind::Gui`], bound to image `image` of
+    /// inline glyph set `set` (ADR-0112). Skipped while that image is not
+    /// uploaded.
+    Inline {
+        /// The set, `0..4`.
+        set: u8,
+        /// The image of the set, `0..4`.
+        image: u8,
+    },
 }
 
 /// One contiguous run of vertices drawn with the same pipeline.
@@ -445,7 +455,11 @@ impl UiPass {
                         _ => (UiBatchKind::Font, atlas),
                     };
                     self.flush_batch_if_needed(kind, &mut current_kind, &mut batch_start);
-                    self.push_text(*position, text, style, face_atlas);
+                    self.push_text(
+                        (*position, text, style, face_atlas),
+                        kind,
+                        (&mut current_kind, &mut batch_start),
+                    );
                 }
                 DrawCommand::Image { src, dst, color } => {
                     self.flush_batch_if_needed(
@@ -893,7 +907,14 @@ impl UiPass {
         *start = total;
     }
 
-    fn push_text(&mut self, position: [f32; 2], text: &str, style: &TextStyle, atlas: &FontAtlas) {
+    /// Pushes the glyphs of a text run. Font glyphs go to batches of `kind`;
+    /// an inline glyph (ADR-0112) switches to its image's batch and back.
+    fn push_text(
+        &mut self,
+        (position, text, style, atlas): ([f32; 2], &str, &TextStyle, &FontAtlas),
+        kind: UiBatchKind,
+        (current, start): (&mut UiBatchKind, &mut u32),
+    ) {
         let (scale, color) = (style.scale, style.color);
         let Some(clip) = self.clip else {
             return;
@@ -906,15 +927,26 @@ impl UiPass {
             return;
         }
         let line_height = atlas.line_height * scale;
+        let text = atlas.substitute(text);
+        let inline = atlas.inline_glyphs();
         let mut cursor = position;
         for character in text.chars() {
             if character == '\n' {
                 cursor = [position[0], cursor[1] + line_height];
                 continue;
             }
+            if let Some(found) = inline.locate(character) {
+                // No shadow and no turn: the glyph only takes its place.
+                if !style.shadow && style.rotation == 0.0 {
+                    self.push_inline_glyph(cursor, &found, style, (current, start));
+                }
+                cursor[0] += found.set.advance * scale;
+                continue;
+            }
             let Some(glyph) = atlas.glyph_or_fallback(character) else {
                 continue;
             };
+            self.flush_batch_if_needed(kind, current, start);
             let quad = glyph_quad(cursor, glyph, atlas, scale);
             if style.rotation != 0.0 || style.italic {
                 let corners = glyph_corners(quad, style, position);
@@ -935,6 +967,43 @@ impl UiPass {
             // glyph drew, which is not what `getCharWidth` measures.
             cursor[0] += glyph.pen.trunc() * scale;
         }
+    }
+
+    /// Pushes one inline glyph at the pen position `cursor`, in its image's
+    /// batch, untinted and with the text's opacity.
+    fn push_inline_glyph(
+        &mut self,
+        cursor: [f32; 2],
+        found: &InlineGlyph<'_>,
+        style: &TextStyle,
+        (current, start): (&mut UiBatchKind, &mut u32),
+    ) {
+        let set = found.set;
+        let side = set.glyph_size * style.scale;
+        let image = set.pick_image(side);
+        let (Some(uv), Some(layout)) = (set.uv(image, found.glyph), set.images().get(image)) else {
+            return;
+        };
+        // Half a texel in, so the linear filter never reads the next cell.
+        let (half_u, half_v) = (0.5 / layout.width as f32, 0.5 / layout.height as f32);
+        let uv = [
+            uv[0] + half_u,
+            uv[1] + half_v,
+            uv[2] - half_u,
+            uv[3] - half_v,
+        ];
+        let dst = Rect::new(
+            cursor[0] + set.offset[0] * style.scale,
+            cursor[1] + set.offset[1] * style.scale,
+            side,
+            side,
+        );
+        let kind = UiBatchKind::Inline {
+            set: found.set_index as u8,
+            image: image as u8,
+        };
+        self.flush_batch_if_needed(kind, current, start);
+        self.push_image(uv, dst, [1.0, 1.0, 1.0, style.color[3]]);
     }
 
     /// A glyph of turned or sheared text, given by its four corners. The
@@ -1358,6 +1427,63 @@ mod tests {
             (actual[0] - expected[0]).abs() < 1e-5 && (actual[1] - expected[1]).abs() < 1e-5,
             "expected {expected:?}, got {actual:?}"
         );
+    }
+
+    #[test]
+    fn inline_glyphs_switch_to_their_image_and_skip_the_shadow() {
+        use umicraft_ui::{InlineGlyphs, InlineImage, InlineSet};
+
+        let font = FontAtlas::fallback();
+        let image = |side| InlineImage {
+            width: side * 2,
+            height: side,
+            cell: side,
+            glyph: side,
+        };
+        font.set_inline_glyphs(InlineGlyphs::new(vec![InlineSet::new(
+            '\u{EEEE}',
+            vec![image(16), image(32)],
+            [("😀", 1)],
+            (8.0, 9.0, [0.0, -1.0]),
+        )]));
+        let mut list = DrawList::new();
+        let text = "a\u{EEEE}😀a";
+        list.text(
+            [10.0, 10.0],
+            text,
+            TextStyle::new(2.0, [1.0, 0.0, 0.0, 0.5]).with_shadow(true),
+        );
+        list.text(
+            [10.0, 10.0],
+            text,
+            TextStyle::new(2.0, [1.0, 0.0, 0.0, 0.5]),
+        );
+        let mut pass = UiPass::new(200, 100);
+        pass.rebuild(&list, &font);
+        let kinds: Vec<(UiBatchKind, u32)> = pass
+            .batches()
+            .iter()
+            .map(|batch| (batch.kind, batch.count))
+            .collect();
+        // The shadow's two letters, then the text: a letter, the glyph from
+        // the 16 pixel image (16 pixels on screen at scale 2), a letter.
+        assert_eq!(
+            kinds,
+            [
+                (UiBatchKind::Font, 18),
+                (UiBatchKind::Inline { set: 0, image: 0 }, 6),
+                (UiBatchKind::Font, 6),
+            ]
+        );
+        let glyph = &pass.vertices()[pass.batches()[1].first as usize..][..6];
+        // Untinted, with the text's opacity.
+        assert!(glyph.iter().all(|v| v.color == [1.0, 1.0, 1.0, 0.5]));
+        // Cell 1 of a two-cell image, half a texel in.
+        let u: Vec<f32> = glyph.iter().map(|v| v.uv[0]).collect();
+        let (low, high) = (0.5 + 0.5 / 32.0, 1.0 - 0.5 / 32.0);
+        assert!(u
+            .iter()
+            .all(|&u| (u - low).abs() < 1e-5 || (u - high).abs() < 1e-5));
     }
 
     #[test]

@@ -280,7 +280,6 @@ impl Renderer {
             format,
             wgpu::BlendState::ALPHA_BLENDING,
         );
-        let nametags = NametagRenderer::new(&device, &overlay_shader, &overlay_layout, format);
         let brand_pipeline = create_overlay_pipeline_with_entry(
             &device,
             &overlay_shader,
@@ -296,6 +295,12 @@ impl Renderer {
         });
         let gui_overlay_layout =
             resources::texture_layout(&device, "gui overlay bind group layout");
+        let nametags = NametagRenderer::new(
+            &device,
+            (&overlay_shader, &overlay_layout),
+            (&gui_overlay_shader, &gui_overlay_layout),
+            format,
+        );
         let gui_overlay_pipeline = create_overlay_pipeline(
             &device,
             &gui_overlay_shader,
@@ -509,6 +514,7 @@ impl Renderer {
             icon_bind_group,
             icon_entity_bind_group,
             icon_gui_bind_group,
+            inline_bind_groups: Vec::new(),
             glint,
             world_glint,
             icon_mesh: ItemMesh::default(),

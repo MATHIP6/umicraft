@@ -232,6 +232,73 @@ impl Renderer {
         Ok(())
     }
 
+    /// Uploads the images of the inline glyph sets (ADR-0112), replacing the
+    /// ones before: `sets[s][i]` is image `i` of set `s` as `(width, height,
+    /// rgba)`, the set and image indices [`UiBatchKind::Inline`] names. An
+    /// image larger than the device allows or whose bytes are not `width *
+    /// height * 4` is skipped, and the glyphs that would use it are not drawn.
+    ///
+    /// [`UiBatchKind::Inline`]: crate::ui_pass::UiBatchKind::Inline
+    pub fn set_inline_glyph_images(&mut self, sets: &[Vec<(u32, u32, &[u8])>]) {
+        let max = self.device.limits().max_texture_dimension_2d;
+        let groups = sets
+            .iter()
+            .map(|images| {
+                images
+                    .iter()
+                    .map(|&(width, height, rgba)| {
+                        let fits = (1..=max).contains(&width)
+                            && (1..=max).contains(&height)
+                            && rgba.len() == width as usize * height as usize * 4;
+                        fits.then(|| self.upload_inline_image(width, height, rgba))
+                    })
+                    .collect()
+            })
+            .collect();
+        self.inline_bind_groups = groups;
+    }
+
+    /// One RGBA image of a glyph set and its linearly sampled binding.
+    fn upload_inline_image(&self, width: u32, height: u32, rgba: &[u8]) -> wgpu::BindGroup {
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("inline glyph image"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            size,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        create_font_bind_group(
+            &self.device,
+            &self.gui_overlay_layout,
+            &self.brand_sampler,
+            &view,
+        )
+    }
+
     /// The largest width or height of a 2D texture on this device, for the
     /// caller that builds an atlas to fit it.
     #[must_use]

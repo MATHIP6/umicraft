@@ -7,7 +7,7 @@ Status: **in progress** (2026-12-16). Design: ADR-0112.
 | 1.9.1 | ADR, plan, ABI (`glyph_set`, three structs), header, layout tests | done |
 | 1.9.2 | Host: validation, per-mod set, merged glyph table | done |
 | 1.9.3 | UI: substitution into plane 15, the font measures a glyph | done |
-| 1.9.4 | Renderer: glyph textures, UI pass and name tags draw glyphs | |
+| 1.9.4 | Renderer: glyph textures, UI pass and name tags draw glyphs | done |
 | 1.9.5 | Client: sets of the enabled mods reach the font and the renderer | |
 | 1.9.6 | `umicraft-modapi` `Glyphs` handle, docs, template | |
 
