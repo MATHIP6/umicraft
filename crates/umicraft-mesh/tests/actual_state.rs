@@ -128,3 +128,31 @@ fn a_neighbour_on_another_side_keeps_the_east_variant_off() {
     // model (the unconnected look) is used instead of a hole.
     assert_eq!(fence_height(&[([0, 0, -1], stone)]), 0.5);
 }
+
+#[test]
+fn two_fences_of_one_chunk_keep_their_own_variants() {
+    // The meshing of a chunk remembers the model of each look it met: a
+    // second fence of the same state must still get its own connections.
+    let fence = BlockState::new(FENCE, 0);
+    let stone = BlockState::new(STONE, 0);
+    let scene = Scene(vec![
+        ([0, 0, 0], fence),
+        ([1, 0, 0], stone),
+        ([5, 0, 0], fence),
+        ([8, 0, 0], fence),
+        ([9, 0, 0], stone),
+    ]);
+    let mesh = mesh_chunk_with_models(ChunkPos::new(0, 0), &scene, &fence_context());
+    let height_at = |x: f32| {
+        mesh.vertices
+            .chunks_exact(4)
+            .find(|quad| {
+                let min = quad.iter().map(|v| v.position[0]).fold(f32::MAX, f32::min);
+                min == x && quad[0].position[1] > 0.0
+            })
+            .map(|quad| quad[0].position[1])
+    };
+    assert_eq!(height_at(0.0), Some(0.25), "connected to the stone");
+    assert_eq!(height_at(5.0), Some(0.5), "alone");
+    assert_eq!(height_at(8.0), Some(0.25), "connected again");
+}

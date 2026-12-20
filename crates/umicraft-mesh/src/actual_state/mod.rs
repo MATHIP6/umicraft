@@ -36,7 +36,8 @@ mod tripwire;
 mod vine;
 mod wall;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::OnceLock;
 
 use umicraft_model::{definition, BlockModel, BlockModelSet};
 use umicraft_world::BlockState;
@@ -51,7 +52,7 @@ pub(crate) type Props<'a> = BTreeMap<&'a str, &'a str>;
 const MAX_OVERRIDES: usize = 5;
 
 /// Blockstate properties computed from the neighbours.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Overrides {
     items: [(&'static str, &'static str); MAX_OVERRIDES],
     len: usize,
@@ -85,6 +86,18 @@ impl Overrides {
     }
 }
 
+/// The models already found while meshing one chunk, by wire state and
+/// neighbour-dependent properties.
+///
+/// A chunk holds a few kinds of grass, dirt, fences or stairs many times
+/// over, and each lookup used to build, sort and parse its key as strings
+/// (a dozen allocations for every grass block): with the memo a chunk pays
+/// that once per distinct block look.
+#[derive(Debug, Default)]
+pub(crate) struct ModelMemo<'a> {
+    models: HashMap<(BlockState, Overrides), Option<&'a BlockModel>>,
+}
+
 /// The baked model of `state` at `position` with its neighbour-dependent
 /// properties applied.
 ///
@@ -97,19 +110,35 @@ pub(crate) fn model_for<'a>(
     position: [i32; 3],
     state: BlockState,
 ) -> Option<&'a BlockModel> {
+    model_for_memo(models, &mut ModelMemo::default(), source, position, state)
+}
+
+/// [`model_for`] that remembers its answers in `memo`, which must only ever
+/// be used with the same `models`.
+pub(crate) fn model_for_memo<'a>(
+    models: &'a BlockModelSet,
+    memo: &mut ModelMemo<'a>,
+    source: &dyn BlockSource,
+    position: [i32; 3],
+    state: BlockState,
+) -> Option<&'a BlockModel> {
     let family = family_of(state)?;
     let rule = definition(state.id())?.state(state.metadata())?;
-    let base = parse_key(rule.variant);
     let context = Context {
         source,
         position,
         state,
-        base: &base,
+        variant: rule.variant,
     };
     let overrides = (family.overrides)(&context)?;
-    let key = merge_key(&base, overrides.as_slice());
-    let document = overrides.document.unwrap_or(rule.blockstate);
-    models.model_by_key(document, &key)
+    *memo
+        .models
+        .entry((state, overrides))
+        .or_insert_with_key(|(_, overrides)| {
+            let key = merge_key(&parse_key(rule.variant), overrides.as_slice());
+            let document = overrides.document.unwrap_or(rule.blockstate);
+            models.model_by_key(document, &key)
+        })
 }
 
 /// The neighbour-dependent properties of `state` at `position`, as
@@ -132,12 +161,11 @@ pub fn properties_for(
     else {
         return Vec::new();
     };
-    let base = parse_key(rule.variant);
     let context = Context {
         source,
         position,
         state,
-        base: &base,
+        variant: rule.variant,
     };
     (family.overrides)(&context)
         .map(|overrides| overrides.as_slice().to_vec())
@@ -152,8 +180,19 @@ pub(crate) struct Context<'a> {
     pub(crate) position: [i32; 3],
     /// The wire state of the block.
     pub(crate) state: BlockState,
-    /// Properties of the metadata-derived registry key.
-    pub(crate) base: &'a Props<'a>,
+    /// The metadata-derived registry key (`facing=north,half=top`).
+    pub(crate) variant: &'static str,
+}
+
+impl Context<'_> {
+    /// The property `name` of the registry key, read without allocating.
+    pub(crate) fn base(&self, name: &str) -> Option<&'static str> {
+        self.variant
+            .split(',')
+            .filter_map(|pair| pair.split_once('='))
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| value)
+    }
 }
 
 /// One block family: which ids it owns and how it reads the neighbours.
@@ -178,7 +217,7 @@ const FAMILIES: &[Family] = &[
     },
     Family {
         handles: gate::handles,
-        overrides: |c| gate::overrides(c.source, c.position, c.base.get("facing")?),
+        overrides: |c| gate::overrides(c.source, c.position, c.base("facing")?),
     },
     Family {
         handles: door::handles,
@@ -210,9 +249,31 @@ const FAMILIES: &[Family] = &[
     },
 ];
 
+/// Block ids a wire state can name (12 bits).
+const ID_COUNT: u16 = 4096;
+
 /// The family owning `state`, if its look depends on the neighbours.
 fn family_of(state: BlockState) -> Option<&'static Family> {
-    FAMILIES.iter().find(|family| (family.handles)(state.id()))
+    FAMILIES.get(family_index(state.id())?)
+}
+
+/// The index in [`FAMILIES`] of the family owning block `id`.
+///
+/// Every solid block of a chunk asks, so the answer comes from a table built
+/// once instead of eleven `handles` calls.
+fn family_index(id: u16) -> Option<usize> {
+    static TABLE: OnceLock<Box<[u8]>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        (0..ID_COUNT)
+            .map(|id| {
+                FAMILIES
+                    .iter()
+                    .position(|family| (family.handles)(id))
+                    .map_or(0, |index| index as u8 + 1)
+            })
+            .collect()
+    });
+    usize::from(*table.get(usize::from(id))?).checked_sub(1)
 }
 
 /// Splits a registry key (`facing=north,half=top`) into its properties.
@@ -264,6 +325,14 @@ mod tests {
     fn properties_for_is_empty_without_a_family() {
         let source = test_support::Grid::default();
         assert!(properties_for(&source, [0, 0, 0], BlockState::new(1, 0)).is_empty());
+    }
+
+    #[test]
+    fn the_family_table_agrees_with_every_family_test() {
+        for id in 0..ID_COUNT {
+            let linear = FAMILIES.iter().position(|family| (family.handles)(id));
+            assert_eq!(family_index(id), linear, "block id {id}");
+        }
     }
 
     #[test]
