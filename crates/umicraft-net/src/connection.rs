@@ -9,15 +9,28 @@
 //! pending buffer, and peel whole frames off it, so a truncated TCP read is
 //! simply "wait for more bytes" (frames only peek at complete varints).
 
+use std::time::Duration;
+
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::TcpStream;
+use tokio::time::Instant;
 use umicraft_protocol::encryption::{AesCfb8Stream, ConnectionCiphers};
 use umicraft_protocol::framing::MAX_PACKET_LEN;
 use umicraft_protocol::varint::take_var_u32;
 use umicraft_protocol::{EncodablePacket, Framing, ProtocolError};
 
 use crate::error::NetError;
+
+/// How long the server may stay silent before the connection is dropped:
+/// MCP `NetworkManager`'s `ReadTimeoutHandler(30)` (`disconnect.timeout`).
+/// Only received bytes reset it, so a client that keeps sending still times
+/// out when the server goes quiet.
+pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long a TCP connect may take: netty's default `CONNECT_TIMEOUT_MILLIS`
+/// (30 000), which the reference client keeps.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A connected (or connecting) 1.8 client socket, half-duplicated for
 /// concurrent-safe sequential use.
@@ -40,6 +53,10 @@ pub struct Connection {
     write_body_buf: Vec<u8>,
     /// Reusable scratch buffer for framed/encrypted write payloads.
     write_frame_buf: Vec<u8>,
+    /// When the socket last delivered bytes; the read timeout counts from here.
+    last_read: Instant,
+    /// How long the server may stay silent ([`READ_TIMEOUT`] by default).
+    read_timeout: Duration,
 }
 
 impl Connection {
@@ -51,7 +68,8 @@ impl Connection {
     ///
     /// # Errors
     /// [`NetError::UnknownHost`] when the name gives no address,
-    /// [`NetError::Io`] on connect failure.
+    /// [`NetError::TimedOut`] after [`CONNECT_TIMEOUT`], [`NetError::Io`] on
+    /// connect failure.
     pub async fn connect(host: &str, port: u16) -> Result<Self, NetError> {
         let unknown = || NetError::UnknownHost {
             host: host.to_string(),
@@ -63,7 +81,11 @@ impl Connection {
         if addresses.is_empty() {
             return Err(unknown());
         }
-        let stream = TcpStream::connect(&addresses[..]).await?;
+        let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(&addresses[..]))
+            .await
+            .map_err(|_| NetError::TimedOut {
+                operation: "connect",
+            })??;
         // The vanilla client sets TCP_NODELAY (netty `TCP_NODELAY`). Without
         // it Nagle's algorithm holds a small packet until the previous one is
         // acknowledged, so a swing and its attack sent in one tick reached the
@@ -91,7 +113,15 @@ impl Connection {
             recv_buf: vec![0u8; 65536],
             write_body_buf: Vec::with_capacity(512),
             write_frame_buf: Vec::with_capacity(1024),
+            last_read: Instant::now(),
+            read_timeout: READ_TIMEOUT,
         }
+    }
+
+    /// Changes how long the server may stay silent before
+    /// [`Connection::read_packet`] fails with [`NetError::TimedOut`].
+    pub fn set_read_timeout(&mut self, timeout: Duration) {
+        self.read_timeout = timeout;
     }
 
     /// The host part of the connect target (handshake default address).
@@ -106,13 +136,15 @@ impl Connection {
         self.port
     }
 
-    /// Applies a `Set Compression` threshold. A threshold of 0 (or negative)
-    /// disables the compression layer entirely, per the community docs.
+    /// Applies a `Set Compression` threshold. A negative threshold disables
+    /// the compression layer; zero compresses every packet, as MCP
+    /// `NetworkManager.setCompressionTreshold` does (`>= 0` turns
+    /// compression on).
     ///
     /// Left public for test instrumentation (fake servers that negotiate
     /// compression mid-stream).
     pub fn set_compression_threshold(&mut self, threshold: i32) {
-        self.framing = if threshold <= 0 {
+        self.framing = if threshold < 0 {
             Framing::Raw
         } else {
             Framing::Compressed {
@@ -223,9 +255,15 @@ impl Connection {
     /// Uses an $O(1)$ cursor sliding window over `pending` to eliminate repeated
     /// quadratic buffer shifting when multiple packets arrive in a single TCP read.
     ///
+    /// The server may stay silent for the read timeout ([`READ_TIMEOUT`]
+    /// unless [`Connection::set_read_timeout`] changed it) at most, counted
+    /// from the last bytes it sent; dropping this future and calling it again
+    /// does not restart that clock.
+    ///
     /// # Errors
     /// [`NetError::ConnectionClosed`] on EOF, [`NetError::Protocol`] on
-    /// malformed frames, [`NetError::Io`] on socket failure.
+    /// malformed frames, [`NetError::Io`] on socket failure,
+    /// [`NetError::TimedOut`] after the read timeout without data.
     pub async fn read_packet(&mut self) -> Result<(u8, Vec<u8>), NetError> {
         loop {
             let pending_slice = &self.pending[self.cursor..];
@@ -250,7 +288,12 @@ impl Connection {
                 self.cursor = 0;
             }
 
-            let n = self.read_half.read(self.recv_buf.as_mut_slice()).await?;
+            let deadline = self.last_read + self.read_timeout;
+            let read = self.read_half.read(self.recv_buf.as_mut_slice());
+            let n = tokio::time::timeout_at(deadline, read)
+                .await
+                .map_err(|_| NetError::TimedOut { operation: "read" })??;
+            self.last_read = Instant::now();
             if n == 0 {
                 return Err(NetError::ConnectionClosed);
             }
@@ -342,6 +385,39 @@ mod tests {
 
     fn push_var(pending: &mut Vec<u8>, value: u32) {
         umicraft_protocol::varint::write_var_u32(pending, value).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_zero_threshold_compresses_and_a_negative_one_turns_compression_off() {
+        // Regression: a zero threshold turned compression off, while 1.8.9
+        // compresses every packet from `>= 0` on.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut connection = Connection::connect("127.0.0.1", port).await.unwrap();
+        connection.set_compression_threshold(0);
+        assert_eq!(connection.framing, Framing::Compressed { threshold: 0 });
+        connection.set_compression_threshold(256);
+        assert_eq!(connection.framing, Framing::Compressed { threshold: 256 });
+        connection.set_compression_threshold(-1);
+        assert_eq!(connection.framing, Framing::Raw);
+    }
+
+    #[tokio::test]
+    async fn a_silent_server_times_out_even_when_the_read_is_restarted() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut connection = Connection::connect("127.0.0.1", port).await.unwrap();
+        let (_server, _) = listener.accept().await.unwrap();
+        connection.set_read_timeout(Duration::from_millis(200));
+        // Dropping the read and starting it again (as the play loop does when
+        // a command wins its race) must not restart the clock.
+        for _ in 0..3 {
+            let read =
+                tokio::time::timeout(Duration::from_millis(50), connection.read_packet()).await;
+            assert!(read.is_err(), "nothing to read yet");
+        }
+        let error = connection.read_packet().await.unwrap_err();
+        assert!(matches!(error, NetError::TimedOut { operation: "read" }));
     }
 
     #[tokio::test]
