@@ -527,6 +527,10 @@ mod tests {
     #[test]
     fn an_idle_mod_set_leaves_the_input_alone() {
         let mut runtime = ModsRuntime::new(&ModsOptions::default());
+        runtime
+            .registry_mut()
+            .set_enabled("toggle_sprint", false)
+            .expect("the mod exists");
         let mut state = InputState {
             forward: -1.0,
             sprint: true,
@@ -660,6 +664,11 @@ mod tests {
     #[test]
     fn the_legacy_animations_follow_the_switch_and_the_toggles() {
         let mut runtime = ModsRuntime::new(&ModsOptions::default());
+        assert_eq!(runtime.biped_style(), BipedStyle::V1_7, "on by default");
+        runtime
+            .registry_mut()
+            .set_enabled(LEGACY_ANIMATIONS_ID, false)
+            .expect("the mod exists");
         assert_eq!(runtime.legacy_animations(), LegacyAnimations::default());
         runtime
             .registry_mut()
@@ -757,6 +766,11 @@ mod tests {
     fn the_scoreboard_is_vanilla_until_the_mod_is_switched_on() {
         use umicraft_builtin_mods::SettingValue;
         let mut runtime = ModsRuntime::new(&ModsOptions::default());
+        assert!(!runtime.scoreboard().show_scores, "on by default");
+        runtime
+            .registry_mut()
+            .set_enabled(SCOREBOARD_ID, false)
+            .expect("the mod exists");
         assert_eq!(runtime.scoreboard(), SidebarStyle::default());
         let registry = runtime.registry_mut();
         registry

@@ -19,7 +19,7 @@ first-person hand.
 
 ## Decision
 
-A visual mod `legacy_animations` ("1.7 Animations", off by default) with one
+A visual mod `legacy_animations` ("1.7 Animations", off by default; on since ADR-0113) with one
 toggle per real difference, all on by default:
 
 - `block_hit`: an item in use (sword raised, food, drawn bow) keeps the swing

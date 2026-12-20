@@ -127,7 +127,7 @@ feature must not grow them.
   to it (`Motion::glide`: a critically damped spring, no overshoot, settled in about a quarter
   of a second), except while the thumb is held, when it follows at once. A settings page
   starts at the top without gliding from the previous mod's offset.
-- **Zoom.** A visual mod (`zoom`, off by default) with four settings: factor (1.5 to 10, default 4),
+- **Zoom.** A visual mod (`zoom`, on by default since ADR-0113) with four settings: factor (1.5 to 10, default 4),
   smooth, wheel changes the zoom, slower mouse. Its key is a real key binding, `Action::Zoom`
   (C by default, in the controls screen). The window holds the key (only in a running game
   with the mouse captured and no screen) and multiplies the field of view by `Zoom::step`
@@ -142,9 +142,9 @@ feature must not grow them.
   thread folds both into one angle. Its icon is the Phosphor camera turned (12 degrees)
   clockwise: `gen_icons.py` turns an icon listed in `TURNS` about the centre of the grid and
   shrinks it a little (`TURNED_FIT`) so a corner stays off the bitmap edge.
-- **1.7 Animations.** A visual mod (`legacy_animations`, off by default) with three toggles,
+- **1.7 Animations.** A visual mod (`legacy_animations`, on by default since ADR-0113) with three toggles,
   `block_hit`, `equip` and `sneak_camera`; the game thread runs them. See ADR-0079.
-- **Scoreboard.** A visual mod (`scoreboard`, off by default) that hides the sidebar
+- **Scoreboard.** A visual mod (`scoreboard`, on by default since ADR-0113) that hides the sidebar
   scores and scales the sidebar; the HUD draws it from `HudState::sidebar_style`. See
   ADR-0112.
 - **Known limits.** `keystrokes` and the toggle-sprint indicator need WASD state in

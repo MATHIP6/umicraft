@@ -16,7 +16,7 @@ static META: ModMeta = ModMeta {
     name_key: "umicraft.mods.scoreboard.name",
     description_key: "umicraft.mods.scoreboard.desc",
     category: ModCategory::Visual,
-    default_enabled: false,
+    default_enabled: true,
 };
 
 const SETTINGS: &[SettingDef] = &[
@@ -58,10 +58,10 @@ mod tests {
     use crate::settings::ModSettings;
 
     #[test]
-    fn it_is_a_visual_mod_that_starts_off_and_hides_the_scores_at_full_size() {
+    fn it_is_a_visual_mod_that_starts_on_and_hides_the_scores_at_full_size() {
         let m = Scoreboard;
         assert_eq!(m.meta().category, ModCategory::Visual);
-        assert!(!m.meta().default_enabled, "vanilla is the default");
+        assert!(m.meta().default_enabled, "on in the default setup");
         assert!(m.hud().is_none(), "the sidebar is drawn by the HUD itself");
         let settings = ModSettings::defaults(m.settings());
         assert!(!settings.bool("show_scores"));

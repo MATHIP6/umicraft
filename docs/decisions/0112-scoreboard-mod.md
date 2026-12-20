@@ -10,7 +10,7 @@ the sidebar smaller (or larger) than the vanilla size, as in the usual PvP clien
 
 ## Decision
 
-- **A built-in visual mod, `scoreboard`** (off by default), with two settings:
+- **A built-in visual mod, `scoreboard`** (off by default; on since ADR-0113), with two settings:
   `show_scores` (toggle, default off, so switching the mod on removes the numbers)
   and `scale` (slider `0.5..=2.0`, step `0.05`, default `1.0`).
 - **The HUD draws the sidebar, not the mod.** The mod has no `hud()`; the client

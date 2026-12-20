@@ -42,19 +42,20 @@ impl From<TitleStyle> for TitleStyleSetting {
 }
 
 /// The saved form of [`ThemeId`]. A theme this version does not know reads as
-/// the default (`Vanilla`), so a file written by a newer version still loads.
+/// the default (`Ember`, the owner's choice for a fresh install), so a file
+/// written by a newer version still loads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeSetting {
-    /// Near-black flat controls with a violet accent.
-    Ember,
+    /// The 1.8 look, textured by the resource packs.
+    Vanilla,
     /// Beveled purple controls.
     Amethyst,
     // `serde(other)` must be the last variant.
-    /// The 1.8 look, textured by the resource packs.
+    /// Near-black flat controls with a violet accent.
     #[default]
     #[serde(other)]
-    Vanilla,
+    Ember,
 }
 
 impl From<ThemeSetting> for ThemeId {
@@ -123,8 +124,8 @@ mod tests {
     }
 
     #[test]
-    fn the_default_theme_is_vanilla() {
-        assert_eq!(MenuOptions::default().theme(), ThemeId::Vanilla);
+    fn the_default_theme_is_ember() {
+        assert_eq!(MenuOptions::default().theme(), ThemeId::Ember);
     }
 
     #[test]
@@ -142,8 +143,14 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_theme_reads_as_vanilla() {
+    fn an_unknown_theme_reads_as_ember() {
         let options: MenuOptions = toml::from_str("theme = \"neon\"").expect("parses");
+        assert_eq!(options.theme(), ThemeId::Ember);
+    }
+
+    #[test]
+    fn a_saved_vanilla_theme_stays_vanilla() {
+        let options: MenuOptions = toml::from_str("theme = \"vanilla\"").expect("parses");
         assert_eq!(options.theme(), ThemeId::Vanilla);
     }
 

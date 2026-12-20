@@ -23,7 +23,7 @@ static META: ModMeta = ModMeta {
     name_key: "umicraft.mods.toggle_sprint.name",
     description_key: "umicraft.mods.toggle_sprint.desc",
     category: ModCategory::Gameplay,
-    default_enabled: false,
+    default_enabled: true,
 };
 
 /// The key of the switch in the saved state (append-only, like the settings).
@@ -180,6 +180,6 @@ mod tests {
         let m = ToggleSprint::default();
         assert!(m.hud().is_none());
         assert!(m.settings().is_empty());
-        assert!(!META.default_enabled);
+        assert!(META.default_enabled, "on in the default setup");
     }
 }

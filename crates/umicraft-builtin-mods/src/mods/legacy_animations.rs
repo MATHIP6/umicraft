@@ -17,7 +17,7 @@ static META: ModMeta = ModMeta {
     name_key: "umicraft.mods.legacy_animations.name",
     description_key: "umicraft.mods.legacy_animations.desc",
     category: ModCategory::Visual,
-    default_enabled: false,
+    default_enabled: true,
 };
 
 const SETTINGS: &[SettingDef] = &[
@@ -67,10 +67,10 @@ mod tests {
     use crate::settings::ModSettings;
 
     #[test]
-    fn it_is_a_visual_mod_that_starts_off_with_every_animation_selected() {
+    fn it_is_a_visual_mod_that_starts_on_with_every_animation_selected() {
         let m = LegacyAnimations;
         assert_eq!(m.meta().category, ModCategory::Visual);
-        assert!(!m.meta().default_enabled, "the 1.8 look is the default");
+        assert!(m.meta().default_enabled, "on in the default setup");
         assert!(m.hud().is_none(), "it draws no widget");
         let settings = ModSettings::defaults(m.settings());
         for key in [

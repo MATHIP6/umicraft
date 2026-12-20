@@ -14,7 +14,7 @@ static META: ModMeta = ModMeta {
     name_key: "umicraft.mods.zoom.name",
     description_key: "umicraft.mods.zoom.desc",
     category: ModCategory::Visual,
-    default_enabled: false,
+    default_enabled: true,
 };
 
 const SETTINGS: &[SettingDef] = &[
@@ -64,9 +64,9 @@ mod tests {
     use crate::settings::{ModSettings, SettingValue};
 
     #[test]
-    fn it_is_a_visual_mod_that_starts_off_with_a_smooth_fourfold_zoom() {
+    fn it_is_a_visual_mod_that_starts_on_with_a_smooth_fourfold_zoom() {
         assert_eq!(Zoom.meta().category, ModCategory::Visual);
-        assert!(!Zoom.meta().default_enabled);
+        assert!(Zoom.meta().default_enabled, "on in the default setup");
         assert!(Zoom.hud().is_none(), "it draws no widget");
         let settings = ModSettings::defaults(Zoom.settings());
         assert_eq!(settings.number("factor"), 4.0);
