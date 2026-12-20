@@ -15,7 +15,7 @@ use umicraft_builtin_mods::{
 };
 use umicraft_game::legacy::LegacyAnimations;
 use umicraft_model::entity::BipedStyle;
-use umicraft_render::{MotionBlurSettings, MotionBlurVersion};
+use umicraft_render::{MotionBlurSettings, MotionBlurVersion, SidebarStyle};
 use umicraft_ui::menus::{HudEditorOutcome, ModsOutcome};
 
 use crate::debug::better_f3::BetterF3;
@@ -36,6 +36,9 @@ const ZOOM_ID: &str = "zoom";
 
 /// The id of the No Hurt Cam mod.
 const NO_HURT_CAM_ID: &str = "no_hurt_cam";
+
+/// The id of the Scoreboard mod, whose settings the HUD draws the sidebar with.
+const SCOREBOARD_ID: &str = "scoreboard";
 
 /// The id of the 1.7 Animations mod, whose toggles the game thread is given.
 const LEGACY_ANIMATIONS_ID: &str = "legacy_animations";
@@ -246,6 +249,20 @@ impl ModsRuntime {
         self.registry
             .mods()
             .any(|view| view.meta.id.as_str() == NO_HURT_CAM_ID && view.enabled)
+    }
+
+    /// How the HUD draws the scoreboard sidebar: the vanilla look while the
+    /// Scoreboard mod is off, else its settings (ADR-0112). Read every frame,
+    /// so a change in the menu applies at once.
+    #[must_use]
+    pub fn scoreboard(&self) -> SidebarStyle {
+        self.registry
+            .mods()
+            .find(|view| view.meta.id.as_str() == SCOREBOARD_ID && view.enabled)
+            .map_or_else(SidebarStyle::default, |view| SidebarStyle {
+                show_scores: view.settings.bool("show_scores"),
+                scale: view.settings.number("scale"),
+            })
     }
 
     /// The 1.7 animations the game thread is to run: all off while the
@@ -734,6 +751,33 @@ mod tests {
             .set_enabled("no_hurt_cam", true)
             .expect("the mod exists");
         assert!(runtime.no_hurt_cam());
+    }
+
+    #[test]
+    fn the_scoreboard_is_vanilla_until_the_mod_is_switched_on() {
+        use umicraft_builtin_mods::SettingValue;
+        let mut runtime = ModsRuntime::new(&ModsOptions::default());
+        assert_eq!(runtime.scoreboard(), SidebarStyle::default());
+        let registry = runtime.registry_mut();
+        registry
+            .set_enabled(SCOREBOARD_ID, true)
+            .expect("the mod exists");
+        registry
+            .set_setting(SCOREBOARD_ID, "scale", &SettingValue::Number(1.5))
+            .expect("the setting exists");
+        let chosen = SidebarStyle {
+            show_scores: false,
+            scale: 1.5,
+        };
+        assert_eq!(runtime.scoreboard(), chosen);
+        let text = toml::to_string(&runtime.config()).expect("serializes");
+        let restarted = ModsRuntime::new(&toml::from_str(&text).expect("parses"));
+        assert_eq!(restarted.scoreboard(), chosen);
+        runtime
+            .registry_mut()
+            .set_enabled(SCOREBOARD_ID, false)
+            .expect("the mod exists");
+        assert_eq!(runtime.scoreboard(), SidebarStyle::default());
     }
 
     #[test]

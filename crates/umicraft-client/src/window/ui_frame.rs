@@ -279,6 +279,7 @@ impl App {
         // HUD compares equal and is not built again (perf 2, B2).
         self.frame.hud.now = Some(self.hud_cache.clock(Instant::now()));
         self.frame.hud.show_tab_list = show_tab_list;
+        self.frame.hud.sidebar_style = self.mods.scoreboard();
         // The mod widgets change with the frame (the fps, the position):
         // they are drawn after the cached HUD, in the same place of the order.
         self.frame.hud.mod_widgets.clear();
