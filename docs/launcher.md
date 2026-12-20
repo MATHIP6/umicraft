@@ -260,7 +260,18 @@ and runs in the same sandbox (network, Wayland/X11, GPU, PulseAudio, and
 `~/.minecraft` read-only for an official installation's assets). A bundle is
 not a repository: `flatpak update` does not update it, installing the newer
 file does. Flathub would give updates; the manifest is ready for it, apart from
-`cargo-sources.json`, which Flathub requires instead of `cargo vendor`. Neither release takes GitHub's "latest" badge, which stays on
+`cargo-sources.json`, which Flathub requires instead of `cargo vendor`.
+
+On Arch Linux, `crates/umicraft-launcher/linux/arch/PKGBUILD` packages the
+versioned Linux zip as `umicraft-launcher-bin` (`makepkg -si` in that folder):
+the program in `/usr/bin`, the menu entry unchanged (its `Exec` finds
+`/usr/bin` in `PATH`), the icons under `/usr/share/icons/hicolor/` and the
+licences under `/usr/share/licenses/`. A system install is safe because the
+launcher never replaces its own binary; the game stays per user in
+`$XDG_DATA_HOME/umicraft`. Besides what the binary links, it depends on what
+winit and wgpu open at run time (X11, Wayland, xkbcommon, Vulkan) and on
+`alsa-lib` for the client. On a new launcher release, bump `pkgver`, reset
+`pkgrel` and run `updpkgsums`; nothing builds it in CI. Neither release takes GitHub's "latest" badge, which stays on
 the client's stable releases. The launcher's "needs a newer launcher" message
 links to the `launcher` release page. `ci.yml` also runs clippy and the
 launcher's tests on Windows on every push.
