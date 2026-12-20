@@ -46,3 +46,15 @@ the vanilla movement rules.
   server without a resync.
 - Depth Strider, Speed, Slowness and Jump Boost are known gaps until M8/M9.
 - Creative and spectator flight are out of scope (a later item).
+
+## Amendment (2026-12-20)
+
+Decision 1 missed a second water check: `EntityLivingBase.updateFallState`,
+called from `moveEntity` right after the collisions, runs
+`handleWaterMovement` again when the tick started out of the water. A player
+carried by a shallow current re-enters the scanned range almost every other
+tick and got the 0.014 push one tick late, which GrimAC reported as a
+Simulation offset. `physics::update_water_state` now runs at both points.
+A flying player is no longer pushed (`EntityPlayer.isPushedByWater`), a
+spectator gets the water check like anyone else, and the water and lava scans
+use the `float` constants of the reference (`docs/sources.md`, 2026-12-20).

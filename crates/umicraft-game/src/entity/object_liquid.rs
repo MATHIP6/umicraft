@@ -15,7 +15,7 @@ use umicraft_world::fluid::Liquid;
 
 use super::objects::bounds;
 use super::record::EntityRecord;
-use crate::media::water_current;
+use crate::media::{water_current, water_scan_bounds};
 use crate::shapes::BlockSource;
 
 /// How the box of an entity is scanned for water.
@@ -40,11 +40,11 @@ pub(super) fn handle_water<S: BlockSource + ?Sized>(
     scan: Scan,
 ) -> bool {
     let bounds = bounds(entity);
-    let shrink = match scan {
-        Scan::Shrunk => DVec3::new(0.001, 0.4 + 0.001, 0.001),
-        Scan::Whole => DVec3::ZERO,
+    let scanned = match scan {
+        Scan::Shrunk => water_scan_bounds(bounds),
+        Scan::Whole => bounds,
     };
-    match water_current(bounds.min + shrink, bounds.max - shrink, world) {
+    match water_current(scanned, world) {
         Some(push) => {
             entity.velocity += push.as_vec3();
             true
@@ -135,15 +135,17 @@ mod tests {
 
     #[test]
     fn a_dropped_item_scans_its_whole_box() {
-        // The item rests on the floor of a pool one block deep: its box
-        // shrunk by 0.4 is above the surface test, the whole box is not.
+        // The item floats 0.1 above a pool one block deep. Its box, 0.25
+        // tall, turns inside out when pulled in by 0.4 and is reordered
+        // (`AxisAlignedBB` constructor), which reaches down into the water;
+        // the whole box stays above it.
         let shallow = Pool {
             surface: 61,
             liquid: 9,
         };
-        let mut item = at(EntityKind::Item, 60.0);
-        assert!(handle_water(&mut item, &shallow, Scan::Whole));
-        assert!(!handle_water(&mut item, &shallow, Scan::Shrunk));
+        let mut item = at(EntityKind::Item, 61.1);
+        assert!(!handle_water(&mut item, &shallow, Scan::Whole));
+        assert!(handle_water(&mut item, &shallow, Scan::Shrunk));
     }
 
     #[test]
@@ -171,8 +173,7 @@ mod tests {
 
     /// Flies `kind` for one tick from `velocity`, in water or in the air.
     fn after_one_tick(kind: EntityKind, velocity: Vec3, in_water: bool) -> Vec3 {
-        // 62.3: a box 0.25 tall shrunk by 0.4 is inverted, and the scan of the
-        // reference finds water only for some heights (0.15 to 0.6 of a block).
+        // 62.3: deep inside the water, or high above the dry floor.
         let mut object = at(kind, 62.3);
         object.velocity = velocity;
         let (wet, dry) = (
