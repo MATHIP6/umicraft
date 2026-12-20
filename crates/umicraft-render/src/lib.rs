@@ -21,6 +21,7 @@ mod camera;
 mod capture;
 pub mod cave_graph;
 mod chunk_pass;
+pub mod chunk_vertex;
 mod clouds;
 mod dynamic_blocks;
 mod dynamic_lights;

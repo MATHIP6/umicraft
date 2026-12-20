@@ -21,10 +21,12 @@ use std::ops::Range;
 
 use umicraft_mesh::Vertex;
 
+use crate::chunk_vertex::{pack_chunk_vertices, CHUNK_VERTEX_BYTES};
+
 /// The allocation unit, in vertices.
 const GRAIN: u32 = 256;
-/// Bytes of one vertex.
-const VERTEX_BYTES: u64 = std::mem::size_of::<Vertex>() as u64;
+/// Bytes of one stored vertex: the packed [`crate::chunk_vertex::ChunkVertex`].
+const VERTEX_BYTES: u64 = CHUNK_VERTEX_BYTES;
 
 /// A range of vertices in a page of the arena.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,14 +160,20 @@ impl VertexArena {
         }
     }
 
-    /// Writes `vertices` at the start of `range`.
+    /// Writes `vertices` at the start of `range`, packed into the compact
+    /// chunk layout straight in the queue's staging memory.
     pub(crate) fn write(&self, queue: &wgpu::Queue, range: ArenaRange, vertices: &[Vertex]) {
-        if let Some(page) = self.pages.get(range.page as usize) {
-            queue.write_buffer(
-                &page.buffer,
-                u64::from(range.first) * VERTEX_BYTES,
-                bytemuck::cast_slice(vertices),
-            );
+        let Some(page) = self.pages.get(range.page as usize) else {
+            return;
+        };
+        let Some(size) = wgpu::BufferSize::new(vertices.len() as u64 * VERTEX_BYTES) else {
+            return;
+        };
+        let offset = u64::from(range.first) * VERTEX_BYTES;
+        if let Some(mut staging) = queue.write_buffer_with(&page.buffer, offset, size) {
+            pack_chunk_vertices(vertices, |at, bytes| {
+                staging.slice(at..at + bytes.len()).copy_from_slice(bytes);
+            });
         }
     }
 

@@ -30,6 +30,10 @@ naga = { version = "30.0.1", features = ["wgsl-in"] }
 name = "cave_graph"
 harness = false
 
+[[bench]]
+name = "chunk_vertex"
+harness = false
+
 [features]
 # Forwards to `umicraft-core/profiling`: puffin CPU spans.
 profiling = ["umicraft-core/profiling"]

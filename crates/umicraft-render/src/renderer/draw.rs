@@ -226,11 +226,11 @@ impl Renderer {
         self.quad_indices.bind(pass);
         pass.set_bind_group(0, &self.chunk_bind_group, &[]);
         if !self.visible_solid.is_empty() {
-            pass.set_pipeline(&self.terrain_solid_pipeline);
+            pass.set_pipeline(&self.chunk_solid_pipeline);
             draws += self.draw_visible_opaque(pass, true);
         }
         if !self.visible_cutout.is_empty() {
-            pass.set_pipeline(&self.terrain_pipeline);
+            pass.set_pipeline(&self.chunk_cutout_pipeline);
             draws += self.draw_visible_opaque(pass, false);
         }
         // The moving blocks need the cutout pipeline whatever came before:
@@ -316,12 +316,13 @@ impl Renderer {
     /// calls.
     fn draw_transparent_terrain(&self, pass: &mut wgpu::RenderPass<'_>) -> u32 {
         let mut draws = 0;
-        pass.set_pipeline(&self.terrain_transparent_pipeline);
+        pass.set_pipeline(&self.chunk_transparent_pipeline);
         pass.set_bind_group(0, &self.chunk_bind_group, &[]);
         self.quad_indices.bind(pass);
         let mut bound_page = None;
         if self.draws_indirect() {
             draws += self.draw_batches(pass, List::Translucent);
+            pass.set_pipeline(&self.terrain_transparent_pipeline);
             self.moving_blocks.draw_transparent(pass);
             return draws;
         }
@@ -340,7 +341,8 @@ impl Renderer {
             draws += Self::draw_runs(pass, arena, transparent.range, &draw.runs, &mut bound_page);
         }
         // Drawn after the chunks' blended faces: a handful of quads, so no
-        // sorting against them.
+        // sorting against them. They carry the full vertex.
+        pass.set_pipeline(&self.terrain_transparent_pipeline);
         self.moving_blocks.draw_transparent(pass);
         draws
     }

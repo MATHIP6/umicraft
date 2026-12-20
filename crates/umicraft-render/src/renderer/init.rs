@@ -10,7 +10,7 @@ use winit::window::Window;
 
 use super::pipelines::{
     create_overlay_pipeline, create_overlay_pipeline_with_entry, create_terrain_pipeline,
-    TerrainPipelineState, TERRAIN_WGSL,
+    TerrainPipelineState, TerrainVertices, TERRAIN_WGSL,
 };
 use super::resources;
 use super::surface::{
@@ -247,14 +247,34 @@ impl Renderer {
             &terrain_layout,
             format,
             TerrainPipelineState::opaque(),
+            TerrainVertices::Full,
         );
         let quad_indices = QuadIndices::new(&device);
-        let terrain_solid_pipeline = create_terrain_pipeline(
+        // The chunk arena holds packed vertices (`chunk_vertex`); the moving
+        // blocks, items, cracks and icons keep the full vertex.
+        let chunk_solid_pipeline = create_terrain_pipeline(
             &device,
             &terrain_shader,
             &terrain_layout,
             format,
             TerrainPipelineState::solid(),
+            TerrainVertices::Chunk,
+        );
+        let chunk_cutout_pipeline = create_terrain_pipeline(
+            &device,
+            &terrain_shader,
+            &terrain_layout,
+            format,
+            TerrainPipelineState::opaque(),
+            TerrainVertices::Chunk,
+        );
+        let chunk_transparent_pipeline = create_terrain_pipeline(
+            &device,
+            &terrain_shader,
+            &terrain_layout,
+            format,
+            TerrainPipelineState::transparent(),
+            TerrainVertices::Chunk,
         );
         let terrain_transparent_pipeline = create_terrain_pipeline(
             &device,
@@ -262,6 +282,7 @@ impl Renderer {
             &terrain_layout,
             format,
             TerrainPipelineState::transparent(),
+            TerrainVertices::Full,
         );
         let crack_pipeline = create_terrain_pipeline(
             &device,
@@ -269,6 +290,7 @@ impl Renderer {
             &terrain_layout,
             format,
             TerrainPipelineState::cracks(),
+            TerrainVertices::Full,
         );
         let overlay_pipeline = create_overlay_pipeline(
             &device,
@@ -366,6 +388,7 @@ impl Renderer {
             &terrain_layout,
             format,
             TerrainPipelineState::icon(),
+            TerrainVertices::Full,
         );
         let icon_bind_group = create_terrain_bind_group(
             &device,
@@ -424,7 +447,9 @@ impl Renderer {
             local_camera_bind_group,
             local_terrain_bind_group,
             terrain_pipeline,
-            terrain_solid_pipeline,
+            chunk_solid_pipeline,
+            chunk_cutout_pipeline,
+            chunk_transparent_pipeline,
             quad_indices,
             procedural_cutout: cutout_layers(
                 &block_data,

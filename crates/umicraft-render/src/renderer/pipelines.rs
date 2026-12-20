@@ -132,12 +132,47 @@ impl TerrainPipelineState {
     }
 }
 
+/// Which vertices a terrain pipeline reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TerrainVertices {
+    /// The mesher's full [`Vertex`]: moving blocks, items, cracks, icons.
+    Full,
+    /// The packed [`ChunkVertex`](crate::chunk_vertex::ChunkVertex) of the
+    /// chunk arena.
+    Chunk,
+}
+
+impl TerrainVertices {
+    fn entry_point(self) -> &'static str {
+        match self {
+            Self::Full => "vs_main",
+            Self::Chunk => "vs_chunk",
+        }
+    }
+
+    fn layout(self) -> wgpu::VertexBufferLayout<'static> {
+        let (array_stride, attributes): (u64, &'static [wgpu::VertexAttribute]) = match self {
+            Self::Full => (std::mem::size_of::<Vertex>() as u64, &TERRAIN_ATTRIBUTES),
+            Self::Chunk => (
+                crate::chunk_vertex::CHUNK_VERTEX_BYTES,
+                &crate::chunk_vertex::CHUNK_ATTRIBUTES,
+            ),
+        };
+        wgpu::VertexBufferLayout {
+            array_stride,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes,
+        }
+    }
+}
+
 pub(super) fn create_terrain_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     bind_group_layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
     state: TerrainPipelineState,
+    vertices: TerrainVertices,
 ) -> wgpu::RenderPipeline {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("terrain pipeline layout"),
@@ -149,13 +184,9 @@ pub(super) fn create_terrain_pipeline(
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: Some("vs_main"),
+            entry_point: Some(vertices.entry_point()),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<Vertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &TERRAIN_ATTRIBUTES,
-            })],
+            buffers: &[Some(vertices.layout())],
         },
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,

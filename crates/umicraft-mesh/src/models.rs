@@ -115,6 +115,7 @@ pub fn mesh_chunk_with_settings<S: BlockSource + ?Sized>(
     // once per liquid cell (F2-4d).
     let water = fluid_layers(Liquid::Water, &context.atlas);
     let lava = fluid_layers(Liquid::Lava, &context.atlas);
+    let mut memo = actual_state::ModelMemo::default();
     mesh_sections(pos, source, |mesh, position @ [wx, y, wz]| {
         let state = source.block(wx, y, wz);
         // Air is the overwhelming majority of a column: checking it before
@@ -138,8 +139,9 @@ pub fn mesh_chunk_with_settings<S: BlockSource + ?Sized>(
             fluid::emit_fluid(mesh, source, position, liquid, layers, tint);
             return;
         }
-        let model = actual_state::model_for(&context.models, &source, position, state)
-            .or_else(|| context.models.model(state));
+        let model =
+            actual_state::model_for_memo(&context.models, &mut memo, &source, position, state)
+                .or_else(|| context.models.model(state));
         let variant =
             model.and_then(|model| pick_variant(model, position, settings.block_alternatives));
         let lighting = if light_emission(state) == 0 {
