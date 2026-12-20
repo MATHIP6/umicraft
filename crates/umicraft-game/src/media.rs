@@ -75,24 +75,41 @@ pub fn collide_with_blocks<S: BlockSource + ?Sized>(player: &mut Player, world: 
 /// (MCP `World.handleMaterialAcceleration`, line 2125).
 const CURRENT_PUSH: f64 = 0.014;
 
-/// `Vec3.normalize`: a unit vector, or zero below a length of 1e-4.
-fn normalize(vector: DVec3) -> DVec3 {
-    let length = vector.length();
-    if length < 1.0e-4 {
-        DVec3::ZERO
-    } else {
-        vector / length
-    }
+/// How far `Entity.handleWaterMovement` pulls the top and the bottom of the
+/// box in before the water scan: the `float` 0.4 widened to `double`
+/// (MCP `Entity.java:1103`, `expand(0.0D, -0.4000000059604645D, 0.0D)`).
+const WATER_SCAN_DEPTH: f64 = 0.400_000_005_960_464_5;
+
+/// How far the box is contracted on every side after that
+/// (MCP `Entity.java:1103`, `contract(0.001D, 0.001D, 0.001D)`).
+const WATER_SCAN_INSET: f64 = 0.001;
+
+/// The box `Entity.handleWaterMovement` scans for water: `bounds` pulled in
+/// by [`WATER_SCAN_DEPTH`] vertically, then by [`WATER_SCAN_INSET`] on
+/// every side.
+///
+/// The two steps round like the reference, and each one rebuilds the box
+/// from its corners, as the `AxisAlignedBB` constructor does: a box less
+/// than 0.8 tall turns inside out and is reordered, which moves the scanned
+/// range of a small object (MCP `AxisAlignedBB.java:23`).
+#[must_use]
+pub fn water_scan_bounds(bounds: Aabb) -> Aabb {
+    let depth = DVec3::new(0.0, WATER_SCAN_DEPTH, 0.0);
+    let pulled = Aabb::new(bounds.min + depth, bounds.max - depth);
+    let inset = DVec3::splat(WATER_SCAN_INSET);
+    Aabb::new(pulled.min + inset, pulled.max - inset)
 }
 
-/// Scans the water between `min` and `max` the way
-/// `World.handleMaterialAcceleration` does (line 2077).
+/// Scans the water in `scan` the way `World.handleMaterialAcceleration`
+/// does (line 2077).
 ///
 /// The water blocks that overlap the box count when the top of the scanned
 /// range reaches their surface. Returns `None` when there is none, else the
 /// push of the current: the flow directions of those blocks summed,
-/// normalised and scaled to 0.014 (zero in still water).
-pub fn water_current<S: BlockSource + ?Sized>(min: DVec3, max: DVec3, world: &S) -> Option<DVec3> {
+/// normalised and scaled to 0.014 (zero in still water). The caller applies
+/// the push only to an entity the water pushes (`Entity.isPushedByWater`).
+pub fn water_current<S: BlockSource + ?Sized>(scan: Aabb, world: &S) -> Option<DVec3> {
+    let (min, max) = (scan.min, scan.max);
     let top = (max.y + 1.0).floor() as i32;
     let mut in_water = false;
     let mut current = DVec3::ZERO;
@@ -117,32 +134,41 @@ pub fn water_current<S: BlockSource + ?Sized>(min: DVec3, max: DVec3, world: &S)
             }
         }
     }
-    in_water.then(|| normalize(current) * CURRENT_PUSH)
+    in_water.then(|| DVec3::from(fluid::normalize(current.to_array())) * CURRENT_PUSH)
 }
 
 /// Whether the player is in water, pushing it along the current.
 ///
-/// MCP `Entity.handleWaterMovement` (line 1101): the box shrunk by 0.4
-/// vertically and 0.001 on every side is scanned by [`water_current`].
+/// MCP `Entity.handleWaterMovement` (line 1101): the box of
+/// [`water_scan_bounds`] is scanned by [`water_current`]. A flying player is
+/// in the water but the current leaves it alone
+/// (`EntityPlayer.isPushedByWater`, line 2299).
 pub fn handle_water_movement<S: BlockSource + ?Sized>(player: &mut Player, world: &S) -> bool {
-    let bounds = player.bounding_box();
-    let shrink = DVec3::new(0.001, 0.4 + 0.001, 0.001);
-    match water_current(bounds.min + shrink, bounds.max - shrink, world) {
+    match water_current(water_scan_bounds(player.bounding_box()), world) {
         Some(push) => {
-            player.velocity += push;
+            if !player.flying {
+                player.velocity += push;
+            }
             true
         }
         None => false,
     }
 }
 
-/// Whether any lava overlaps the box shrunk by 0.1 horizontally and 0.4
-/// vertically (MCP `Entity.isInLava`, line 1206, through
-/// `World.isMaterialInBB`).
+/// How far `Entity.isInLava` pulls the box in: the `float` 0.1 and 0.4
+/// widened to `double` (MCP `Entity.java:1208`).
+const LAVA_SCAN_INSET: DVec3 = DVec3::new(
+    0.100_000_001_490_116_12,
+    WATER_SCAN_DEPTH,
+    0.100_000_001_490_116_12,
+);
+
+/// Whether any lava overlaps the box pulled in by [`LAVA_SCAN_INSET`]
+/// (MCP `Entity.isInLava`, line 1206, through `World.isMaterialInBB`).
 pub fn is_in_lava<S: BlockSource + ?Sized>(player: &Player, world: &S) -> bool {
     let bounds = player.bounding_box();
-    let min = bounds.min + DVec3::new(0.1, 0.4, 0.1);
-    let max = bounds.max - DVec3::new(0.1, 0.4, 0.1);
+    let min = bounds.min + LAVA_SCAN_INSET;
+    let max = bounds.max - LAVA_SCAN_INSET;
     for x in min.x.floor() as i32..(max.x + 1.0).floor() as i32 {
         for y in min.y.floor() as i32..(max.y + 1.0).floor() as i32 {
             for z in min.z.floor() as i32..(max.z + 1.0).floor() as i32 {
@@ -180,4 +206,50 @@ fn touches_liquid<S: BlockSource + ?Sized>(bounds: Aabb, world: &S) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// MCP `Entity.java:1103` pulls the box in by the `float` 0.4, not the
+    /// `double` 0.4.
+    #[test]
+    fn the_scan_pulls_the_box_in_by_the_float_0_4() {
+        let player = Aabb::new(DVec3::new(0.2, 10.0, 0.2), DVec3::new(0.8, 11.8, 0.8));
+        let scan = water_scan_bounds(player);
+        assert_eq!(scan.min.y, 10.0 + 0.400_000_005_960_464_5 + 0.001);
+        assert_eq!(scan.max.y, 11.8 - 0.400_000_005_960_464_5 - 0.001);
+        assert_eq!(scan.min.x, 0.2 + 0.001);
+    }
+
+    /// Regression: MCP `Entity.java:1208` pulls the box in by the `float`
+    /// 0.4, so feet a hair less than 0.4 above the top of a lava block are
+    /// already out of it.
+    #[test]
+    fn the_lava_scan_pulls_the_box_in_by_the_float_0_4() {
+        struct LavaBelow;
+        impl BlockSource for LavaBelow {
+            fn block(&self, _x: i32, y: i32, _z: i32) -> umicraft_world::BlockState {
+                umicraft_world::BlockState::new(if y < 10 { 11 } else { 0 }, 0)
+            }
+        }
+        let player = Player::new(DVec3::new(0.5, 9.599_999_997, 0.5));
+        assert!(!is_in_lava(&player, &LavaBelow));
+        let player = Player::new(DVec3::new(0.5, 9.599_999, 0.5));
+        assert!(is_in_lava(&player, &LavaBelow));
+    }
+
+    /// Regression: a box less than 0.8 tall turns inside out when pulled in,
+    /// and the `AxisAlignedBB` constructor reorders it before the inset
+    /// (MCP `AxisAlignedBB.java:23`), so the scan reaches one block higher
+    /// than the raw corners would.
+    #[test]
+    fn a_short_box_is_reordered_before_the_inset() {
+        let object = Aabb::new(DVec3::new(0.4, 62.7, 0.4), DVec3::new(0.65, 62.95, 0.65));
+        let scan = water_scan_bounds(object);
+        assert!(scan.min.y < scan.max.y);
+        assert!((scan.min.y - 62.551).abs() < 1e-6, "{}", scan.min.y);
+        assert!((scan.max.y - 63.099).abs() < 1e-6, "{}", scan.max.y);
+    }
 }

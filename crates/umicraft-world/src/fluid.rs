@@ -136,8 +136,22 @@ fn flow_decay(liquid: Liquid, state: BlockState) -> i32 {
 }
 
 /// `Vec3.normalize`: a unit vector, or zero below a length of 1e-4.
-fn normalize([x, y, z]: [f64; 3]) -> [f64; 3] {
-    let length = (x * x + y * y + z * z).sqrt();
+///
+/// The reference measures the length with `MathHelper.sqrt_double`, which
+/// narrows the root to `float` (MCP `Vec3.java:54`, `MathHelper.java:48`),
+/// so the components are divided by that rounded length, not the exact one.
+///
+/// ```
+/// use umicraft_world::fluid::normalize;
+///
+/// let [x, _, z] = normalize([1.0, 0.0, 1.0]);
+/// assert_eq!(x, 1.0 / f64::from(2.0_f64.sqrt() as f32));
+/// assert_eq!(x, z);
+/// assert_eq!(normalize([1.0e-5, 0.0, 0.0]), [0.0; 3]);
+/// ```
+#[must_use]
+pub fn normalize([x, y, z]: [f64; 3]) -> [f64; 3] {
+    let length = f64::from((x * x + y * y + z * z).sqrt() as f32);
     if length < 1.0e-4 {
         [0.0; 3]
     } else {

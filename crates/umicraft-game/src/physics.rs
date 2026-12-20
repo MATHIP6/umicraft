@@ -514,16 +514,8 @@ pub fn step<S: BlockSource + ?Sized>(player: &mut Player, intent: &InputIntent, 
     player.prev_camera_tilt = player.camera_tilt;
 
     // The water check and the current, MCP `Entity.onEntityUpdate`, which
-    // runs before the living update. A spectator is no part of the world.
-    let was_in_water = player.in_water;
-    player.in_water = !player.no_clip && media::handle_water_movement(player, world);
-    if player.in_water {
-        player.fall_distance = 0.0;
-        if !was_in_water {
-            // `Entity.handleWaterMovement` splashes with the motion it has now.
-            player.step_facts.splash_velocity = Some(player.velocity);
-        }
-    }
+    // runs before the living update, for a spectator too.
+    update_water_state(player, world);
 
     update_sprint(player, intent, was_sneaking);
 
@@ -627,6 +619,22 @@ fn update_view_effects(player: &mut Player) {
         player.bow_draw_ticks,
     );
     player.fov_modifier = view::smooth_fov_modifier(player.fov_modifier, target);
+}
+
+/// Refreshes [`Player::in_water`] and pushes the player along the current.
+///
+/// MCP `Entity.handleWaterMovement` (line 1101): in water the fall distance
+/// is cleared, and entering it splashes with the motion the player has once
+/// pushed (`resetHeight`).
+fn update_water_state<S: BlockSource + ?Sized>(player: &mut Player, world: &S) {
+    let was_in_water = player.in_water;
+    player.in_water = media::handle_water_movement(player, world);
+    if player.in_water {
+        player.fall_distance = 0.0;
+        if !was_in_water {
+            player.step_facts.splash_velocity = Some(player.velocity);
+        }
+    }
 }
 
 /// The slipperiness of a block (MCP `Block.slipperiness`): ice and packed ice
@@ -1071,6 +1079,14 @@ fn move_player<S: BlockSource + ?Sized>(player: &mut Player, world: &S) {
     }
     player.collided_horizontally = result.blocked_horizontally;
     player.on_ground = result.on_ground;
+    // MCP `EntityLivingBase.updateFallState` (line 226) checks the water
+    // again from the new position when the tick started dry: the current
+    // pushes a player that just moved into it once more, before the blocked
+    // axes lose their motion. A shallow stream, where the player bobs in and
+    // out of the scanned range, does that almost every other tick.
+    if !player.in_water {
+        update_water_state(player, world);
+    }
     // MCP `Entity.updateFallState`.
     let landed_fall = if result.on_ground {
         player.fall_distance
@@ -2592,16 +2608,7 @@ mod tests {
     /// (`World.handleMaterialAcceleration`, line 2125).
     #[test]
     fn flowing_water_pushes_the_player_downstream() {
-        let mut blocks = Vec::new();
-        for z in -2..=12 {
-            for x in -2..=2 {
-                blocks.push((x, 10, z, BlockState::new(1, 0)));
-            }
-            // The level grows by one per block towards +Z.
-            let level = (z.clamp(0, 7)) as u8;
-            blocks.push((0, 11, z, BlockState::new(8, level)));
-        }
-        let world = TestBlocks::with(&blocks);
+        let world = stream();
         let mut player = Player::new(DVec3::new(0.5, 11.0, 3.5));
         step(&mut player, &InputIntent::still(0.0), &world);
         assert!(player.in_water);
@@ -2611,6 +2618,88 @@ mod tests {
             player.velocity.z
         );
         assert!(player.velocity.x.abs() < 1e-12);
+    }
+
+    /// A one-block-wide stream on a stone floor at y = 10: the water at
+    /// y = 11 flows towards +Z, its level growing by one per block.
+    fn stream() -> TestBlocks {
+        let mut blocks = Vec::new();
+        for z in -2..=12 {
+            for x in -2..=2 {
+                blocks.push((x, 10, z, BlockState::new(1, 0)));
+            }
+            let level = (z.clamp(0, 7)) as u8;
+            blocks.push((0, 11, z, BlockState::new(8, level)));
+        }
+        TestBlocks::with(&blocks)
+    }
+
+    /// Regression: a player that starts the tick above the stream and falls
+    /// into it is pushed by the current during the move, MCP
+    /// `EntityLivingBase.updateFallState` (line 226). Without that second
+    /// check the client lags 0.014 behind GrimAC's simulation on every tick
+    /// it re-enters a shallow current.
+    #[test]
+    fn falling_into_a_current_is_pushed_during_the_move() {
+        let world = stream();
+        // Feet at 12: the scanned box starts at 12.401, above the water.
+        let mut player = Player::new(DVec3::new(0.5, 12.0, 3.5));
+        player.velocity.y = -0.5;
+        step(&mut player, &InputIntent::still(0.0), &world);
+        assert!(player.in_water, "the move ends in the water");
+        // The push, then the air friction of the land branch.
+        let expected = 0.014 * GROUND_FRICTION;
+        assert!(
+            (player.velocity.z - expected).abs() < 1e-15,
+            "pushed once during the move: {}",
+            player.velocity.z
+        );
+        assert!(player.step_facts.splash_velocity.is_some());
+        // The water clears the fall distance, then `Entity.updateFallState`
+        // counts this move's drop.
+        assert_eq!(player.fall_distance, 0.5);
+    }
+
+    /// A player already in the water at the start of the tick is pushed
+    /// once, not a second time during the move.
+    #[test]
+    fn a_swimmer_is_pushed_once_per_tick() {
+        let world = stream();
+        let mut player = Player::new(DVec3::new(0.5, 11.0, 3.5));
+        player.on_ground = true;
+        player.in_water = true;
+        step(&mut player, &InputIntent::still(0.0), &world);
+        let expected = 0.014 * f64::from(WATER_FRICTION);
+        assert!(
+            (player.velocity.z - expected).abs() < 1e-15,
+            "{}",
+            player.velocity.z
+        );
+    }
+
+    /// MCP `EntityPlayer.isPushedByWater` (line 2299): a flying player is in
+    /// the water, but the current leaves it alone.
+    #[test]
+    fn the_current_does_not_push_a_flying_player() {
+        let world = stream();
+        let mut player = Player::new(DVec3::new(0.5, 11.2, 3.5));
+        player.allow_flying = true;
+        player.flying = true;
+        step(&mut player, &InputIntent::still(0.0), &world);
+        assert!(player.in_water);
+        assert_eq!(player.velocity.z, 0.0);
+    }
+
+    /// MCP `Entity.onEntityUpdate` checks the water for a spectator too, so
+    /// the jump key swims it up like anyone else (`updateAITick`).
+    #[test]
+    fn a_spectator_in_water_is_in_water() {
+        let world = stream();
+        let mut player = Player::new(DVec3::new(0.5, 11.2, 3.5));
+        player.allow_flying = true;
+        player.no_clip = true;
+        step(&mut player, &InputIntent::still(0.0), &world);
+        assert!(player.in_water);
     }
 
     /// A swimmer against a bank level with the water surface is lifted out
