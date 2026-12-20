@@ -7,11 +7,14 @@
 //! and as wide as the widest of the title and the `name: score` lines. The
 //! text is opaque: the reference draws it with alpha 0x20 but `drawRect` has
 //! just disabled blending.
+//!
+//! The Scoreboard mod (ADR-0112) may leave the scores out, which narrows the
+//! block to its names, and scale it.
 
 use umicraft_ui::{DrawList, FontAtlas, Rect};
 
 use super::runs::{draw_runs, width};
-use crate::hud::{ChatRunView, HudState, SidebarView};
+use crate::hud::{ChatRunView, HudState, SidebarLineView, SidebarView};
 
 /// The height of a text line (`FontRenderer.FONT_HEIGHT`).
 const ROW_HEIGHT: i32 = 9;
@@ -38,6 +41,26 @@ fn score_runs(score: i32) -> Vec<ChatRunView> {
     }]
 }
 
+/// The width of a row: `name: score`, or the name alone without scores.
+fn row_width(font: &FontAtlas, line: &SidebarLineView, show_scores: bool) -> f32 {
+    let name = width(font, &line.name);
+    if show_scores {
+        name + font.measure(": ", 1.0) + width(font, &score_runs(line.score))
+    } else {
+        name
+    }
+}
+
+/// The scale to draw at; a scale that is not a positive number (a bad
+/// value the settings sanitizer missed) is the vanilla size.
+fn usable_scale(scale: f32) -> f32 {
+    if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    }
+}
+
 /// Draws the sidebar; nothing when it has no rows, as the title is drawn
 /// together with the last row.
 pub(super) fn draw_sidebar(
@@ -52,11 +75,16 @@ pub(super) fn draw_sidebar(
     if count == 0 {
         return;
     }
-    let colon = font.measure(": ", 1.0);
+    let style = state.sidebar_style;
+    // Laid out on a screen `scale` times smaller and drawn `scale` times
+    // larger: the right edge and the vertical middle the vanilla layout is
+    // anchored on stay in place, and a scale of 1 is the vanilla layout.
+    let scale = usable_scale(style.scale);
+    let (gw, gh, sf) = (gw / scale, gh / scale, sf * scale);
     let widest = sidebar
         .lines
         .iter()
-        .map(|line| width(font, &line.name) + colon + width(font, &score_runs(line.score)))
+        .map(|line| row_width(font, line, style.show_scores))
         .fold(width(font, &sidebar.title), f32::max)
         .ceil() as i32;
 
@@ -80,9 +108,11 @@ pub(super) fn draw_sidebar(
         band(list, top, ROW_HEIGHT, ROW_BAND);
         let at = |x: i32| [unit(x), unit(top)];
         draw_runs(list, font, state, at(left), &line.name, sf, 1.0, false);
-        let score = score_runs(line.score);
-        let score_x = right - width(font, &score).ceil() as i32;
-        draw_runs(list, font, state, at(score_x), &score, sf, 1.0, false);
+        if style.show_scores {
+            let score = score_runs(line.score);
+            let score_x = right - width(font, &score).ceil() as i32;
+            draw_runs(list, font, state, at(score_x), &score, sf, 1.0, false);
+        }
 
         if index == 0 {
             band(list, top - ROW_HEIGHT - 1, ROW_HEIGHT, TITLE_BAND);
@@ -98,7 +128,7 @@ pub(super) fn draw_sidebar(
 mod tests {
     use super::super::runs::run;
     use super::*;
-    use crate::hud::SidebarLineView;
+    use crate::hud::SidebarStyle;
     use umicraft_ui::DrawCommand;
 
     fn view(rows: &[(&str, i32)]) -> SidebarView {
@@ -115,17 +145,33 @@ mod tests {
     }
 
     fn draw(view: &SidebarView) -> DrawList {
+        draw_styled(view, SidebarStyle::default())
+    }
+
+    fn draw_styled(view: &SidebarView, sidebar_style: SidebarStyle) -> DrawList {
         let mut list = DrawList::new();
         let font = FontAtlas::fallback();
-        draw_sidebar(
-            &mut list,
-            &HudState::default(),
-            view,
-            (320.0, 240.0),
-            1.0,
-            &font,
-        );
+        let state = HudState {
+            sidebar_style,
+            ..HudState::default()
+        };
+        draw_sidebar(&mut list, &state, view, (320.0, 240.0), 1.0, &font);
         list
+    }
+
+    fn texts(list: &DrawList) -> Vec<String> {
+        list.commands()
+            .iter()
+            .filter_map(|command| match command {
+                DrawCommand::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The left edge of the bands, which all share it.
+    fn left_edge(list: &DrawList) -> f32 {
+        rects(list).first().expect("a band").0.x
     }
 
     fn rects(list: &DrawList) -> Vec<(Rect, [f32; 4])> {
@@ -183,5 +229,61 @@ mod tests {
             .find(|(_, text)| text == "Bob")
             .expect("name");
         assert_eq!(name.0, [1.0; 4]);
+    }
+
+    #[test]
+    fn hidden_scores_are_not_drawn_and_narrow_the_block() {
+        let rows = view(&[("Bob", 9), ("Alex", 4)]);
+        let vanilla = draw(&rows);
+        let hidden = draw_styled(
+            &rows,
+            SidebarStyle {
+                show_scores: false,
+                ..SidebarStyle::default()
+            },
+        );
+        let drawn = texts(&hidden);
+        assert!(!drawn.iter().any(|text| text == "9" || text == "4"));
+        assert!(drawn.iter().any(|text| text == "Bob"));
+        assert!(left_edge(&hidden) > left_edge(&vanilla), "narrower");
+        for (rect, _) in rects(&hidden) {
+            assert_eq!(rect.x + rect.width, 319.0, "still on the right edge");
+        }
+    }
+
+    #[test]
+    fn a_scale_keeps_the_right_edge_and_the_middle_and_grows_the_rows() {
+        let rows = view(&[("Bob", 9), ("Alex", 4)]);
+        let double = draw_styled(
+            &rows,
+            SidebarStyle {
+                scale: 2.0,
+                ..SidebarStyle::default()
+            },
+        );
+        let bands = rects(&double);
+        for (rect, _) in &bands {
+            assert_eq!(rect.x + rect.width, 318.0, "one unit, now two pixels");
+        }
+        // On the 160x120 layout screen: centre = 60 + 6, bottom row 57..66,
+        // drawn at twice the size.
+        let bottom = bands
+            .iter()
+            .find(|(rect, _)| rect.y == 114.0)
+            .expect("bottom row");
+        assert_eq!(bottom.0.height, 18.0);
+        assert!(left_edge(&double) < left_edge(&draw(&rows)), "wider");
+    }
+
+    #[test]
+    fn a_bad_scale_draws_the_vanilla_size() {
+        let rows = view(&[("Bob", 9)]);
+        for scale in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            let style = SidebarStyle {
+                scale,
+                ..SidebarStyle::default()
+            };
+            assert_eq!(draw_styled(&rows, style), draw(&rows), "{scale}");
+        }
     }
 }

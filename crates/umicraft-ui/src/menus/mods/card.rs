@@ -67,6 +67,7 @@ pub(super) fn mod_icon(id: &str) -> Icon {
         "legacy_animations" => Icon::Sword,
         "direction_hud" => Icon::Compass,
         "capes" => Icon::Cape,
+        "scoreboard" => Icon::Scoreboard,
         _ => Icon::Grid,
     }
 }
@@ -196,4 +197,15 @@ fn draw_tag(ui: &mut Ui, paint: Paint<'_>, text: &str, (x, y, room): (f32, f32, 
         (x + TAG_PAD * scale, y),
         (size, colour, Align::Left),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_scoreboard_mod_has_its_own_icon_and_an_unknown_mod_the_grid() {
+        assert_eq!(mod_icon("scoreboard"), Icon::Scoreboard);
+        assert_eq!(mod_icon("not_a_mod"), Icon::Grid);
+    }
 }

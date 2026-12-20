@@ -65,6 +65,26 @@ pub struct SidebarView {
     pub lines: Vec<SidebarLineView>,
 }
 
+/// How the Scoreboard mod draws the sidebar (ADR-0112); the default is the
+/// vanilla look.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SidebarStyle {
+    /// Whether the red score is drawn at the right of each row.
+    pub show_scores: bool,
+    /// Size of the sidebar, `1.0` is vanilla. It grows from the middle of
+    /// the right edge of the screen, where the vanilla block is anchored.
+    pub scale: f32,
+}
+
+impl Default for SidebarStyle {
+    fn default() -> Self {
+        Self {
+            show_scores: true,
+            scale: 1.0,
+        }
+    }
+}
+
 /// How the objective of the tab list draws its value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabValueStyle {

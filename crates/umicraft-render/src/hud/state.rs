@@ -9,7 +9,9 @@
 
 use std::time::Instant;
 
-use super::overlay_views::{ActionBarView, BossView, SidebarView, TabListView, TitleView};
+use super::overlay_views::{
+    ActionBarView, BossView, SidebarStyle, SidebarView, TabListView, TitleView,
+};
 use umicraft_game::chat::{ClickEvent, HoverEvent};
 use umicraft_game::debug_f3::LineStyle;
 use umicraft_game::hud::{vitals_view, BottomBar, HeldNameView, VitalsInput, VitalsView};
@@ -76,6 +78,8 @@ pub struct HudState {
     pub title: Option<TitleView>,
     /// The scoreboard sidebar, when an objective is assigned to it.
     pub sidebar: Option<SidebarView>,
+    /// How the sidebar is drawn; vanilla unless the Scoreboard mod is on.
+    pub sidebar_style: SidebarStyle,
     /// The tab list, filled whether or not the player holds the key.
     pub tab_list: Option<TabListView>,
     /// Whether the player holds the tab-list key.
@@ -280,6 +284,7 @@ impl Default for HudState {
             action_bar: None,
             title: None,
             sidebar: None,
+            sidebar_style: SidebarStyle::default(),
             tab_list: None,
             show_tab_list: false,
             completions: Vec::new(),

@@ -144,6 +144,9 @@ feature must not grow them.
   shrinks it a little (`TURNED_FIT`) so a corner stays off the bitmap edge.
 - **1.7 Animations.** A visual mod (`legacy_animations`, off by default) with three toggles,
   `block_hit`, `equip` and `sneak_camera`; the game thread runs them. See ADR-0079.
+- **Scoreboard.** A visual mod (`scoreboard`, off by default) that hides the sidebar
+  scores and scales the sidebar; the HUD draws it from `HudState::sidebar_style`. See
+  ADR-0112.
 - **Known limits.** `keystrokes` and the toggle-sprint indicator need WASD state in
   `ModContext`/`ModInput` and a `hud()` that sees the settings. The directions of
   `coordinates` are not localized (the mods do not see the language). `ping_ms` is
