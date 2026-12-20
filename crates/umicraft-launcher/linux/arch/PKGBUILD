@@ -15,7 +15,7 @@
 pkgname=umicraft-launcher-bin
 pkgver=0.1.1
 pkgrel=1
-pkgdesc='Launcher of an independent client for Minecraft 1.8 servers'
+pkgdesc='1.8.9 Minecraft client written in Rust'
 arch=('x86_64')
 url='https://github.com/MATHIP6/umicraft'
 license=('MIT OR Apache-2.0' 'OFL-1.1')
@@ -23,17 +23,17 @@ license=('MIT OR Apache-2.0' 'OFL-1.1')
 # Wayland, xkbcommon, Vulkan. alsa-lib is for the client the launcher
 # downloads and starts (cpal links libasound).
 depends=(
-  'alsa-lib'
-  'gcc-libs'
-  'glibc'
-  'hicolor-icon-theme'
-  'libx11'
-  'libxcursor'
-  'libxi'
-  'libxkbcommon'
-  'libxrandr'
-  'vulkan-icd-loader'
-  'wayland'
+    'alsa-lib'
+    'gcc-libs'
+    'glibc'
+    'hicolor-icon-theme'
+    'libx11'
+    'libxcursor'
+    'libxi'
+    'libxkbcommon'
+    'libxrandr'
+    'vulkan-icd-loader'
+    'wayland'
 )
 optdepends=('vulkan-driver: GPU rendering for the launcher and the game')
 provides=('umicraft-launcher')
@@ -45,20 +45,20 @@ noextract=("$pkgname-$pkgver.zip")
 sha256sums=('04db38b3967f83c75ef6d308ff6a5b1fc1a6c8483785bd674d42b10aef6df56b')
 
 prepare() {
-  # The archive has no top folder: unzip it into one of its own.
-  rm -rf "$pkgname-$pkgver"
-  mkdir "$pkgname-$pkgver"
-  bsdtar -xf "$pkgname-$pkgver.zip" -C "$pkgname-$pkgver"
+    # The archive has no top folder: unzip it into one of its own.
+    rm -rf "$pkgname-$pkgver"
+    mkdir "$pkgname-$pkgver"
+    bsdtar -xf "$pkgname-$pkgver.zip" -C "$pkgname-$pkgver"
 }
 
 package() {
-  cd "$pkgname-$pkgver"
+    cd "$pkgname-$pkgver"
 
-  install -Dm755 umicraft-launcher -t "$pkgdir/usr/bin"
-  # The archive's entry says Exec=umicraft-launcher: /usr/bin is in PATH, so it
-  # needs none of the rewriting install.sh does for ~/.local.
-  install -Dm644 "$_app_id.desktop" -t "$pkgdir/usr/share/applications"
-  install -Dm644 "$_app_id.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/$_app_id.png"
-  install -Dm644 "$_app_id.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$_app_id.svg"
-  install -Dm644 LICENSE-MIT LICENSE-APACHE OFL-Inter.txt -t "$pkgdir/usr/share/licenses/$pkgname"
+    install -Dm755 umicraft-launcher -t "$pkgdir/usr/bin"
+    # The archive's entry says Exec=umicraft-launcher: /usr/bin is in PATH, so it
+    # needs none of the rewriting install.sh does for ~/.local.
+    install -Dm644 "$_app_id.desktop" -t "$pkgdir/usr/share/applications"
+    install -Dm644 "$_app_id.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/$_app_id.png"
+    install -Dm644 "$_app_id.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$_app_id.svg"
+    install -Dm644 LICENSE-MIT LICENSE-APACHE OFL-Inter.txt -t "$pkgdir/usr/share/licenses/$pkgname"
 }
