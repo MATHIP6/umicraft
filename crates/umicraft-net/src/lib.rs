@@ -17,6 +17,7 @@ pub mod error;
 pub mod login;
 pub mod ping;
 pub mod play;
+mod srv;
 pub mod status;
 
 pub use connection::Connection;

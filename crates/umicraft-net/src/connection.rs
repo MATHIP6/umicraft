@@ -62,6 +62,11 @@ pub struct Connection {
 impl Connection {
     /// Opens a TCP connection after resolving `host` (DNS-resolvable or IP).
     ///
+    /// On port 25565 a name is first looked up as a `_minecraft._tcp` SRV
+    /// record; when one answers, its target host and port replace the typed
+    /// ones, for the socket and for [`Connection::host`] / [`Connection::port`]
+    /// (which the `Handshake` sends), as MCP `ServerAddress` does.
+    ///
     /// The lookup is a separate step so that a name that does not resolve is
     /// told apart from a refused or timed out connection, as vanilla's
     /// `GuiConnecting` does (`UnknownHostException`).
@@ -71,6 +76,10 @@ impl Connection {
     /// [`NetError::TimedOut`] after [`CONNECT_TIMEOUT`], [`NetError::Io`] on
     /// connect failure.
     pub async fn connect(host: &str, port: u16) -> Result<Self, NetError> {
+        let target = crate::srv::minecraft_target(host, port).await;
+        let (host, port) = target
+            .as_ref()
+            .map_or((host, port), |(host, port)| (host.as_str(), *port));
         let unknown = || NetError::UnknownHost {
             host: host.to_string(),
         };
