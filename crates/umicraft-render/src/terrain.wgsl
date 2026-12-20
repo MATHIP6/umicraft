@@ -108,8 +108,8 @@ fn face_shade(normal: vec3<f32>) -> f32 {
     return 0.8;
 }
 
-@vertex
-fn vs_main(in: VertexIn) -> VertexOut {
+// The outputs shared by both vertex layouts; `shade` is the face brightness.
+fn terrain_vertex(in: VertexIn, shade: f32) -> VertexOut {
     var out: VertexOut;
     out.clip_position = camera.view_proj * vec4<f32>(in.position - camera.origin, 1.0);
     out.world_position = in.position - camera.origin;
@@ -123,14 +123,31 @@ fn vs_main(in: VertexIn) -> VertexOut {
 
     out.levels = vec2<f32>(f32(in.light & 0xFu), f32((in.light >> 4u) & 0xFu));
     out.ao = 0.4 + 0.6 * (f32((in.light >> 8u) & 0xFu) / 15.0);
-
-    let shaded = (in.light & (1u << 12u)) != 0u;
-    if (shaded) {
-        out.shade = face_shade(in.normal);
-    } else {
-        out.shade = 1.0;
-    }
+    out.shade = shade;
     return out;
+}
+
+// The full mesher vertex: moving blocks, items, cracks and icons.
+@vertex
+fn vs_main(in: VertexIn) -> VertexOut {
+    let shaded = (in.light & (1u << 12u)) != 0u;
+    return terrain_vertex(in, select(1.0, face_shade(in.normal), shaded));
+}
+
+// The packed chunk vertex of the arena (`chunk_vertex.rs`): `packed.x` is the
+// layer, `packed.y` the light nibbles with the face shade code in bits 12-13
+// (0 top or unshaded, 1 bottom, 2 west/east, 3 north/south, as `face_shade`).
+@vertex
+fn vs_chunk(
+    @location(0) position: vec3<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) packed: vec2<u32>,
+    @location(3) tint: u32,
+) -> VertexOut {
+    let shades = array<f32, 4>(1.0, 0.5, 0.6, 0.8);
+    let light = packed.y;
+    let vertex = VertexIn(position, vec3<f32>(0.0), uv, packed.x, light & 0xFFFu, tint);
+    return terrain_vertex(vertex, shades[(light >> 12u) & 3u]);
 }
 
 // Applies the sampled texture light/AO/shade and the distance fog. The fog

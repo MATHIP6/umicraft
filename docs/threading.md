@@ -335,7 +335,8 @@ ADR-0005).
   optional colormaps and pre-samples the immutable 40-entry `BiomeTints` table
   into the shared `ModelMeshContext`. Workers average the 3×3 biome colours per
   tinted block and write the result into the new 44-byte vertex; the render
-  thread uploads the same vertex layout. No new thread or channel was added,
+  thread packs it into the 28-byte chunk vertex while writing the arena page
+  (ADR-0111). No new thread or channel was added,
   and the table is immutable so the workers still take no lock.
 - ADR-0010 (play session): the client's own play loop was replaced by
   `umicraft_net::play::drive`, shared with the headless binary and the

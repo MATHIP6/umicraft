@@ -222,9 +222,14 @@ pub struct Renderer {
     /// The block array with [`Renderer::local_camera_buffer`].
     local_terrain_bind_group: wgpu::BindGroup,
     terrain_pipeline: wgpu::RenderPipeline,
-    /// The opaque pipeline without `discard`, for the quads whose texture has
-    /// no cutout texel (F2-2a).
-    terrain_solid_pipeline: wgpu::RenderPipeline,
+    /// The opaque chunk pipeline without `discard`, for the quads whose
+    /// texture has no cutout texel (F2-2a). The `chunk_*` pipelines read the
+    /// packed vertices of the arena (`chunk_vertex`).
+    chunk_solid_pipeline: wgpu::RenderPipeline,
+    /// The opaque chunk pipeline with the alpha test.
+    chunk_cutout_pipeline: wgpu::RenderPipeline,
+    /// The blended chunk pipeline (water, stained glass).
+    chunk_transparent_pipeline: wgpu::RenderPipeline,
     /// The index buffer every chunk pass is drawn with (F2-2d).
     quad_indices: QuadIndices,
     /// Which layers of the bound block array need the alpha test: the

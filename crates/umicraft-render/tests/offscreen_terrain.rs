@@ -509,3 +509,43 @@ fn moving_blocks_without_chunks_draw_with_the_terrain_pipeline() {
     let image = render(&mut renderer, &camera(), environment);
     assert_eq!(image.width, WIDTH);
 }
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn the_packed_chunk_vertex_keeps_the_1_8_face_shading() {
+    // The arena stores the normal as a two-bit shade code (`chunk_vertex`):
+    // the same white quad, declared as each face, must keep the 1.8
+    // brightness of `BlockModelRenderer.EnumNeighborInfo`.
+    let mut renderer = Renderer::new_offscreen(WIDTH, HEIGHT).expect("offscreen renderer");
+    renderer
+        .set_block_atlas(1, 1, 1, &synthetic_atlas(&[[255, 255, 255, 255]]))
+        .expect("upload synthetic atlas");
+    let mut red_for = |normal: [f32; 3], shaded: bool| {
+        let light = VertexLight::new(15, 0, VertexLight::AO_OPEN, shaded);
+        let mut mesh = quad(-5.0, (-8.0, 8.0), (60.0, 100.0), 0, light);
+        for vertex in &mut mesh.vertices {
+            vertex.normal = normal;
+        }
+        renderer.upload_mesh(ChunkPos::new(0, -1), &mesh);
+        let pixel = center_pixel(&render(
+            &mut renderer,
+            &camera(),
+            RenderEnvironment::default(),
+        ));
+        f64::from(pixel[0])
+    };
+    let unshaded = red_for([0.0, -1.0, 0.0], false);
+    assert!(unshaded > 200.0, "{unshaded}");
+    for (normal, shade) in [
+        ([0.0, 1.0, 0.0], 1.0),
+        ([0.0, -1.0, 0.0], 0.5),
+        ([1.0, 0.0, 0.0], 0.6),
+        ([0.0, 0.0, 1.0], 0.8),
+    ] {
+        let ratio = red_for(normal, true) / unshaded;
+        assert!(
+            (ratio - shade).abs() < 0.02,
+            "{normal:?}: {ratio} for {shade}"
+        );
+    }
+}
