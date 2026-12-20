@@ -62,11 +62,13 @@ pub enum Icon {
     Compass,
     /// A cape: the Capes mod.
     Cape,
+    /// A sidebar panel with a title and scored rows: the Scoreboard mod.
+    Scoreboard,
 }
 
 impl Icon {
     /// Every icon, in the order of their bitmaps and characters.
-    pub const ALL: [Icon; 21] = [
+    pub const ALL: [Icon; 22] = [
         Icon::Grid,
         Icon::Sliders,
         Icon::Search,
@@ -88,6 +90,7 @@ impl Icon {
         Icon::Sword,
         Icon::Compass,
         Icon::Cape,
+        Icon::Scoreboard,
     ];
 
     fn index(self) -> usize {

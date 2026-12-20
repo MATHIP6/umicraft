@@ -29,6 +29,11 @@ the sidebar smaller (or larger) than the vanilla size, as in the usual PvP clien
   styled server text with bands, which the generic widget renderer does not draw.
   Moving it is left for later.
 
+- **Icon.** An original drawing (`assets/icons/scoreboard.svg`, like `close` and
+  `cape`): a panel with a title, a separator and three rows, each a name line and
+  a score dot, stroked at the width of the other icons. `Icon::Scoreboard` is
+  appended to `Icon::ALL`, so the bitmaps of the earlier icons do not move.
+
 ## Consequences
 
 - `HudState` gains `sidebar_style`; the HUD cache compares the whole state, so a
