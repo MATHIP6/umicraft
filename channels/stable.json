@@ -1,0 +1,20 @@
+{
+  "channel": "stable",
+  "version": "0.1.0",
+  "commit": "026ea645eefa3f8a2b792a8eb43751b68d9e3794",
+  "date": "2026-12-20",
+  "min_launcher": "0.1.0",
+  "notes_url": "https://github.com/MATHIP6/umicraft/releases/tag/v0.1.0",
+  "platforms": {
+    "linux-x86_64": {
+      "url": "https://github.com/MATHIP6/umicraft/releases/download/v0.1.0/umicraft-0.1.0-linux-x86_64.zip",
+      "sha256": "f59d8bd4e92f25d7453ec1834c23d0225f4db55487858b938d06ab4f9f369dd6",
+      "size": 16956688
+    },
+    "windows-x86_64": {
+      "url": "https://github.com/MATHIP6/umicraft/releases/download/v0.1.0/umicraft-0.1.0-windows-x86_64.zip",
+      "sha256": "b60fb16992fdee9a2a70ce8dc503ba085a4a9fa62100c130684ebcd45e8802ee",
+      "size": 15606064
+    }
+  }
+}
