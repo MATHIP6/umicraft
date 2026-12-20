@@ -86,10 +86,16 @@ impl Harness {
     }
 
     fn send_chunk(&self, pos: ChunkPos, blocks: &[BlockPos]) {
+        self.send_chunk_of(0, pos, blocks);
+    }
+
+    /// Sends a chunk of the world with id `world` (see `ChunkEvent::world`).
+    fn send_chunk_of(&self, world: u64, pos: ChunkPos, blocks: &[BlockPos]) {
         let snapshot = ChunkSnapshot::from_world(&world_with(pos, blocks), pos);
         self.chunks
             .0
             .send(ChunkEvent {
+                world,
                 pos,
                 snapshot: Some(snapshot),
             })
@@ -100,6 +106,7 @@ impl Harness {
         self.chunks
             .0
             .send(ChunkEvent {
+                world: 0,
                 pos,
                 snapshot: None,
             })
@@ -142,6 +149,7 @@ const ORIGIN: ChunkPos = ChunkPos::new(0, 0);
 
 fn frame(position: glam::Vec3, tick_time: Instant, world_time: i64) -> Box<Frame> {
     Box::new(Frame {
+        world: 0,
         perspective: Perspective::FirstPerson,
         state: RenderState {
             position: position.as_dvec3(),

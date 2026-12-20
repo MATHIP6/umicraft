@@ -28,7 +28,7 @@ use umicraft_world::World;
 use super::wire::VELOCITY_UNITS;
 use crate::game::abilities::{apply_mode_rules, set_gamemode};
 use crate::game::commands::{command_of, CommandQueue};
-use crate::game::messages::{RenderEvent, ViewAngle};
+use crate::game::messages::{next_world_id, RenderEvent, ViewAngle};
 use crate::game::particles::particle_filter;
 use crate::game::publish::{publish_inventory, publish_status};
 use crate::game::state::clock::WorldClock;
@@ -203,6 +203,7 @@ pub(in crate::game) fn apply_correction(
 /// server's session survives.
 pub(super) fn join_game(game: &mut Game, info: &JoinGameInfo, frames: &SyncSender<RenderEvent>) {
     game.world = Some(World::new(info.dimension));
+    game.world_id = next_world_id();
     game.dirty.clear();
     game.entities.clear();
     game.body.bobber = None;
@@ -244,7 +245,7 @@ pub(super) fn join_game(game: &mut Game, info: &JoinGameInfo, frames: &SyncSende
     game.social.boss_bar = BossBar::new();
     game.chat.completions.clear();
     game.hud_dirty = true;
-    let _ = frames.try_send(RenderEvent::Reset);
+    let _ = frames.try_send(RenderEvent::Reset(game.world_id));
     publish_status(game, frames);
 }
 
@@ -312,6 +313,7 @@ pub(super) fn respawn(game: &mut Game, packet: &Respawn, frames: &SyncSender<Ren
         // packet; a same-dimension respawn keeps the old one.
         game.flat_world = is_flat(&packet.world_type);
         game.world = Some(World::new(dimension));
+        game.world_id = next_world_id();
         game.dirty.clear();
         game.entities.clear();
         game.particles.clear();
@@ -323,7 +325,7 @@ pub(super) fn respawn(game: &mut Game, packet: &Respawn, frames: &SyncSender<Ren
         // The new dimension has its own clock; the first `Time
         // Update` of the new world arrives right after the respawn.
         game.clock = WorldClock::default();
-        let _ = frames.try_send(RenderEvent::Reset);
+        let _ = frames.try_send(RenderEvent::Reset(game.world_id));
     }
     // A same-dimension respawn keeps the current world clock.
     game.dimension = dimension;

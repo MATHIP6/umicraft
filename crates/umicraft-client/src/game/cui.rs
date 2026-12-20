@@ -230,10 +230,12 @@ mod tests {
     fn a_full_queue_does_not_lose_the_lines() {
         let (mut cui, mut queue) = (Cui::default(), CommandQueue::default());
         let (frames, received) = sync_channel(1);
-        frames.try_send(RenderEvent::Reset).expect("room for one");
+        frames
+            .try_send(RenderEvent::Reset(1))
+            .expect("room for one");
         cui.set_paint(Some(PAINT), false, &mut queue);
         cui.publish(&frames);
-        assert!(matches!(received.try_recv(), Ok(RenderEvent::Reset)));
+        assert!(matches!(received.try_recv(), Ok(RenderEvent::Reset(1))));
         cui.publish(&frames);
         assert!(matches!(received.try_recv(), Ok(RenderEvent::Selection(_))));
     }
