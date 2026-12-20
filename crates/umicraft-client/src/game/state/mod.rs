@@ -57,6 +57,9 @@ const PARTICLE_SEED: u64 = 0x5041_5254;
 pub(super) struct Game {
     /// The loaded world; `None` before `Join Game`.
     pub(super) world: Option<World>,
+    /// The id of `world` ([`next_world_id`](super::messages::next_world_id)),
+    /// which every frame and chunk sent to the render thread carries.
+    pub(super) world_id: u64,
     /// The client-side particles (P8).
     pub(super) particles: umicraft_game::particles::ParticleEngine,
     /// The ambient sources of the particles (blocks, rain, sprint dust).
@@ -184,6 +187,7 @@ impl Game {
     pub(super) fn new() -> Self {
         Self {
             world: None,
+            world_id: 0,
             particles: umicraft_game::particles::ParticleEngine::new(PARTICLE_SEED),
             ambient: crate::scene::particle_ambient::AmbientSpawner::default(),
             particle_setting: umicraft_game::particles::ParticleSetting::default(),

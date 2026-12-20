@@ -98,7 +98,7 @@ fn a_reset_drops_the_meshes_still_in_flight() {
     harness
         .frames
         .0
-        .send(RenderEvent::Reset)
+        .send(RenderEvent::Reset(1))
         .expect("frame queue");
 
     let deadline = Instant::now() + Duration::from_millis(300);
@@ -111,6 +111,39 @@ fn a_reset_drops_the_meshes_still_in_flight() {
     assert_eq!(harness.world_view.chunk_count(), 0);
 
     // The new world meshes normally.
-    harness.send_chunk(ORIGIN, &[BlockPos::new(2, 1, 2)]);
+    harness.send_chunk_of(1, ORIGIN, &[BlockPos::new(2, 1, 2)]);
     harness.sync_until(|h| h.target.uploaded.contains_key(&ORIGIN));
+}
+
+/// Regression: a `Reset` a full frame queue refused left the previous
+/// world's meshes on screen. A chunk of a newer world replaces them.
+#[test]
+fn a_chunk_of_a_newer_world_drops_the_old_meshes_without_a_reset() {
+    let mut harness = Harness::new();
+    harness.send_chunk_of(1, ORIGIN, &[BlockPos::new(1, 1, 1)]);
+    harness.sync_until(|harness| harness.target.uploads > 0);
+    let clears = harness.target.clears;
+
+    harness.send_chunk_of(2, ChunkPos::new(4, 4), &[BlockPos::new(65, 1, 65)]);
+    harness.sync();
+    assert_eq!(harness.target.clears, clears + 1);
+    assert!(!harness.target.uploaded.contains_key(&ORIGIN));
+}
+
+/// A chunk of an older world, still in the queue behind a reset, is dropped.
+#[test]
+fn a_chunk_of_an_older_world_is_dropped() {
+    let mut harness = Harness::new();
+    harness
+        .frames
+        .0
+        .send(RenderEvent::Reset(5))
+        .expect("frame queue");
+    harness.send_chunk_of(4, ORIGIN, &[BlockPos::new(1, 1, 1)]);
+    let deadline = Instant::now() + Duration::from_millis(200);
+    while Instant::now() < deadline {
+        harness.sync();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(harness.target.uploads, 0, "the stale chunk was meshed");
 }

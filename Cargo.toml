@@ -33,6 +33,7 @@ bytemuck = { version = "1", features = ["derive"] }
 crossbeam-channel = "0.5"
 flate2 = "1.0"
 fontdue = "0.9"
+hickory-resolver = "0.26"
 jpeg-decoder = { version = "0.3", default-features = false }
 num-bigint = "0.5"
 png = "0.18"

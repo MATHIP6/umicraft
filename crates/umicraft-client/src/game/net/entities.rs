@@ -346,6 +346,13 @@ pub(super) fn apply_entity_metadata(game: &mut Game, packet: &EntityMetadata) {
             game.hud_dirty = true;
         }
         game.overlays.apply_metadata(&packet.metadata);
+        // MCP `Entity.isSprinting` reads flag 3 of the data watcher, which
+        // the server's metadata overwrites: after a hit the server stops the
+        // sprint it tracks, and the next tick starts it again (with its
+        // modifier) while the keys are held. Only the flag changes here.
+        if let (Some(flags), Some(state)) = (packet.metadata.get_byte(0), game.state.as_mut()) {
+            state.set_sprint_flag(EntityFlags::new(flags, 0).is_sprinting());
+        }
         // The data watcher of `EntityPlayerSP` gets every entry, such as the
         // arrows in the body (`LayerArrow`) drawn in the third person and the
         // inventory portrait; the store has no record of the local player.

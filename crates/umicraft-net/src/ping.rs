@@ -47,8 +47,9 @@ pub async fn ping(host: &str, port: u16, budget: Duration) -> Result<PingResult,
     let mut conn = time_budget(budget, "connect", Connection::connect(host, port)).await?;
     conn.write_packet(&Handshake {
         protocol_version: PROTOCOL_VERSION_1_8,
-        server_address: host.to_string(),
-        server_port: port,
+        // The address after the SRV lookup, as `OldServerPinger` sends it.
+        server_address: conn.host().to_string(),
+        server_port: conn.port(),
         next_state: 1,
     })
     .await?;

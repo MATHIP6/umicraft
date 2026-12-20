@@ -16,6 +16,7 @@ use umicraft_game::sound::effect_packet::record_name;
 use umicraft_game::worldedit_cui;
 use umicraft_net::play::PlayEvent;
 use umicraft_protocol::packets::play::clientbound::effect::Effect;
+use umicraft_protocol::packets::play::clientbound::entity_properties::EntityProperties;
 
 use super::abilities::apply_mode_rules;
 use super::chat::show_chat;
@@ -243,7 +244,29 @@ fn apply_net_event(
         PlayEvent::PluginMessage(packet) if packet.channel == worldedit_cui::CHANNEL => {
             game.cui.receive(&packet.data);
         }
-        other => apply_server_state(&mut game.server, &other),
+        other => {
+            if let PlayEvent::EntityProperties(packet) = &other {
+                apply_own_sprint_modifier(game, packet);
+            }
+            apply_server_state(&mut game.server, &other);
+        }
+    }
+}
+
+/// Follows the sprint modifier the server lists for the local player.
+///
+/// MCP `NetHandlerPlayClient.handleEntityProperties` replaces every modifier
+/// of a listed attribute, the sprint one included (MC-69459), and the
+/// movement reads that modifier, not the sprint flag. Anti-cheats predict it.
+fn apply_own_sprint_modifier(game: &mut Game, packet: &EntityProperties) {
+    if packet.entity_id != game.entity_id {
+        return;
+    }
+    if let (Some(present), Some(state)) = (
+        umicraft_game::movement::lists_sprint_modifier(packet),
+        game.state.as_mut(),
+    ) {
+        state.set_sprint_modifier(present);
     }
 }
 

@@ -113,6 +113,8 @@ fn joining_and_changing_dimension_reset_the_world_clock() {
     handle_net(&mut game, PlayEvent::JoinGame(join(0)), &mut queue, &frames);
     assert_eq!(game.clock.time(), 0);
     assert_eq!(game.dimension, 0);
+    let joined = game.world_id;
+    assert!(joined > 0, "a joined world has an id");
 
     handle_net(
         &mut game,
@@ -136,6 +138,7 @@ fn joining_and_changing_dimension_reset_the_world_clock() {
     assert_eq!(game.clock.time(), 6_000);
     assert!(game.clock.frozen());
     assert_eq!(game.dimension, 0);
+    assert_eq!(game.world_id, joined, "the same dimension keeps the world");
 
     // A dimension change starts a new clock.
     handle_net(
@@ -146,6 +149,7 @@ fn joining_and_changing_dimension_reset_the_world_clock() {
     );
     assert_eq!(game.clock.time(), 0);
     assert_eq!(game.dimension, -1);
+    assert!(game.world_id > joined, "a new dimension is a new world");
 }
 
 #[test]

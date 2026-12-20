@@ -149,7 +149,7 @@ pub fn run(args: &Args) -> Result<(), ClientError> {
                 | RenderEvent::Stats(_)
                 | RenderEvent::Connect(_)
                 | RenderEvent::Teleport { .. }
-                | RenderEvent::Reset
+                | RenderEvent::Reset(_)
                 | RenderEvent::Selection(_) => {}
             }
             if report.error.is_some() {

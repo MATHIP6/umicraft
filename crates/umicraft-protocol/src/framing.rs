@@ -35,8 +35,8 @@ pub const MAX_PACKET_LEN: usize = 2_097_151;
 pub enum Framing {
     /// No compression negotiated yet.
     Raw,
-    /// Compression threshold negotiated; `None` disables compression entirely?
-    /// `u32::MAX` is what vanilla sends to disable, we keep the raw threshold.
+    /// Compression negotiated by `Set Compression` with a threshold of zero
+    /// or more; a negative threshold switches back to [`Framing::Raw`].
     Compressed {
         /// Packets of at least this many bytes are zlib-compressed.
         threshold: u32,
@@ -217,9 +217,10 @@ impl Framing {
         match self {
             Framing::Raw => Self::write_raw(writer, body),
             Framing::Compressed { threshold } => {
-                if *threshold == 0 || body.len() < *threshold as usize {
+                if body.len() < *threshold as usize {
                     // Under threshold: an empty "uncompressed length" varint
-                    // marks the packet as sent uncompressed.
+                    // marks the packet as sent uncompressed. A zero threshold
+                    // compresses every packet (MCP `NettyCompressionEncoder`).
                     let mut packet = crate::varint::var_u32_to_vec(0);
                     packet.reserve_exact(body.len());
                     packet.extend_from_slice(body);
@@ -279,8 +280,13 @@ mod tests {
     }
 
     #[test]
-    fn compression_off_via_zero_threshold() {
+    fn a_zero_threshold_compresses_every_packet() {
+        // Regression: a zero threshold sent every packet uncompressed.
         let framing = Framing::Compressed { threshold: 0 };
+        let mut wire = Vec::new();
+        framing.write_frame(&mut wire, b"\x00a").unwrap();
+        // Frame length, then the uncompressed length (2), not 0.
+        assert_eq!(wire[1], 2);
         assert_eq!(round_trip(framing, &[0xAA; 8192]), [0xAA; 8192]);
     }
 

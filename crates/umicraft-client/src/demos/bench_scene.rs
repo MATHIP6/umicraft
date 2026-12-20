@@ -821,6 +821,7 @@ fn run_stream(args: &Args) -> Result<(), ClientError> {
         let snapshot = ChunkSnapshot::from_columns(*pos, neighbours.map(Arc::clone));
         chunks_tx
             .send(ChunkEvent {
+                world: 0,
                 pos: *pos,
                 snapshot: Some(snapshot),
             })

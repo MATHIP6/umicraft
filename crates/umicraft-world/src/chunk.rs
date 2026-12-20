@@ -33,10 +33,12 @@ pub struct ChunkPayload<'a> {
 }
 
 impl ChunkPayload<'_> {
-    /// Checks that `data` has the length the mask and flags announce.
+    /// Checks that `data` holds at least the length the mask and flags
+    /// announce; bytes after it are ignored, as MCP `Chunk.fillChunk` reads
+    /// only what the mask names.
     ///
     /// # Errors
-    /// [`WorldError::ChunkPayloadLength`] on a mismatch.
+    /// [`WorldError::ChunkPayloadLength`] when `data` is shorter.
     pub fn check_len(&self, has_sky_light: bool) -> Result<(), WorldError> {
         check_payload_len(
             self.primary_bit_mask,
@@ -70,7 +72,7 @@ fn check_payload_len(
     actual: usize,
 ) -> Result<(), WorldError> {
     let expected = payload_len(primary_bit_mask, has_sky_light, ground_up);
-    if actual == expected {
+    if actual >= expected {
         Ok(())
     } else {
         Err(WorldError::ChunkPayloadLength {
@@ -244,9 +246,9 @@ impl ChunkColumn {
     /// sections present in `primary_bit_mask`.
     ///
     /// # Errors
-    /// [`WorldError::ChunkPayloadLength`] when `data` does not match the
-    /// layout derived from the mask and flags. The column is not modified in
-    /// that case.
+    /// [`WorldError::ChunkPayloadLength`] when `data` is shorter than the
+    /// layout derived from the mask and flags (trailing bytes are ignored).
+    /// The column is not modified in that case.
     pub fn apply_payload(
         &mut self,
         primary_bit_mask: u16,
@@ -378,6 +380,17 @@ mod tests {
             }
         ));
         assert!(column.section(0).is_none());
+    }
+
+    #[test]
+    fn trailing_payload_bytes_are_ignored() {
+        // Regression: a payload longer than its mask announces was refused,
+        // while 1.8.9 reads only what the mask names (`Chunk.fillChunk`).
+        let mut column = ChunkColumn::new(ChunkPos::new(0, 0));
+        let mut data = vec![3u8; BIOME_COUNT];
+        data.extend_from_slice(&[0xFF; 7]);
+        column.apply_payload(0, true, true, &data).unwrap();
+        assert_eq!(column.biomes()[BIOME_COUNT - 1], 3);
     }
 
     #[test]

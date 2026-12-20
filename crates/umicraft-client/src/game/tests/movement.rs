@@ -484,3 +484,93 @@ fn a_ridden_rolling_minecart_publishes_its_two_rolling_sounds() {
     assert_eq!(names, [MINECART_BASE, MINECART_INSIDE]);
     assert!(frame.loops.iter().all(|sound| sound.volume > 0.0));
 }
+
+fn own_movement_speed(entity_id: i32, sprint: bool) -> PlayEvent {
+    use umicraft_game::movement::MOVEMENT_SPEED;
+    use umicraft_protocol::packets::play::clientbound::entity_properties::{
+        AttributeModifier, EntityProperties, EntityProperty,
+    };
+    // MCP `EntityLivingBase.java:56`.
+    const SPRINT_UUID: u128 = 0x662A_6B8D_DA3E_4C1C_8813_96EA_6097_278D;
+    let modifiers = if sprint {
+        vec![AttributeModifier {
+            uuid: SPRINT_UUID,
+            amount: 0.3,
+            operation: 2,
+        }]
+    } else {
+        Vec::new()
+    };
+    PlayEvent::EntityProperties(EntityProperties {
+        entity_id,
+        properties: vec![EntityProperty {
+            key: MOVEMENT_SPEED.to_string(),
+            value: 0.1,
+            modifiers,
+        }],
+    })
+}
+
+#[test]
+fn the_servers_movement_speed_list_sets_the_own_sprint_modifier() {
+    // Regression: the speed read the local sprint flag, while 1.8.9 reads
+    // the modifier the server's `Entity Properties` replaces (MC-69459);
+    // anti-cheats flagged every W-tap.
+    let mut game = placed_game();
+    game.entity_id = 3;
+    game.state
+        .as_mut()
+        .expect("placed")
+        .set_sprint_modifier(true);
+    let mut queue = CommandQueue::default();
+    let (frames, _received) = mpsc::sync_channel(8);
+    let modifier = |game: &Game| {
+        game.state
+            .as_ref()
+            .expect("placed")
+            .player()
+            .sprint_modifier
+    };
+
+    handle_net(&mut game, own_movement_speed(9, false), &mut queue, &frames);
+    assert!(modifier(&game), "another entity's list is not ours");
+    handle_net(&mut game, own_movement_speed(3, false), &mut queue, &frames);
+    assert!(!modifier(&game));
+    handle_net(&mut game, own_movement_speed(3, true), &mut queue, &frames);
+    assert!(modifier(&game));
+}
+
+#[test]
+fn the_own_metadata_sets_the_sprint_flag_but_not_the_modifier() {
+    use umicraft_protocol::packets::play::clientbound::EntityMetadata;
+    use umicraft_protocol::packets::play::metadata::WatchedObject;
+
+    let mut game = placed_game();
+    game.entity_id = 3;
+    game.state
+        .as_mut()
+        .expect("placed")
+        .set_sprint_modifier(true);
+    game.state.as_mut().expect("placed").set_sprint_flag(true);
+    let mut queue = CommandQueue::default();
+    let (frames, _received) = mpsc::sync_channel(8);
+    let flags = |entity_id, flags: u8| {
+        PlayEvent::EntityMetadata(EntityMetadata {
+            entity_id,
+            metadata: Metadata {
+                objects: vec![WatchedObject {
+                    type_id: 0,
+                    index: 0,
+                    value: vec![flags],
+                }],
+            },
+        })
+    };
+    handle_net(&mut game, flags(3, 0x00), &mut queue, &frames);
+    let player = game.state.as_ref().expect("placed").player();
+    assert!(!player.sprinting, "the server stopped the sprint");
+    assert!(
+        player.sprint_modifier,
+        "the modifier stays until the next tick"
+    );
+}

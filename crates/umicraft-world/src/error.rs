@@ -7,8 +7,8 @@ use thiserror::Error;
 /// Errors produced while applying server world data.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum WorldError {
-    /// A chunk payload's byte length does not match the length derived from
-    /// its section mask, dimension, and `ground_up` flag.
+    /// A chunk payload is shorter than the length derived from its section
+    /// mask, dimension, and `ground_up` flag.
     #[error(
         "chunk payload has {actual} bytes, expected {expected} \
          (mask {primary_bit_mask:#06x}, sky_light {sky_light}, ground_up {ground_up})"

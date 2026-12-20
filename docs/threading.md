@@ -219,6 +219,9 @@ ADR-0005).
 - Every job carries the `WorldView`'s world generation, which a `Reset`
   increments. A result of an older generation is discarded, so a mesh of a
   replaced world that was still being built is never drawn in the new one.
+- Every `Frame`, `ChunkEvent` and `Reset` carries the id of the world it belongs to
+  (ADR-0109). Ids only grow, so a newer id replaces the meshes even when its
+  `Reset` did not fit the queue, and data of an older world is dropped.
 
 ### Audio boundary (P11-A)
 

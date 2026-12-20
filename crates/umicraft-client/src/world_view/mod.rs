@@ -156,6 +156,9 @@ pub struct WorldView {
     crack_mesh: Option<(Vec<Vertex>, Vec<u32>)>,
     /// Snapshot publication pacing and burst tracker.
     snapshot_pacing: SnapshotPacingTracker,
+    /// The id of the world the meshes belong to (`0`: none yet), see
+    /// [`ChunkEvent::world`].
+    world: u64,
 }
 
 /// The inventory of a player who has not joined: nothing in any slot.
@@ -219,6 +222,7 @@ impl WorldView {
             mesher: terrain.mesher(),
             crack_mesh: None,
             snapshot_pacing: SnapshotPacingTracker::new(),
+            world: 0,
         })
     }
 
@@ -245,7 +249,15 @@ impl WorldView {
             .record_arrival(Instant::now(), frame_events);
         // After the frames, so a look newer than the tick they carry wins.
         self.view.take_look();
-        while let Ok(ChunkEvent { pos, snapshot }) = chunks.try_recv() {
+        while let Ok(ChunkEvent {
+            world,
+            pos,
+            snapshot,
+        }) = chunks.try_recv()
+        {
+            if !self.enter_world(world, target) {
+                continue;
+            }
             if let Some(snapshot) = snapshot {
                 self.queue.queue(pos, snapshot);
             } else {
@@ -267,9 +279,24 @@ impl WorldView {
         self.lagometer.frame.push(elapsed);
     }
 
+    /// Follows the game thread to the world `id`: a newer id replaces the
+    /// meshes, even when its [`RenderEvent::Reset`] was lost in a full queue
+    /// or comes after the first chunks of the new world. Returns `false` for
+    /// an older world, whose data is dropped.
+    fn enter_world(&mut self, id: u64, target: &mut impl MeshTarget) -> bool {
+        if id > self.world {
+            self.reset(target);
+            self.world = id;
+        }
+        id == self.world
+    }
+
     fn apply(&mut self, event: RenderEvent, target: &mut impl MeshTarget) {
         match event {
             RenderEvent::Frame(frame) => {
+                if !self.enter_world(frame.world, target) {
+                    return;
+                }
                 self.frames += 1;
                 self.entities = Arc::clone(&frame.entities);
                 self.local_body = Some(Arc::clone(&frame.local_body));
@@ -325,7 +352,9 @@ impl WorldView {
                 self.view.teleport(position, yaw, pitch);
             }
             RenderEvent::Ended(end) => self.ended = Some(end),
-            RenderEvent::Reset => self.reset(target),
+            RenderEvent::Reset(world) => {
+                self.enter_world(world, target);
+            }
         }
     }
 

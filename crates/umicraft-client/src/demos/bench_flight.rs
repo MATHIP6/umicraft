@@ -249,6 +249,7 @@ impl Bench {
         for pos in unload {
             self.chunks_tx
                 .send(ChunkEvent {
+                    world: 0,
                     pos,
                     snapshot: None,
                 })
@@ -261,6 +262,7 @@ impl Bench {
             let snapshot = ChunkSnapshot::from_columns(pos, neighbours.map(Arc::clone));
             self.chunks_tx
                 .send(ChunkEvent {
+                    world: 0,
                     pos,
                     snapshot: Some(snapshot),
                 })

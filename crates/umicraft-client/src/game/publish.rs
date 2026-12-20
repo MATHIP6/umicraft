@@ -135,6 +135,7 @@ pub(super) fn publish_frame(game: &Game, frames: &SyncSender<RenderEvent>, tick_
         eye_light(world, view.position)
     });
     let _ = frames.try_send(RenderEvent::Frame(Box::new(Frame {
+        world: game.world_id,
         perspective: game.perspective,
         state: view,
         tick_time,
@@ -253,7 +254,12 @@ pub(super) fn publish_chunks(game: &mut Game, chunks: &SyncSender<ChunkEvent>) {
         let snapshot = world
             .chunk(pos)
             .map(|_| ChunkSnapshot::from_world(world, pos));
-        match chunks.try_send(ChunkEvent { pos, snapshot }) {
+        let world = game.world_id;
+        match chunks.try_send(ChunkEvent {
+            world,
+            pos,
+            snapshot,
+        }) {
             Ok(()) => {
                 game.dirty.remove(&pos);
             }
