@@ -97,7 +97,10 @@ pub(super) fn apply(meta: &mut EntityMeta, kind: EntityKind, metadata: &Metadata
         living.potion_ambient = ambient != 0;
     }
     if let Some(arrows) = metadata.get_byte(ARROWS) {
-        living.arrows = arrows;
+        // MCP `getArrowCountInEntity` reads a signed byte and `LayerArrow`
+        // draws only a positive count: a negative value (0xFF from some
+        // servers) means no arrow, not 255 of them.
+        living.arrows = u8::try_from(arrows as i8).unwrap_or(0);
     }
     if kind == EntityKind::Player {
         if let Some(absorption) = metadata.get_float(ABSORPTION) {
@@ -134,6 +137,19 @@ mod tests {
         assert_eq!(state.living.potion_color, 0x00FF_00AA);
         assert!(state.living.potion_ambient);
         assert_eq!(state.living.arrows, 3);
+    }
+
+    /// Regression: a server sending 0xFF (-1) in entry 9 covered every
+    /// player with 255 arrows, where vanilla draws none.
+    #[test]
+    fn a_negative_arrow_count_is_no_arrow() {
+        let mut state = EntityMeta::default();
+        state.apply(EntityKind::Player, &meta(vec![byte(9, 0xFF)]));
+        assert_eq!(state.living.arrows, 0);
+        state.apply(EntityKind::Player, &meta(vec![byte(9, 0x80)]));
+        assert_eq!(state.living.arrows, 0);
+        state.apply(EntityKind::Player, &meta(vec![byte(9, 127)]));
+        assert_eq!(state.living.arrows, 127);
     }
 
     #[test]
