@@ -105,6 +105,32 @@ pub struct Style {
 }
 
 impl Style {
+    /// The `§` codes that switch this style on, empty for the default style
+    /// (`ChatStyle.getFormattingCode`).
+    #[must_use]
+    pub fn formatting_codes(&self) -> String {
+        let color = self
+            .color
+            .and_then(|color| char::from_digit(u32::from(color.index()), 16));
+        let flags = [
+            (self.bold, 'l'),
+            (self.italic, 'o'),
+            (self.underlined, 'n'),
+            (self.obfuscated, 'k'),
+            (self.strikethrough, 'm'),
+        ];
+        color
+            .into_iter()
+            .chain(
+                flags
+                    .into_iter()
+                    .filter(|(on, _)| *on)
+                    .map(|(_, code)| code),
+            )
+            .flat_map(|code| [SECTION, code])
+            .collect()
+    }
+
     /// Applies the legacy code `code` that follows a `§`, the way
     /// `FontRenderer.renderStringAtPos` does.
     ///

@@ -94,7 +94,7 @@ pub(crate) fn hover_rows(
     stat: (&FontAtlas, &str),
 ) -> Vec<TooltipRow> {
     match hover {
-        HoverEvent::ShowText(runs) => text_rows(runs),
+        HoverEvent::ShowText(text) => text_rows(text),
         HoverEvent::ShowItem(snbt) => item_rows(snbt, advanced, maps),
         HoverEvent::ShowEntity(snbt) if advanced => hover_entity_lines(snbt).map_or_else(
             || vec![row(lang().tr("umicraft.hover.invalidEntity"), RED)],
@@ -112,28 +112,10 @@ fn row(text: &str, rgb: u32) -> TooltipRow {
     }
 }
 
-/// One row per line of the text; a row takes the colour of its first run.
-fn text_rows(runs: &[Run]) -> Vec<TooltipRow> {
-    let mut rows = vec![TooltipRow {
-        text: String::new(),
-        rgb: WHITE,
-    }];
-    for run in runs {
-        for (index, piece) in run.text.split('\n').enumerate() {
-            if index > 0 {
-                rows.push(row("", WHITE));
-            }
-            let Some(current) = rows.last_mut() else {
-                continue;
-            };
-            if current.text.is_empty() && !piece.is_empty() {
-                let [r, g, b] = run.style.color.map_or(Color::WHITE.rgb(), Color::rgb);
-                current.rgb = u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
-            }
-            current.text.push_str(piece);
-        }
-    }
-    rows
+/// One row per line of the formatted text (`NEWLINE_SPLITTER`). The style of
+/// a line ends with it: each row is drawn on its own, starting from white.
+fn text_rows(formatted: &str) -> Vec<TooltipRow> {
+    formatted.split('\n').map(|line| row(line, WHITE)).collect()
 }
 
 fn item_rows(snbt: &str, advanced: bool, maps: Option<&MapStore>) -> Vec<TooltipRow> {
@@ -204,13 +186,20 @@ mod tests {
         assert!(view.click.is_some());
     }
 
+    /// Regression: a row took the colour of its first run and dropped the
+    /// other colours and every style.
     #[test]
-    fn show_text_is_one_row_per_line_in_the_colour_of_the_line() {
-        let runs = chat::parse(r#"{"text":"a\nb","color":"red"}"#, &LangTable::builtin());
-        let rows = text_rows(&runs);
+    fn show_text_keeps_every_style_and_a_new_line_starts_white() {
+        let runs = chat::parse(
+            r#"{"text":"x","hoverEvent":{"action":"show_text","value":
+                {"text":"a","color":"red","extra":[{"text":"b\nc","color":"gold","bold":true}]}}}"#,
+            &LangTable::builtin(),
+        );
+        let hover = runs[0].hover.as_ref().expect("a hover event");
+        let rows = hover_rows(hover, false, None, (&FontAtlas::fallback(), ""));
         let texts: Vec<_> = rows.iter().map(|row| row.text.as_str()).collect();
-        assert_eq!(texts, ["a", "b"]);
-        assert_eq!(rows[0].rgb, 0xFF5555);
+        assert_eq!(texts, ["§ca§r§6§lb", "c§r"]);
+        assert!(rows.iter().all(|row| row.rgb == WHITE));
     }
 
     #[test]

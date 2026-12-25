@@ -13,13 +13,16 @@
 //! only the box and the faint text, hidden by terrain.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use glam::{Vec3, Vec4};
 use umicraft_game::entity::meta::Variant;
 use umicraft_game::entity::{EntityKind, EntityRenderSnapshot};
 use umicraft_game::hud::team_names::SCORE_LABEL_RANGE_SQ;
 use umicraft_render::{Camera, Nametag};
-use umicraft_ui::{Color, DrawList, FontAtlas, Rect, TextStyle};
+use umicraft_ui::legacy_text::parse_legacy;
+use umicraft_ui::styled_text::{draw_styled, obfuscation_tick, styled_width};
+use umicraft_ui::{Color, DrawList, FontAtlas, Rect};
 
 /// World size of one font pixel of a tag (MCP `0.016666668 * 1.6`).
 const WORLD_PER_FONT_PIXEL: f32 = 0.026_666_67;
@@ -198,14 +201,10 @@ pub fn draw_tags(font: &FontAtlas, tags: &[PlacedTag]) -> Vec<Nametag> {
 pub fn draw_tags_into(font: &FontAtlas, tags: &[PlacedTag], out: &mut Vec<Nametag>) {
     out.clear();
     out.reserve(tags.len());
+    let tick = obfuscation_tick(Instant::now());
     for tag in tags {
-        let runs = format_runs(&tag.text);
-        let width: f32 = if runs.len() == 1 {
-            font.measure(&runs[0].0, tag.scale)
-        } else {
-            let plain: String = runs.iter().map(|(text, _)| text.as_str()).collect();
-            font.measure(&plain, tag.scale)
-        };
+        let faint = parse_legacy(&tag.text, [1.0, 1.0, 1.0, FAINT_ALPHA]);
+        let width = styled_width(font, &faint, tag.scale);
         let [cx, top] = tag.anchor;
         let left = cx - width / 2.0;
         let mut backdrop = DrawList::new();
@@ -218,20 +217,14 @@ pub fn draw_tags_into(font: &FontAtlas, tags: &[PlacedTag], out: &mut Vec<Nameta
             ),
             BOX_COLOR,
         );
-        let text = |alpha: f32, list: &mut DrawList| {
-            let mut x = left;
-            for (run, color) in &runs {
-                let color = [color[0], color[1], color[2], alpha];
-                list.text([x, top], run.clone(), TextStyle::new(tag.scale, color));
-                x += font.measure(run, tag.scale);
-            }
-        };
-        text(FAINT_ALPHA, &mut backdrop);
+        let at = [left, top];
+        draw_styled(&mut backdrop, font, at, &faint, tag.scale, false, tick);
         let mut full = DrawList::new();
         let (always, tested) = if tag.sneaking {
             (DrawList::new(), backdrop)
         } else {
-            text(1.0, &mut full);
+            let opaque = parse_legacy(&tag.text, WHITE);
+            draw_styled(&mut full, font, at, &opaque, tag.scale, false, tick);
             (backdrop, full)
         };
         out.push(Nametag {
@@ -240,69 +233,6 @@ pub fn draw_tags_into(font: &FontAtlas, tags: &[PlacedTag], out: &mut Vec<Nameta
             depth: tag.depth,
         });
     }
-}
-
-/// The colours of the formatting codes `0`-`f` (MCP `EnumChatFormatting`).
-const PALETTE: [[u8; 3]; 16] = [
-    [0x00, 0x00, 0x00],
-    [0x00, 0x00, 0xAA],
-    [0x00, 0xAA, 0x00],
-    [0x00, 0xAA, 0xAA],
-    [0xAA, 0x00, 0x00],
-    [0xAA, 0x00, 0xAA],
-    [0xFF, 0xAA, 0x00],
-    [0xAA, 0xAA, 0xAA],
-    [0x55, 0x55, 0x55],
-    [0x55, 0x55, 0xFF],
-    [0x55, 0xFF, 0x55],
-    [0x55, 0xFF, 0xFF],
-    [0xFF, 0x55, 0x55],
-    [0xFF, 0x55, 0xFF],
-    [0xFF, 0xFF, 0x55],
-    [0xFF, 0xFF, 0xFF],
-];
-
-/// Splits a text with `§` codes into runs of one colour. `§r` and the style
-/// codes (`k` to `o`) reset or are dropped; text starts white.
-fn format_runs(text: &str) -> Vec<(String, Color)> {
-    let mut runs: Vec<(String, Color)> = Vec::new();
-    let mut color = WHITE;
-    let mut current = String::new();
-    let mut chars = text.chars();
-    while let Some(character) = chars.next() {
-        if character != '§' {
-            current.push(character);
-            continue;
-        }
-        let Some(code) = chars.next() else {
-            break;
-        };
-        let next = match code.to_ascii_lowercase() {
-            digit @ ('0'..='9' | 'a'..='f') => {
-                let index = digit.to_digit(16).unwrap_or(15) as usize;
-                let [r, g, b] = PALETTE[index];
-                Some([
-                    f32::from(r) / 255.0,
-                    f32::from(g) / 255.0,
-                    f32::from(b) / 255.0,
-                    1.0,
-                ])
-            }
-            'r' => Some(WHITE),
-            // Styles do not change the colour; the font has no bold or italic.
-            _ => None,
-        };
-        if let Some(next) = next {
-            if !current.is_empty() {
-                runs.push((std::mem::take(&mut current), color));
-            }
-            color = next;
-        }
-    }
-    if !current.is_empty() {
-        runs.push((current, color));
-    }
-    runs
 }
 
 #[cfg(test)]
@@ -492,20 +422,34 @@ mod tests {
         assert!(place_tags(&[entity], &camera(), 1280.0, 720.0).is_empty());
     }
 
+    /// Regression: only the colour codes were honoured, `§k` to `§o` were
+    /// dropped.
     #[test]
-    fn formatting_codes_split_the_text_into_coloured_runs() {
-        let runs = format_runs("§c[R] §rBob§7!");
-        let texts: Vec<_> = runs.iter().map(|(text, _)| text.as_str()).collect();
-        assert_eq!(texts, ["[R] ", "Bob", "!"]);
-        assert_eq!(runs[0].1, [1.0, 85.0 / 255.0, 85.0 / 255.0, 1.0]);
-        assert_eq!(runs[1].1, WHITE);
-        assert_eq!(runs[2].1[0], 170.0 / 255.0);
-    }
-
-    #[test]
-    fn style_codes_and_a_dangling_marker_are_dropped() {
-        let runs = format_runs("§lBold§");
-        assert_eq!(runs, vec![("Bold".to_owned(), WHITE)]);
-        assert!(format_runs("").is_empty());
+    fn a_tag_wears_the_styles_of_its_codes_and_its_box_fits_the_bold_text() {
+        let font = FontAtlas::fallback();
+        let commands = |text: &str| {
+            let tag = PlacedTag {
+                text: Arc::from(text),
+                ..placed(false)
+            };
+            let [tag] = &draw_tags(&font, &[tag])[..] else {
+                panic!("one tag");
+            };
+            (
+                tag.always.commands().to_vec(),
+                tag.tested.commands().to_vec(),
+            )
+        };
+        let box_width = |commands: &[umicraft_ui::DrawCommand]| match &commands[0] {
+            umicraft_ui::DrawCommand::Rect { rect, .. } => rect.width,
+            other => panic!("the box comes first, got {other:?}"),
+        };
+        let (plain_box, plain) = commands("§cBob");
+        let (bold_box, bold) = commands("§c§lBob");
+        assert_eq!((plain.len(), bold.len()), (1, 6), "each glyph twice");
+        // Three glyphs, one unit wider each, at scale 2.
+        assert_eq!(box_width(&bold_box), box_width(&plain_box) + 6.0);
+        let (_, struck) = commands("§mBob");
+        assert_eq!(struck.len(), 2, "the text and its line");
     }
 }

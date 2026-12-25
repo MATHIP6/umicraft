@@ -11,10 +11,14 @@ use umicraft_ui::FontAtlas;
 use super::icons::Canvas;
 
 /// Draws the name centred at `height - 59` with a shadow, white at the alpha
-/// of the view. Vanilla prefixes the name with the italic code when the
-/// player named the stack; the font draws it upright (see
-/// [`umicraft_ui::styled_text`]).
-pub(super) fn draw_held_name(canvas: &mut Canvas<'_>, name: &HeldNameView, font: &FontAtlas) {
+/// of the view, italic when the player named the stack. `tick` drives the
+/// obfuscated glyphs.
+pub(super) fn draw_held_name(
+    canvas: &mut Canvas<'_>,
+    name: &HeldNameView,
+    font: &FontAtlas,
+    tick: u32,
+) {
     // The name of a stack keeps its `§` codes (a renamed or plugin item).
     let alpha = f32::from(name.alpha) / 255.0;
     let runs: Vec<StyledRun> = local(&name.text)
@@ -50,7 +54,7 @@ pub(super) fn draw_held_name(canvas: &mut Canvas<'_>, name: &HeldNameView, font:
         &runs,
         scale,
         true,
-        0,
+        tick,
     );
 }
 
@@ -71,7 +75,7 @@ mod tests {
             dy: 0,
         };
         let mut canvas = Canvas::new(&mut list, (640, 480));
-        draw_held_name(&mut canvas, &view, &font);
+        draw_held_name(&mut canvas, &view, &font, 0);
         let alphas: Vec<f32> = list
             .commands()
             .iter()
@@ -95,7 +99,7 @@ mod tests {
             dy: 0,
         };
         let mut canvas = Canvas::new(&mut list, (640, 480));
-        draw_held_name(&mut canvas, &view, &font);
+        draw_held_name(&mut canvas, &view, &font, 0);
         let texts: Vec<String> = list
             .commands()
             .iter()
@@ -120,7 +124,7 @@ mod tests {
                 dy,
             };
             let mut canvas = Canvas::new(&mut list, (640, 480));
-            draw_held_name(&mut canvas, &view, &font);
+            draw_held_name(&mut canvas, &view, &font, 0);
             match list.commands().last() {
                 Some(DrawCommand::Text { position, .. }) => position[1],
                 other => panic!("{other:?}"),

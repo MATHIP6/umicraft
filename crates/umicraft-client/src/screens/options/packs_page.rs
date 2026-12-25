@@ -21,11 +21,13 @@
 //! window asks for them with [`OptionsScreen::pack_icon_images`] and hands the
 //! regions back with [`OptionsScreen::assign_pack_icon_sheets`].
 
+use std::time::Instant;
+
 use umicraft_assets::pack_discovery::DiscoveredPack;
 use umicraft_assets::{DynamicImage, GuiAtlas, DYNAMIC_PREFIX};
 use umicraft_core::lang::Lang;
 use umicraft_ui::legacy_text::{parse_legacy, wrap_legacy};
-use umicraft_ui::styled_text::draw_styled;
+use umicraft_ui::styled_text::{draw_styled, obfuscation_tick};
 use umicraft_ui::{Color, FontAtlas, InputEvent, Rect, SpriteSheet, Ui};
 
 use umicraft_ui::menus::{ConfirmOutcome, ConfirmScreen};
@@ -336,7 +338,15 @@ impl OptionsScreen {
     ) {
         let runs = parse_legacy(text, base);
         let pixel = [(x * gui.scale).round(), (y * gui.scale).round()];
-        draw_styled(ui.draw(), atlas, pixel, &runs, gui.scale, true, 0);
+        draw_styled(
+            ui.draw(),
+            atlas,
+            pixel,
+            &runs,
+            gui.scale,
+            true,
+            obfuscation_tick(Instant::now()),
+        );
     }
 
     /// The icon sprite of the pack `name`, when it has one.

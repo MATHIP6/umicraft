@@ -11,6 +11,8 @@
 //! quad by one GUI unit, as `FontRenderer.renderChar` does.
 
 use std::borrow::Cow;
+use std::sync::OnceLock;
+use std::time::Instant;
 
 use crate::draw::{Color, DrawList, TextStyle};
 use crate::geom::Rect;
@@ -20,6 +22,12 @@ use crate::text::FontAtlas;
 const FONT_HEIGHT: f32 = 9.0;
 /// The shadow keeps a quarter of the brightness (`(c & 0xFCFCFC) >> 2`).
 const SHADOW_BRIGHTNESS: f32 = 0.25;
+/// Top of the strikethrough line: `renderStringAtPos` draws it from
+/// `FONT_HEIGHT / 2 - 1` to `FONT_HEIGHT / 2` (integer division), the row of
+/// the `-` glyph, so a struck-through row of dashes is one thin line.
+const STRIKE_TOP: f32 = 3.0;
+/// How long an obfuscated glyph stays, in milliseconds: one game tick.
+const OBFUSCATION_PERIOD_MS: u128 = 50;
 
 /// One run of text sharing a colour and a set of style flags.
 #[derive(Debug, Clone, PartialEq)]
@@ -63,6 +71,25 @@ impl StyledRun {
 #[must_use]
 pub fn styled_width(font: &FontAtlas, runs: &[StyledRun], scale: f32) -> f32 {
     runs.iter().map(|run| run_width(font, run)).sum::<f32>() * scale
+}
+
+/// The `tick` to give [`draw_styled`] at `now`, so that obfuscated text changes
+/// every game tick. It counts from the first call of the process.
+///
+/// ```
+/// use std::time::{Duration, Instant};
+/// use umicraft_ui::styled_text::obfuscation_tick;
+///
+/// let now = Instant::now();
+/// let first = obfuscation_tick(now);
+/// assert_eq!(obfuscation_tick(now + Duration::from_millis(100)), first + 2);
+/// ```
+#[must_use]
+pub fn obfuscation_tick(now: Instant) -> u32 {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    let epoch = *EPOCH.get_or_init(|| now);
+    // Truncation only wraps the counter, after years.
+    (now.saturating_duration_since(epoch).as_millis() / OBFUSCATION_PERIOD_MS) as u32
 }
 
 /// Draws `runs` starting at `at` (top-left, in pixels) and returns the advance.
@@ -183,12 +210,7 @@ fn draw_run(
     let width = drawn_width(font, run) * scale;
     if run.strikethrough {
         list.rect(
-            Rect::new(
-                at[0],
-                at[1] + (FONT_HEIGHT / 2.0).floor() * scale,
-                width,
-                scale,
-            ),
+            Rect::new(at[0], at[1] + STRIKE_TOP * scale, width, scale),
             color,
         );
     }
@@ -414,12 +436,17 @@ mod tests {
         run.underlined = true;
         run.strikethrough = true;
         draw_styled(&mut list, &font, [0.0; 2], &[run], 1.0, false, 0);
-        let rects = list
+        let tops: Vec<f32> = list
             .commands()
             .iter()
-            .filter(|command| matches!(command, DrawCommand::Rect { .. }))
-            .count();
-        assert_eq!(rects, 2);
+            .filter_map(|command| match command {
+                DrawCommand::Rect { rect, .. } => Some(rect.y),
+                _ => None,
+            })
+            .collect();
+        // Regression: the strikethrough was one unit too low, beside the
+        // dashes it covers in vanilla (`FONT_HEIGHT / 2 - 1`).
+        assert_eq!(tops, [3.0, 8.0]);
     }
 
     #[test]

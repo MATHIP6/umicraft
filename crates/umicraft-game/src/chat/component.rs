@@ -136,7 +136,9 @@ fn hover_event(value: &Value, lang: &LangTable) -> Option<HoverEvent> {
     let action = value.get("action")?.as_str()?.to_ascii_lowercase();
     let content = value.get("value")?;
     if action == "show_text" {
-        return Some(HoverEvent::ShowText(parse_value(content, lang)));
+        return Some(HoverEvent::ShowText(formatted_text(&collect(
+            content, lang,
+        ))));
     }
     let text = plain(&parse_value(content, lang));
     match action.as_str() {
@@ -219,6 +221,14 @@ fn collect(value: &Value, lang: &LangTable) -> Vec<Run> {
     };
     walk(value, &Inherited::default(), lang, 0, &mut output);
     output.runs
+}
+
+/// The runs as one text with `§` codes, each run ending with a reset
+/// (`IChatComponent.getFormattedText`).
+fn formatted_text(runs: &[Run]) -> String {
+    runs.iter()
+        .map(|run| format!("{}{}{SECTION}r", run.style.formatting_codes(), run.text))
+        .collect()
 }
 
 /// The text of the runs, without any style.
@@ -562,10 +572,7 @@ mod tests {
             let click = run.click.as_ref().expect("click");
             assert_eq!(click.action, ClickAction::SuggestCommand);
             assert_eq!(click.value, "/home");
-            assert_eq!(
-                run.hover,
-                Some(HoverEvent::ShowText(vec![Run::plain("tip")]))
-            );
+            assert_eq!(run.hover, Some(HoverEvent::ShowText("tip§r".to_owned())));
             assert_eq!(run.insertion.as_deref(), Some("Steve"));
         }
     }
@@ -575,10 +582,10 @@ mod tests {
         let parsed = runs(
             r#"{"text":"a","hoverEvent":{"action":"show_text","value":{"text":"t","color":"red"}}}"#,
         );
-        let Some(HoverEvent::ShowText(lines)) = &parsed[0].hover else {
-            panic!("show_text expected");
-        };
-        assert_eq!(lines[0].style.color, red());
+        assert_eq!(
+            parsed[0].hover,
+            Some(HoverEvent::ShowText("§ct§r".to_owned()))
+        );
     }
 
     #[test]

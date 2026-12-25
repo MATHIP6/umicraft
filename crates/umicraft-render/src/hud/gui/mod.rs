@@ -39,6 +39,7 @@ use debug_f3::{draw_debug_f3, draw_fps_line, draw_lagometer};
 use held_name::draw_held_name;
 use hotbar::draw_hotbar;
 use icons::{draw_icons_layer, Canvas};
+use runs::obfuscation_tick;
 use sidebar::draw_sidebar;
 use tab_list::draw_tab_list;
 use titles::draw_title;
@@ -89,7 +90,12 @@ pub fn draw_hud_gui(
     }
 
     if let Some(name) = &state.held_name {
-        draw_held_name(&mut Canvas::new(list, viewport), name, font);
+        draw_held_name(
+            &mut Canvas::new(list, viewport),
+            name,
+            font,
+            obfuscation_tick(state),
+        );
     }
 
     draw_chat(list, state, gw, gh, sf, font);

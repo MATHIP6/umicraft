@@ -8,6 +8,7 @@
 //! never touches the game state.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use umicraft_assets::GuiAtlas;
 use umicraft_game::entity::EntityId;
@@ -26,7 +27,7 @@ use umicraft_ui::screens::{
     ScreenLayout, ScreenState, Sheet, SpriteRect, COST_RIGHT, COST_Y, TRADE_DISABLED_CROSSES,
     TRADE_OFFER_ITEMS,
 };
-use umicraft_ui::styled_text::{draw_styled, styled_width, StyledRun};
+use umicraft_ui::styled_text::{draw_styled, obfuscation_tick, styled_width, StyledRun};
 use umicraft_ui::widgets::slot;
 use umicraft_ui::{draw_item, FontAtlas, Rect, TextStyle, Ui};
 
@@ -355,7 +356,15 @@ fn draw_captions(
             layout.background.x + x,
             layout.background.y + caption.y * scale,
         ];
-        draw_styled(ui.draw(), atlas, at, &runs, scale, false, 0);
+        draw_styled(
+            ui.draw(),
+            atlas,
+            at,
+            &runs,
+            scale,
+            false,
+            obfuscation_tick(Instant::now()),
+        );
     }
 }
 

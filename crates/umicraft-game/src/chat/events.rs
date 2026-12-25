@@ -12,7 +12,6 @@
 //! book to turn, so only `run_command` and `suggest_command` have an effect.
 
 use super::commands;
-use super::component::Run;
 
 /// What a click on a component asks for (`ClickEvent.Action`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,8 +59,9 @@ pub struct ClickEvent {
 /// A hover event as the server described it (`HoverEvent.Action`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HoverEvent {
-    /// `show_text`: the runs of the text component to show.
-    ShowText(Vec<Run>),
+    /// `show_text`: the text to show, its styles as `§` codes
+    /// (`IChatComponent.getFormattedText`).
+    ShowText(String),
     /// `show_item`: the item as JSON-flavoured NBT text.
     ShowItem(String),
     /// `show_entity`: the entity as JSON-flavoured NBT text.

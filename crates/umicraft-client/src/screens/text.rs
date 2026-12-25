@@ -12,6 +12,8 @@
 //! text is drawn upright (the UI has no sheared glyphs), and the page arrows
 //! are plain hit areas drawn from `book.png`.
 
+use std::time::Instant;
+
 use umicraft_assets::GuiAtlas;
 use umicraft_core::lang::Lang;
 use umicraft_game::editors::book::{BookEditor, PAGE_WIDTH};
@@ -19,7 +21,7 @@ use umicraft_game::editors::sign::{SignEditor, SignLayout, BOARD_TEXELS, POST_TE
 use umicraft_game::editors::wrap::wrap;
 use umicraft_ui::game_menu::draw_default_background;
 use umicraft_ui::legacy_text::parse_legacy;
-use umicraft_ui::styled_text::{draw_styled, styled_width, StyledRun};
+use umicraft_ui::styled_text::{draw_styled, obfuscation_tick, styled_width, StyledRun};
 use umicraft_ui::widgets::button_enabled;
 use umicraft_ui::{gui_scale, FontAtlas, Rect, TextStyle, Ui};
 
@@ -331,7 +333,15 @@ fn draw_sign_line(view: &mut View<'_>, line: &str, edited: bool, (centre, top): 
     let left = -(styled_width(view.atlas, &runs, 1.0) as i32 / 2) as f32;
     let at = view.point(centre + left * TEXT_SCALE, top);
     let scale = view.scale * TEXT_SCALE;
-    draw_styled(view.ui.draw(), view.atlas, at, &runs, scale, false, 0);
+    draw_styled(
+        view.ui.draw(),
+        view.atlas,
+        at,
+        &runs,
+        scale,
+        false,
+        obfuscation_tick(Instant::now()),
+    );
 }
 
 impl BookScreen {

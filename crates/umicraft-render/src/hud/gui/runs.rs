@@ -7,7 +7,7 @@
 //! at the last space that fits, at an explicit newline, or inside a word that
 //! is wider than the line.
 
-use umicraft_ui::styled_text::{draw_styled, styled_width, StyledRun};
+use umicraft_ui::styled_text::{self, draw_styled, styled_width, StyledRun};
 use umicraft_ui::{DrawList, FontAtlas};
 
 use crate::hud::{ChatRunView, HudState};
@@ -63,11 +63,10 @@ pub(super) fn draw_runs(
     )
 }
 
-/// Obfuscated glyphs change every 50 ms.
+/// The tick of the obfuscated glyphs at the clock of `state`; a HUD without a
+/// clock is frozen.
 pub(super) fn obfuscation_tick(state: &HudState) -> u32 {
-    state
-        .now
-        .map_or(0, |now| (now.elapsed().as_millis() / 50) as u32)
+    state.now.map_or(0, styled_text::obfuscation_tick)
 }
 
 /// Splits `runs` into rows no wider than `max_width`.
@@ -161,6 +160,24 @@ mod tests {
             .iter()
             .map(|row| plain_text(row))
             .collect()
+    }
+
+    /// Regression: the tick was the age of the clock of the frame, always 0,
+    /// so obfuscated text never moved.
+    #[test]
+    fn the_obfuscation_tick_follows_the_clock_of_the_state() {
+        // The ticks count from the first clock any test of the process gave:
+        // fix it, then measure well after it.
+        let now = std::time::Instant::now();
+        let _epoch = styled_text::obfuscation_tick(now);
+        let start = now + std::time::Duration::from_secs(3600);
+        let tick = |ms| {
+            obfuscation_tick(&HudState {
+                now: Some(start + std::time::Duration::from_millis(ms)),
+                ..HudState::default()
+            })
+        };
+        assert_eq!(tick(150), tick(0) + 3);
     }
 
     #[test]

@@ -7,13 +7,15 @@
 //! (`ScaledResolution`), so one [`Gui`] value converts those units to the
 //! physical pixels the draw list wants.
 
+use std::time::Instant;
+
 use crate::context::Ui;
 use crate::draw::{Color, TextStyle};
 use crate::geom::{Rect, ScrollArea};
 use crate::id::WidgetId;
 use crate::input::{InputEvent, Key, PointerButton};
 use crate::legacy_text::parse_legacy;
-use crate::styled_text::draw_styled;
+use crate::styled_text::{draw_styled, obfuscation_tick};
 use crate::text::FontAtlas;
 use crate::widgets::{button_enabled, gui_scale};
 
@@ -158,7 +160,15 @@ impl Gui {
             self.origin[0] + at[0] * self.scale,
             self.origin[1] + at[1] * self.scale,
         ];
-        draw_styled(ui.draw(), atlas, pixel, &runs, self.scale, shadow, 0) / self.scale
+        draw_styled(
+            ui.draw(),
+            atlas,
+            pixel,
+            &runs,
+            self.scale,
+            shadow,
+            obfuscation_tick(Instant::now()),
+        ) / self.scale
     }
 
     /// Draws white text centred on GUI x `x` at GUI y `y`.

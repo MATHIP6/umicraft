@@ -15,6 +15,7 @@ use umicraft_ui::styled_text::{draw_styled, StyledRun};
 use umicraft_ui::{Color, DrawList, FontAtlas, Rect, TextStyle};
 
 use super::fade::{age_ticks, line_alpha};
+use super::runs::obfuscation_tick;
 use crate::hud::{ChatRunView, HudState};
 
 /// The wrapped rows `GuiNewChat` keeps (`field_146253_i` is cut at 100).
@@ -252,10 +253,7 @@ fn draw_chat_log(list: &mut DrawList, state: &HudState, gh: f32, sf: f32, font: 
     let (first, end, scroll) = visible_window(state, rows.len());
     let visible = &rows[first..end];
 
-    // Obfuscated glyphs change every 50 ms.
-    let tick = state
-        .now
-        .map_or(0, |now| (now.elapsed().as_millis() / 50) as u32);
+    let tick = obfuscation_tick(state);
 
     let (ox, oy) = (2.0 * sf, (gh - 28.0) * sf);
     for (i, row) in visible.iter().rev().enumerate() {

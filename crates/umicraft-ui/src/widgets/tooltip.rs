@@ -10,10 +10,12 @@
 //! item types: the caller turns a stack into rows of text and colour. A row
 //! may carry legacy `§` codes, which colour and style it like vanilla.
 
+use std::time::Instant;
+
 use crate::draw::{Color, DrawList};
 use crate::geom::Rect;
 use crate::legacy_text::parse_legacy;
-use crate::styled_text::{draw_styled, styled_width, StyledRun};
+use crate::styled_text::{draw_styled, obfuscation_tick, styled_width, StyledRun};
 use crate::text::FontAtlas;
 use crate::Ui;
 
@@ -99,7 +101,15 @@ pub fn tooltip(
 
     let mut row_y = y;
     for (index, row) in runs.iter().enumerate() {
-        draw_styled(ui.draw(), atlas, [x, row_y], row, scale, true, 0);
+        draw_styled(
+            ui.draw(),
+            atlas,
+            [x, row_y],
+            row,
+            scale,
+            true,
+            obfuscation_tick(Instant::now()),
+        );
         row_y += if index == 0 {
             LINE_HEIGHT + TITLE_GAP
         } else {
