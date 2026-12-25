@@ -19,7 +19,9 @@ pub mod lang;
 pub mod style;
 pub mod wrap;
 
-pub use component::{local, parse, plain, unformatted_text, Run};
+pub use component::{
+    expand_legacy, local, local_component, parse, parse_components, plain, unformatted_text, Run,
+};
 pub use events::{on_click, ClickAction, ClickEvent, ClickOutcome, HoverEvent};
 pub use history::SentHistory;
 pub use input::{ChatInput, TabOutcome};

@@ -9,53 +9,52 @@
 //! `FontRenderer.trimStringToWidth` and `GuiNewChat.getChatComponent` (the
 //! pointer geometry).
 //!
-//! The code is generic over the piece type and the glyph advance so the HUD
+//! The code is generic over the glyph advance so the HUD
 //! (which owns the font) and the tests (which use a fixed advance) share it.
 
-/// A styled piece of a chat line that wrapping may split.
-pub trait Piece: Clone {
-    /// The text of the piece.
-    fn text(&self) -> &str;
-    /// Whether the glyphs are bold (one unit wider each).
-    fn bold(&self) -> bool;
-    /// The same piece with other text.
-    fn with_text(&self, text: String) -> Self;
-}
+use super::component::Run;
+use super::style::SECTION;
 
-impl Piece for super::component::Run {
-    fn text(&self) -> &str {
-        &self.text
-    }
-
-    fn bold(&self) -> bool {
-        self.style.bold
-    }
-
-    fn with_text(&self, text: String) -> Self {
-        Self::with_text(self, text)
-    }
-}
-
-/// The width of `text` in GUI units (`FontRenderer.getStringWidth`).
+/// The width of `text` in GUI units (`FontRenderer.getStringWidth`): a `§`
+/// code has none, and bold lasts from `§l` to `§r`, whatever the colours.
 fn width(advance: &dyn Fn(char) -> f32, text: &str, bold: bool) -> f32 {
-    text.chars()
-        .map(|character| advance(character) + if bold { 1.0 } else { 0.0 })
-        .sum()
+    fitting_prefix(advance, text, bold, f32::INFINITY).1
 }
 
-/// The longest prefix of `text` that fits in `limit`
-/// (`FontRenderer.trimStringToWidth`), in characters.
-fn fitting_prefix(advance: &dyn Fn(char) -> f32, text: &str, bold: bool, limit: f32) -> usize {
+/// The longest prefix of `text` that fits in `limit`, in characters, and its
+/// width (`FontRenderer.trimStringToWidth`). The codes before the first glyph
+/// that overflows belong to the prefix, unless the prefix fills `limit`.
+fn fitting_prefix(
+    advance: &dyn Fn(char) -> f32,
+    text: &str,
+    mut bold: bool,
+    limit: f32,
+) -> (usize, f32) {
     let mut used = 0.0;
     let mut count = 0;
-    for character in text.chars() {
-        used += advance(character) + if bold { 1.0 } else { 0.0 };
-        if used > limit {
+    let mut chars = text.chars();
+    while used < limit {
+        let Some(character) = chars.next() else {
+            break;
+        };
+        if character == SECTION {
+            let code = chars.next();
+            match code {
+                Some('l' | 'L') => bold = true,
+                Some('r' | 'R') => bold = false,
+                _ => {}
+            }
+            count += 1 + usize::from(code.is_some());
+            continue;
+        }
+        let next = used + advance(character) + if bold { 1.0 } else { 0.0 };
+        if next > limit {
             break;
         }
+        used = next;
         count += 1;
     }
-    count
+    (count, used)
 }
 
 /// The text of `text` split after `count` characters.
@@ -69,17 +68,22 @@ fn split_chars(text: &str, count: usize) -> (&str, &str) {
 
 /// Wraps a chat line to `max_width` GUI units and returns its rows.
 ///
+/// `pieces` are whole components with their `§` codes in the text
+/// ([`super::component::parse_components`]). A component goes on in the next
+/// row with its own style only: like the reference, the codes before the break
+/// are lost.
+///
 /// `advance` is the width of one glyph. A line always has at least one row, so
 /// an empty message is a blank row. Rows hold no empty pieces.
 #[must_use]
-pub fn wrap<P: Piece>(pieces: &[P], max_width: f32, advance: &dyn Fn(char) -> f32) -> Vec<Vec<P>> {
-    let mut queue: std::collections::VecDeque<P> = pieces.iter().cloned().collect();
+pub fn wrap(pieces: &[Run], max_width: f32, advance: &dyn Fn(char) -> f32) -> Vec<Vec<Run>> {
+    let mut queue: std::collections::VecDeque<Run> = pieces.iter().cloned().collect();
     let mut rows = Vec::new();
-    let mut row: Vec<P> = Vec::new();
+    let mut row: Vec<Run> = Vec::new();
     let mut used = 0.0;
     while let Some(piece) = queue.pop_front() {
-        let bold = piece.bold();
-        let mut text = piece.text().to_string();
+        let bold = piece.style.bold;
+        let mut text = piece.text.clone();
         let mut broke = false;
         let mut forced = false;
         if let Some(newline) = text.find('\n') {
@@ -93,7 +97,7 @@ pub fn wrap<P: Piece>(pieces: &[P], max_width: f32, advance: &dyn Fn(char) -> f3
         if used + shown_width > max_width {
             // Zero characters fit on an empty row: take one so a glyph wider
             // than the whole line cannot loop forever.
-            let natural = fitting_prefix(advance, &text, bold, max_width - used);
+            let natural = fitting_prefix(advance, &text, bold, max_width - used).0;
             forced = natural == 0 && used == 0.0;
             let fit = natural.max(usize::from(forced));
             let (head, tail) = split_chars(&text, fit);
@@ -191,10 +195,10 @@ pub fn hit_row(
 ///
 /// Like the reference, the width ignores bold.
 #[must_use]
-pub fn piece_at<P: Piece>(row: &[P], x: i32, advance: &dyn Fn(char) -> f32) -> Option<usize> {
+pub fn piece_at(row: &[Run], x: i32, advance: &dyn Fn(char) -> f32) -> Option<usize> {
     let mut end = 0.0;
     row.iter().position(|piece| {
-        end += width(advance, piece.text(), false);
+        end += width(advance, &piece.text, false);
         end > x as f32
     })
 }
@@ -202,7 +206,6 @@ pub fn piece_at<P: Piece>(row: &[P], x: i32, advance: &dyn Fn(char) -> f32) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chat::component::Run;
     use crate::chat::style::Style;
 
     /// Every glyph is 6 units wide, like a proportional font's average.
@@ -282,6 +285,23 @@ mod tests {
             .iter()
             .all(|row| row.chars().count() as f32 * 6.0 <= 90.0));
         assert_eq!(rows.concat(), text);
+    }
+
+    /// Regression: the codes used to split the component before wrapping, so
+    /// a row broke at a code in the middle of a word.
+    #[test]
+    fn a_code_inside_a_word_is_no_place_to_break() {
+        assert_eq!(
+            wrapped("aaa bb§cbb dd", 36.0),
+            ["aaa", " bb§cbb", " dd"],
+            "codes have no width and the break is at the space"
+        );
+    }
+
+    #[test]
+    fn bold_is_measured_until_a_reset() {
+        assert_eq!(width(&six, "§lab§ccd", false), 28.0);
+        assert_eq!(width(&six, "§lab§rcd", false), 26.0);
     }
 
     fn geometry() -> ChatGeometry {

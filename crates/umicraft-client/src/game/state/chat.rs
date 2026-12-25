@@ -46,7 +46,10 @@ mod tests {
     use super::*;
 
     fn line(text: &str) -> ChatLineView {
-        crate::hud::chat::line_from_runs(&umicraft_game::chat::local(text), Instant::now())
+        ChatLineView {
+            runs: vec![umicraft_game::chat::Run::plain(text)],
+            received: Instant::now(),
+        }
     }
 
     #[test]

@@ -31,6 +31,7 @@ pub(super) fn draw_held_name(
                 underlined: run.style.underlined,
                 strikethrough: run.style.strikethrough,
                 obfuscated: run.style.obfuscated,
+                bold_width: run.style.bold_width,
                 ..StyledRun::plain(
                     run.text,
                     [

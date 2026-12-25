@@ -82,7 +82,7 @@ fn rotation_degrees(standing: bool, metadata: u8) -> f32 {
 fn line_quads(font: &FontAtlas, lines: &[String; LINES], tick: u32) -> Vec<TextQuad> {
     let mut out = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        let row = sign_text::first_row(font, &chat::parse_runs(line), MAX_LINE_WIDTH);
+        let row = sign_text::first_row(font, &chat::parse_components(line), MAX_LINE_WIDTH);
         // `-getStringWidth(s) / 2`, an integer division.
         let left = -(sign_text::width(font, &row) as i32 / 2) as f32;
         let top = index as f32 * LINE_SPACING - (LINES * 5) as f32;

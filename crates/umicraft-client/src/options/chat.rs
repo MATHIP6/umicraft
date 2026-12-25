@@ -3,6 +3,8 @@
 //! The chat options: which messages arrive and how they are drawn.
 
 use serde::{Deserialize, Serialize};
+use umicraft_game::chat::style::strip_codes;
+use umicraft_game::chat::Style;
 use umicraft_render::HudState;
 
 /// Which chat messages the server sends (`EnumChatVisibility`).
@@ -107,12 +109,8 @@ impl ChatOptions {
         }
         if !self.colors {
             for run in hud.chat.iter_mut().flat_map(|line| line.runs.iter_mut()) {
-                run.color = [255, 255, 255];
-                run.bold = false;
-                run.italic = false;
-                run.underlined = false;
-                run.strikethrough = false;
-                run.obfuscated = false;
+                run.text = strip_codes(&run.text);
+                run.style = Style::default();
             }
         }
     }
@@ -135,18 +133,13 @@ mod tests {
 
     fn hud_with_a_red_bold_message() -> HudState {
         use std::time::Instant;
-        use umicraft_render::{ChatLineView, ChatRunView};
+        use umicraft_game::chat::Run;
+        use umicraft_render::ChatLineView;
         HudState {
             chat: vec![ChatLineView {
-                runs: vec![ChatRunView {
-                    text: "hi".to_string(),
-                    color: [255, 85, 85],
-                    bold: true,
-                    italic: true,
-                    underlined: true,
-                    strikethrough: true,
-                    obfuscated: true,
-                    ..ChatRunView::default()
+                runs: vec![Run {
+                    style: Style::after("§c§l§o§n§m§k"),
+                    ..Run::plain("h§ai")
                 }],
                 received: Instant::now(),
             }],
@@ -174,9 +167,7 @@ mod tests {
         };
         options.apply(&mut hud);
         let run = &hud.chat[0].runs[0];
-        assert_eq!(run.color, [255, 255, 255]);
-        assert!(!run.bold && !run.italic && !run.underlined);
-        assert!(!run.strikethrough && !run.obfuscated);
+        assert_eq!(run.style, Style::default());
         assert_eq!(run.text, "hi", "the text itself is kept");
     }
 

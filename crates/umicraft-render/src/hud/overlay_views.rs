@@ -54,6 +54,8 @@ pub struct SidebarLineView {
     pub name: Vec<ChatRunView>,
     /// The score, drawn in red.
     pub score: i32,
+    /// Whether the `: score` part counts as bold in the width of the row.
+    pub bold_score_width: bool,
 }
 
 /// The scoreboard sidebar: a title and rows, top row first.

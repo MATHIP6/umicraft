@@ -2,6 +2,8 @@
 
 //! The chat: formatting, history, completions and visibility.
 
+use umicraft_game::chat::Color;
+
 use super::*;
 
 #[test]
@@ -21,9 +23,9 @@ fn a_formatted_chat_message_keeps_its_styles_and_arrival_time() {
     let hud = game.hud();
     assert_eq!(hud.chat.len(), 1);
     assert_eq!(hud.chat[0].plain(), "Hi there");
-    assert_eq!(hud.chat[0].runs[0].color, [0xFF, 0x55, 0x55]);
-    assert!(!hud.chat[0].runs[0].bold);
-    assert!(hud.chat[0].runs[1].bold);
+    assert_eq!(hud.chat[0].runs[0].style.color, Color::from_name("red"));
+    assert!(!hud.chat[0].runs[0].style.bold);
+    assert!(hud.chat[0].runs[1].style.bold);
     assert!(hud.chat[0].received >= before);
 }
 

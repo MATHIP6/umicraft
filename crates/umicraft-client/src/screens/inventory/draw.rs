@@ -330,6 +330,7 @@ fn caption_runs(text: CaptionText, container: Option<&ContainerView>) -> Vec<Sty
             underlined: run.style.underlined,
             strikethrough: run.style.strikethrough,
             obfuscated: run.style.obfuscated,
+            bold_width: run.style.bold_width,
         })
         .collect()
 }

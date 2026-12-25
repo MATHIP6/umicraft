@@ -12,16 +12,19 @@ use super::state::Game;
 /// A chat message from the chat JSON of the server, in the language of the
 /// downloaded `.lang` file.
 fn chat_line(json: &str) -> ChatLineView {
-    crate::hud::chat::line_from_runs(
-        &chat_rules::parse(json, crate::hud::chat::lang().table()),
-        Instant::now(),
-    )
+    ChatLineView {
+        runs: crate::hud::chat::parse_components(json),
+        received: Instant::now(),
+    }
 }
 
 /// A line the client writes itself. It is never mistaken for JSON (a player
 /// named `null` or `123`).
 pub(super) fn local_chat_line(text: &str) -> ChatLineView {
-    crate::hud::chat::line_from_runs(&chat_rules::local(text), Instant::now())
+    ChatLineView {
+        runs: vec![chat_rules::local_component(text)],
+        received: Instant::now(),
+    }
 }
 
 /// Shows a chat packet unless the chat visibility the player chose filters it

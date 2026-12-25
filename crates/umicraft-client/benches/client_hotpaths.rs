@@ -21,6 +21,7 @@ use umicraft_client::scene::dynamic_lights::{DynamicLightCollector, OffFastFancy
 use umicraft_client::scene::entity::{
     mesh_entities, mesh_entities_into, mesh_entities_with_skins, MemorySkins, SkinLayerSettings,
 };
+use umicraft_game::chat::{Run, Style};
 use umicraft_game::entity::{
     EntityFlags, EntityId, EntityKind, EntityRecord, EntityRenderSnapshot,
 };
@@ -68,15 +69,12 @@ fn populated_hud_state() -> HudState {
     let chat: Vec<ChatLineView> = (0..50)
         .map(|i| ChatLineView {
             runs: vec![
-                ChatRunView {
-                    text: format!("<Player{i}> "),
-                    color: [255, 255, 255],
-                    ..ChatRunView::default()
-                },
-                ChatRunView {
-                    text: format!("Benchmark chat message number {i} with multiple words"),
-                    color: [170, 255, 170],
-                    ..ChatRunView::default()
+                Run::plain(format!("<Player{i}> ")),
+                Run {
+                    style: Style::after("§a"),
+                    ..Run::plain(format!(
+                        "Benchmark chat message number {i} with multiple words"
+                    ))
                 },
             ],
             received: now,

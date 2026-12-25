@@ -46,6 +46,9 @@ pub struct StyledRun {
     pub strikethrough: bool,
     /// Replace every glyph by a random glyph of the same width each tick.
     pub obfuscated: bool,
+    /// Measure each glyph one unit wider though it is drawn plain:
+    /// `getStringWidth` forgets a bold code only at `§r`, not at a colour.
+    pub bold_width: bool,
 }
 
 impl StyledRun {
@@ -60,13 +63,15 @@ impl StyledRun {
             underlined: false,
             strikethrough: false,
             obfuscated: false,
+            bold_width: false,
         }
     }
 }
 
 /// The advance of `runs` at `scale`, in pixels.
 ///
-/// Bold glyphs are one unit wider. Obfuscated glyphs keep the width of the
+/// Bold glyphs are one unit wider, and so are those after a bold text that
+/// only a colour code ended ([`StyledRun::bold_width`]). Obfuscated glyphs keep the width of the
 /// glyph they replace, so the result does not depend on the tick.
 #[must_use]
 pub fn styled_width(font: &FontAtlas, runs: &[StyledRun], scale: f32) -> f32 {
@@ -260,7 +265,7 @@ fn draw_glyphs(
 
 /// The advance of one run in GUI units, as `getStringWidth` measures it.
 fn run_width(font: &FontAtlas, run: &StyledRun) -> f32 {
-    let bold = if run.bold { 1.0 } else { 0.0 };
+    let bold = if run.bold || run.bold_width { 1.0 } else { 0.0 };
     run.text
         .chars()
         .map(|character| font.advance(character, 1.0) + bold)

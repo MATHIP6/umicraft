@@ -102,6 +102,9 @@ pub struct Style {
     pub strikethrough: bool,
     /// Text drawn as random glyphs of the same width.
     pub obfuscated: bool,
+    /// Measured as bold though drawn plain: `FontRenderer.getStringWidth`
+    /// forgets the bold code only at `§r`, not at a colour code.
+    pub bold_width: bool,
 }
 
 impl Style {
@@ -131,6 +134,27 @@ impl Style {
             .collect()
     }
 
+    /// The style in force after the codes of `text`, starting from none.
+    #[must_use]
+    pub fn after(text: &str) -> Self {
+        let mut style = Self::default();
+        let mut chars = text.chars();
+        while let Some(character) = chars.next() {
+            if character == SECTION {
+                if let Some(code) = chars.next() {
+                    style.apply_code(code);
+                }
+            }
+        }
+        style
+    }
+
+    /// Whether `FontRenderer.getStringWidth` counts the extra unit of bold.
+    #[must_use]
+    pub const fn measured_bold(&self) -> bool {
+        self.bold || self.bold_width
+    }
+
     /// Applies the legacy code `code` that follows a `§`, the way
     /// `FontRenderer.renderStringAtPos` does.
     ///
@@ -148,6 +172,7 @@ impl Style {
             other => {
                 *self = Self {
                     color: Some(Color::from_code(other).unwrap_or(Color::WHITE)),
+                    bold_width: self.measured_bold(),
                     ..Self::default()
                 };
             }
@@ -215,6 +240,14 @@ mod tests {
         style.apply_code('o');
         style.apply_code('R');
         assert_eq!(style, Style::default());
+    }
+
+    #[test]
+    fn the_measured_bold_outlives_a_colour_code_but_not_a_reset() {
+        let coloured = Style::after("§lA§cB");
+        assert!(!coloured.bold && coloured.measured_bold());
+        assert!(Style::after("§lA§cB§a").measured_bold());
+        assert!(!Style::after("§lA§cB§r").measured_bold());
     }
 
     #[test]

@@ -119,6 +119,7 @@ impl Inherited {
             underlined: self.underlined.unwrap_or(false),
             strikethrough: self.strikethrough.unwrap_or(false),
             obfuscated: self.obfuscated.unwrap_or(false),
+            bold_width: false,
         }
     }
 }
@@ -140,7 +141,7 @@ fn hover_event(value: &Value, lang: &LangTable) -> Option<HoverEvent> {
             content, lang,
         ))));
     }
-    let text = plain(&parse_value(content, lang));
+    let text = plain(&expand_legacy(collect(content, lang)));
     match action.as_str() {
         "show_item" => Some(HoverEvent::ShowItem(text)),
         "show_entity" => Some(HoverEvent::ShowEntity(text)),
@@ -179,11 +180,17 @@ impl Output {
 /// is lost. A component with no text yields no runs.
 #[must_use]
 pub fn parse(json: &str, lang: &LangTable) -> Vec<Run> {
+    expand_legacy(parse_components(json, lang))
+}
+
+/// Like [`parse`], with one run per component: the `§` codes stay in the
+/// text. This is what [`super::wrap::wrap`] takes; [`expand_legacy`] applies
+/// the codes afterwards.
+#[must_use]
+pub fn parse_components(json: &str, lang: &LangTable) -> Vec<Run> {
     match serde_json::from_str::<Value>(json) {
-        Ok(value) => parse_value(&value, lang),
-        Err(_) => expand_legacy(vec![Run::plain(
-            json.chars().take(MAX_CHARS).collect::<String>(),
-        )]),
+        Ok(value) => collect(&value, lang),
+        Err(_) => vec![local_component(json)],
     }
 }
 
@@ -192,9 +199,13 @@ pub fn parse(json: &str, lang: &LangTable) -> Vec<Run> {
 /// still apply.
 #[must_use]
 pub fn local(text: &str) -> Vec<Run> {
-    expand_legacy(vec![Run::plain(
-        text.chars().take(MAX_CHARS).collect::<String>(),
-    )])
+    expand_legacy(vec![local_component(text)])
+}
+
+/// The component of [`local`] with its `§` codes left in the text.
+#[must_use]
+pub fn local_component(text: &str) -> Run {
+    Run::plain(text.chars().take(MAX_CHARS).collect::<String>())
 }
 
 /// The text of a component with the JSON styles dropped but the legacy `§`
@@ -208,10 +219,6 @@ pub fn unformatted_text(json: &str, lang: &LangTable) -> String {
         Ok(value) => plain(&collect(&value, lang)),
         Err(_) => json.chars().take(MAX_CHARS).collect(),
     }
-}
-
-fn parse_value(value: &Value, lang: &LangTable) -> Vec<Run> {
-    expand_legacy(collect(value, lang))
 }
 
 fn collect(value: &Value, lang: &LangTable) -> Vec<Run> {
@@ -320,7 +327,8 @@ fn translate(
 /// A colour code resets the other styles; `k l m n o` switch one on; `r`
 /// resets everything; an unknown code is treated as white, like the
 /// reference font renderer (see [`Style::apply_code`]).
-fn expand_legacy(runs: Vec<Run>) -> Vec<Run> {
+#[must_use]
+pub fn expand_legacy(runs: Vec<Run>) -> Vec<Run> {
     if runs.iter().all(|run| !run.text.contains(SECTION)) {
         return runs;
     }

@@ -31,6 +31,8 @@ struct Format {
     strikethrough: bool,
     underlined: bool,
     italic: bool,
+    /// See [`StyledRun::bold_width`].
+    bold_width: bool,
 }
 
 impl Format {
@@ -41,6 +43,7 @@ impl Format {
                 let index = digit.to_digit(16).unwrap_or(15) as usize;
                 *self = Self {
                     color: Some(index),
+                    bold_width: self.bold || self.bold_width,
                     ..Self::default()
                 };
             }
@@ -54,6 +57,7 @@ impl Format {
             _ => {
                 *self = Self {
                     color: Some(15),
+                    bold_width: self.bold || self.bold_width,
                     ..Self::default()
                 }
             }
@@ -97,6 +101,7 @@ impl Format {
             underlined: self.underlined,
             strikethrough: self.strikethrough,
             obfuscated: self.obfuscated,
+            bold_width: self.bold_width,
         }
     }
 }
@@ -255,6 +260,7 @@ impl<'a> Wrapper<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::styled_text::styled_width;
 
     const BASE: Color = [0.5, 0.5, 0.5, 1.0];
 
@@ -278,6 +284,14 @@ mod tests {
         let runs = parse_legacy("§lA§cB", BASE);
         assert!(runs[0].bold);
         assert!(!runs[1].bold);
+    }
+
+    #[test]
+    fn the_width_counts_bold_until_a_reset_but_a_colour_draws_plain() {
+        let width = |text| styled_width(&font(), &parse_legacy(text, BASE), 1.0);
+        assert_eq!(width("§lA§cB"), width("AB") + 2.0);
+        assert_eq!(width("§lA§rB"), width("AB") + 1.0);
+        assert!(!parse_legacy("§lA§cB", BASE)[1].bold);
     }
 
     #[test]

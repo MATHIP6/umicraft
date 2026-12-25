@@ -7,7 +7,7 @@
 //! `GuiIngame.renderScoreboard`; this module gives the title and the holder
 //! names (`ScorePlayerTeam.formatPlayerName`) their `§` styles.
 
-use crate::chat::{local, Run};
+use crate::chat::{local, Run, Style};
 use crate::scoreboard::Scoreboard;
 
 /// One sidebar row.
@@ -17,6 +17,9 @@ pub struct SidebarLineFrame {
     pub name: Vec<Run>,
     /// The score, drawn in red at the right edge.
     pub score: i32,
+    /// The name leaves bold on for the `: score` that follows it, which only
+    /// counts in the width of the row (`FontRenderer.getStringWidth`).
+    pub bold_score_width: bool,
 }
 
 /// The sidebar to draw, top row first.
@@ -44,6 +47,7 @@ pub fn sidebar_frame(scoreboard: &Scoreboard, own_name: &str) -> Option<SidebarF
             .map(|line| SidebarLineFrame {
                 name: local(&line.name),
                 score: line.value,
+                bold_score_width: Style::after(&line.name).measured_bold(),
             })
             .collect(),
     })

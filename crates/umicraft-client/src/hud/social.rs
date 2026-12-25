@@ -41,6 +41,7 @@ pub(crate) fn sidebar_view(scoreboard: &Scoreboard, own_name: &str) -> Option<Si
             .map(|line| SidebarLineView {
                 name: run_views(&line.name),
                 score: line.score,
+                bold_score_width: line.bold_score_width,
             })
             .collect(),
     })

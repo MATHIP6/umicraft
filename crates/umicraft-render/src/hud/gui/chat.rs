@@ -9,7 +9,8 @@
 
 use std::time::Instant;
 
-use umicraft_game::chat::wrap::{self, ChatGeometry, Piece};
+use umicraft_game::chat::wrap::{self, ChatGeometry};
+use umicraft_game::chat::{expand_legacy, Color as ChatColor, Run};
 use umicraft_ui::screens::gui_scale;
 use umicraft_ui::styled_text::{draw_styled, StyledRun};
 use umicraft_ui::{Color, DrawList, FontAtlas, Rect, TextStyle};
@@ -24,26 +25,9 @@ const MAX_ROWS: usize = 100;
 /// `GuiTextField.drawCursorVertical` inverts the text against.
 const SELECTION: Color = [0.0, 0.0, 1.0, 0.85];
 
-impl Piece for ChatRunView {
-    fn text(&self) -> &str {
-        &self.text
-    }
-
-    fn bold(&self) -> bool {
-        self.bold
-    }
-
-    fn with_text(&self, text: String) -> Self {
-        Self {
-            text,
-            ..self.clone()
-        }
-    }
-}
-
 /// A wrapped row of chat text with its computed opacity.
 struct ChatRow {
-    pieces: Vec<ChatRunView>,
+    pieces: Vec<Run>,
     alpha: f32,
 }
 
@@ -74,12 +58,10 @@ fn chat_rows(state: &HudState, font: &FontAtlas, wanted: Option<usize>) -> Vec<C
         let age = age_ticks(line.received, state.now);
         let alpha = line_alpha(age, state.chat_open) * opacity;
         let wrapped = wrap::wrap(&line.runs, max_width, &advance);
-        rows.extend(
-            wrapped
-                .into_iter()
-                .rev()
-                .map(|pieces| ChatRow { pieces, alpha }),
-        );
+        rows.extend(wrapped.into_iter().rev().map(|pieces| ChatRow {
+            pieces: expand_legacy(pieces),
+            alpha,
+        }));
     }
     rows.reverse();
     rows.drain(..rows.len().saturating_sub(MAX_ROWS));
@@ -214,25 +196,26 @@ pub fn chat_run_at(
     let hit = wrap::hit_row(from_bottom, &geometry, rows.len(), scroll)?;
     let row = rows.get(rows.len() - 1 - hit.row)?;
     let index = wrap::piece_at(&row.pieces, hit.x, &|c| font.advance(c, 1.0))?;
-    row.pieces.get(index).cloned()
+    row.pieces.get(index).map(ChatRunView::from)
 }
 
 /// The run `run` of a chat row as a styled run with the row's opacity.
-fn styled(run: &ChatRunView, alpha: f32) -> StyledRun {
-    let channel = |value: u8| f32::from(value) / 255.0;
+fn styled(run: &Run, alpha: f32) -> StyledRun {
+    let style = &run.style;
+    let [r, g, b] = style
+        .color
+        .unwrap_or(ChatColor::WHITE)
+        .rgb()
+        .map(|channel| f32::from(channel) / 255.0);
     StyledRun {
         text: run.text.clone(),
-        color: [
-            channel(run.color[0]),
-            channel(run.color[1]),
-            channel(run.color[2]),
-            alpha,
-        ],
-        bold: run.bold,
-        italic: run.italic,
-        underlined: run.underlined,
-        strikethrough: run.strikethrough,
-        obfuscated: run.obfuscated,
+        color: [r, g, b, alpha],
+        bold: style.bold,
+        italic: style.italic,
+        underlined: style.underlined,
+        strikethrough: style.strikethrough,
+        obfuscated: style.obfuscated,
+        bold_width: style.bold_width,
     }
 }
 
@@ -384,12 +367,8 @@ mod tests {
     use super::*;
     use crate::hud::{ChatInputView, ChatLineView};
 
-    fn run(text: &str) -> ChatRunView {
-        ChatRunView {
-            text: text.to_string(),
-            color: [255; 3],
-            ..ChatRunView::default()
-        }
+    fn run(text: &str) -> Run {
+        Run::plain(text)
     }
 
     fn state_with(lines: Vec<ChatLineView>) -> HudState {
@@ -471,6 +450,19 @@ mod tests {
         let rows = chat_rows(&state_with(lines), &font, None);
         assert_eq!(rows.len(), MAX_ROWS);
         assert_eq!(rows[MAX_ROWS - 1].pieces[0].text, "message 149");
+    }
+
+    /// Vanilla wraps the component with its codes and applies them per row.
+    #[test]
+    fn the_codes_of_a_message_style_its_wrapped_rows() {
+        let font = FontAtlas::fallback();
+        let state = state_with(vec![line("a§cb§lc")]);
+        let rows = chat_rows(&state, &font, None);
+        let pieces = &rows[0].pieces;
+        let texts: Vec<_> = pieces.iter().map(|piece| piece.text.as_str()).collect();
+        assert_eq!(texts, ["a", "b", "c"]);
+        assert_eq!(pieces[1].style.color, ChatColor::from_code('c'));
+        assert!(pieces[2].style.bold);
     }
 
     #[test]

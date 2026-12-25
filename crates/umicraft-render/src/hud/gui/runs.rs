@@ -30,6 +30,7 @@ pub(super) fn styled(runs: &[ChatRunView], alpha: f32, italic: bool) -> Vec<Styl
             underlined: run.underlined,
             strikethrough: run.strikethrough,
             obfuscated: run.obfuscated,
+            bold_width: run.bold_width,
         })
         .collect()
 }
@@ -131,7 +132,16 @@ fn regroup(runs: &[ChatRunView], glyphs: &[(char, usize)]) -> Vec<ChatRunView> {
             )),
         }
     }
-    out.into_iter().map(|(_, run)| run).collect()
+    // A row starts with the codes in force (`getFormatFromString`), which no
+    // longer tell of a bold that a colour ended in an earlier row.
+    let mut bold_seen = false;
+    out.into_iter()
+        .map(|(_, mut run)| {
+            bold_seen |= run.bold;
+            run.bold_width &= bold_seen;
+            run
+        })
+        .collect()
 }
 
 /// A run of plain white text, for tests.
@@ -208,6 +218,18 @@ mod tests {
             wrapped.len() >= 2 && wrapped.concat() == "aaaaa",
             "{wrapped:?}"
         );
+    }
+
+    #[test]
+    fn the_measured_bold_ends_with_the_row_of_the_bold_text() {
+        let font = FontAtlas::fallback();
+        let mut bold = run("a ");
+        bold.bold = true;
+        let mut after = run("b\nc");
+        after.bold_width = true;
+        let wrapped = wrap(&font, &[bold, after], 500.0);
+        assert!(wrapped[0][1].bold_width);
+        assert!(!wrapped[1][0].bold_width);
     }
 
     #[test]

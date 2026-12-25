@@ -45,7 +45,10 @@ fn score_runs(score: i32) -> Vec<ChatRunView> {
 fn row_width(font: &FontAtlas, line: &SidebarLineView, show_scores: bool) -> f32 {
     let name = width(font, &line.name);
     if show_scores {
-        name + font.measure(": ", 1.0) + width(font, &score_runs(line.score))
+        let mut tail = score_runs(line.score);
+        tail[0].text.insert_str(0, ": ");
+        tail[0].bold_width = line.bold_score_width;
+        name + width(font, &tail)
     } else {
         name
     }
@@ -139,6 +142,7 @@ mod tests {
                 .map(|(name, score)| SidebarLineView {
                     name: vec![run(name)],
                     score: *score,
+                    bold_score_width: false,
                 })
                 .collect(),
         }
@@ -229,6 +233,15 @@ mod tests {
             .find(|(_, text)| text == "Bob")
             .expect("name");
         assert_eq!(name.0, [1.0; 4]);
+    }
+
+    #[test]
+    fn a_name_that_leaves_bold_on_widens_the_row_by_its_score() {
+        let mut rows = view(&[("Bob the builder", 12)]);
+        let plain = left_edge(&draw(&rows));
+        rows.lines[0].bold_score_width = true;
+        // ": 12" is four glyphs.
+        assert_eq!(left_edge(&draw(&rows)), plain - 4.0);
     }
 
     #[test]

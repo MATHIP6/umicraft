@@ -10,6 +10,7 @@
 
 use std::time::Instant;
 
+use umicraft_game::chat::Run;
 use umicraft_render::{
     draw_hud_gui, fallback_atlas, ChatLineView, ChatRunView, HudSheets, HudState, SidebarLineView,
     SidebarView, TabEntryView, TabListView, UiPass,
@@ -24,10 +25,7 @@ fn run(text: &str) -> ChatRunView {
         italic: false,
         underlined: false,
         strikethrough: false,
-        obfuscated: false,
-        click: None,
-        hover: None,
-        insertion: None,
+        ..ChatRunView::default()
     }
 }
 
@@ -39,9 +37,9 @@ fn busy() -> HudState {
     for n in 0..100 {
         hud.chat.push(ChatLineView {
             runs: vec![
-                run("[Rang] "),
-                run(&format!("Player{n}")),
-                run(": a message of about forty characters"),
+                Run::plain("[Rang] "),
+                Run::plain(format!("Player{n}")),
+                Run::plain(": a message of about forty characters"),
             ],
             received: Instant::now(),
         });
@@ -52,6 +50,7 @@ fn busy() -> HudState {
             .map(|n| SidebarLineView {
                 name: vec![run(&format!("line number {n} of the board"))],
                 score: n,
+                bold_score_width: false,
             })
             .collect(),
     });

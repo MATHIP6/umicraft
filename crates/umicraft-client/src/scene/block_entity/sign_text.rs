@@ -18,7 +18,7 @@
 //! the colour `0` the sign renderer passes to `drawString`.
 
 use umicraft_game::chat::wrap::wrap;
-use umicraft_game::chat::{Color, Run};
+use umicraft_game::chat::{expand_legacy, Color, Run};
 use umicraft_ui::styled_text::scramble;
 use umicraft_ui::{FontAtlas, Glyph};
 
@@ -43,14 +43,12 @@ pub(super) struct TextQuad {
 }
 
 /// The part of a sign line that is drawn: the first row of the line wrapped
-/// to `max_width` pixels (`GuiUtilRenderComponents.func_178908_a(..., 90,
+/// to `max_width` pixels, its `§` codes applied (`GuiUtilRenderComponents.func_178908_a(..., 90,
 /// ..., false, true).get(0)`).
 pub(super) fn first_row(font: &FontAtlas, runs: &[Run], max_width: f32) -> Vec<Run> {
     let advance = |character: char| font.advance(character, 1.0);
-    wrap(runs, max_width, &advance)
-        .into_iter()
-        .next()
-        .unwrap_or_default()
+    let row = wrap(runs, max_width, &advance).into_iter().next();
+    expand_legacy(row.unwrap_or_default())
 }
 
 /// The width of `runs` as `getStringWidth` measures it: a bold glyph is one
@@ -58,7 +56,7 @@ pub(super) fn first_row(font: &FontAtlas, runs: &[Run], max_width: f32) -> Vec<R
 pub(super) fn width(font: &FontAtlas, runs: &[Run]) -> f32 {
     runs.iter()
         .flat_map(|run| {
-            let bold = if run.style.bold { 1.0 } else { 0.0 };
+            let bold = if run.style.measured_bold() { 1.0 } else { 0.0 };
             run.text
                 .chars()
                 .map(move |character| font.advance(character, 1.0) + bold)

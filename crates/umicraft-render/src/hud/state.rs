@@ -12,7 +12,8 @@ use std::time::Instant;
 use super::overlay_views::{
     ActionBarView, BossView, SidebarStyle, SidebarView, TabListView, TitleView,
 };
-use umicraft_game::chat::{ClickEvent, HoverEvent};
+use umicraft_game::chat::style::strip_codes;
+use umicraft_game::chat::{ClickEvent, Color, HoverEvent, Run};
 use umicraft_game::debug_f3::LineStyle;
 use umicraft_game::hud::{vitals_view, BottomBar, HeldNameView, VitalsInput, VitalsView};
 use umicraft_game::inventory::effect_list::EffectLine;
@@ -216,6 +217,8 @@ pub struct ChatRunView {
     pub strikethrough: bool,
     /// Replaced by glyphs that change every few ticks.
     pub obfuscated: bool,
+    /// Measured as bold though drawn plain (`Style::bold_width`).
+    pub bold_width: bool,
     /// What a click on the run asks for, as the server described it.
     pub click: Option<ClickEvent>,
     /// What hovering the run shows, as the server described it.
@@ -224,11 +227,31 @@ pub struct ChatRunView {
     pub insertion: Option<String>,
 }
 
+impl From<&Run> for ChatRunView {
+    /// The view of a parsed run; text without a colour is white.
+    fn from(run: &Run) -> Self {
+        Self {
+            text: run.text.clone(),
+            color: run.style.color.unwrap_or(Color::WHITE).rgb(),
+            bold: run.style.bold,
+            italic: run.style.italic,
+            underlined: run.style.underlined,
+            strikethrough: run.style.strikethrough,
+            obfuscated: run.style.obfuscated,
+            bold_width: run.style.bold_width,
+            click: run.click.clone(),
+            hover: run.hover.clone(),
+            insertion: run.insertion.clone(),
+        }
+    }
+}
+
 /// A chat message as it arrived, before it is wrapped to the screen width.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatLineView {
-    /// The styled pieces.
-    pub runs: Vec<ChatRunView>,
+    /// The components, their `§` codes still in the text: the wrapping needs
+    /// them whole.
+    pub runs: Vec<Run>,
     /// When the message arrived; the fade counts from here.
     pub received: Instant,
 }
@@ -237,7 +260,7 @@ impl ChatLineView {
     /// The text of the message without its styles.
     #[must_use]
     pub fn plain(&self) -> String {
-        self.runs.iter().map(|run| run.text.as_str()).collect()
+        self.runs.iter().map(|run| strip_codes(&run.text)).collect()
     }
 }
 

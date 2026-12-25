@@ -93,18 +93,7 @@ mod tests {
         assert!(cache.draw(&mut second, &hud, (800, 600), (&font, &sheets)));
         assert_eq!(first, second, "the cached frame is the built one");
         hud.chat.push(umicraft_render::ChatLineView {
-            runs: vec![umicraft_render::ChatRunView {
-                text: "hello".to_owned(),
-                color: [255; 3],
-                bold: false,
-                italic: false,
-                underlined: false,
-                strikethrough: false,
-                obfuscated: false,
-                click: None,
-                hover: None,
-                insertion: None,
-            }],
+            runs: vec![umicraft_game::chat::Run::plain("hello")],
             received: start,
         });
         let mut third = DrawList::new();

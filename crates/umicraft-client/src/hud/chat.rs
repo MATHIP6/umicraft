@@ -8,15 +8,14 @@
 //! [`umicraft_game::chat`]. The language comes from [`crate::language`].
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use umicraft_core::lang::Lang;
 use umicraft_game::chat::events::{hover_entity_lines, parse_hover_item};
-use umicraft_game::chat::{self, Color, HoverEvent, Run};
+use umicraft_game::chat::{self, HoverEvent, Run};
 use umicraft_game::inventory::tooltip::tooltip_advanced;
 use umicraft_game::server::maps::MapStore;
 use umicraft_protocol::packets::play::ItemStack;
-use umicraft_render::{ChatLineView, ChatRunView};
+use umicraft_render::ChatRunView;
 use umicraft_ui::widgets::tooltip::TooltipRow;
 use umicraft_ui::FontAtlas;
 
@@ -47,37 +46,21 @@ pub fn flatten(json: &str) -> String {
 
 /// The styled runs of a chat JSON component, translated in the current
 /// language. A malformed component is one run of its raw text.
-#[must_use]
+#[cfg(test)]
 pub(crate) fn parse_runs(json: &str) -> Vec<Run> {
     chat::parse(json, lang().table())
 }
 
-/// The HUD view of parsed runs, stamped with the arrival time.
-pub(crate) fn line_from_runs(runs: &[Run], received: Instant) -> ChatLineView {
-    ChatLineView {
-        runs: run_views(runs),
-        received,
-    }
+/// The components of a chat JSON, translated in the current language, their
+/// `§` codes left in the text for the wrapping.
+#[must_use]
+pub(crate) fn parse_components(json: &str) -> Vec<Run> {
+    chat::parse_components(json, lang().table())
 }
 
 /// The HUD runs of parsed chat runs; text without a colour is white.
 pub(crate) fn run_views(runs: &[Run]) -> Vec<ChatRunView> {
-    runs.iter().map(run_view).collect()
-}
-
-fn run_view(run: &Run) -> ChatRunView {
-    ChatRunView {
-        text: run.text.clone(),
-        color: run.style.color.map_or(Color::WHITE.rgb(), Color::rgb),
-        bold: run.style.bold,
-        italic: run.style.italic,
-        underlined: run.style.underlined,
-        strikethrough: run.style.strikethrough,
-        obfuscated: run.style.obfuscated,
-        click: run.click.clone(),
-        hover: run.hover.clone(),
-        insertion: run.insertion.clone(),
-    }
+    runs.iter().map(ChatRunView::from).collect()
 }
 
 /// The rows of the tooltip a hover event shows
@@ -179,8 +162,7 @@ mod tests {
                 "clickEvent":{"action":"run_command","value":"/a"}}"#,
             &LangTable::builtin(),
         );
-        let line = line_from_runs(&runs, Instant::now());
-        let view = &line.runs[0];
+        let view = &run_views(&runs)[0];
         assert!(view.italic);
         assert_eq!(view.insertion.as_deref(), Some("i"));
         assert!(view.click.is_some());
