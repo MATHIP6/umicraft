@@ -195,8 +195,12 @@ impl ApplicationHandler for App {
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 if self.screen().uses_ui() || self.death_screen_visible() {
-                    self.ui_input.wheel(delta);
-                    self.creative_wheel(delta);
+                    // A tooltip larger than the screen comes before the list
+                    // of the creative window (Item Inspector mod).
+                    if !self.item_inspector.wheel(delta, self.input.shift_held) {
+                        self.ui_input.wheel(delta);
+                        self.creative_wheel(delta);
+                    }
                 } else if self.screen == Screen::Chat {
                     // A notch scrolls seven rows, one with Shift held
                     // (GuiScreen.handleMouseInput in the reference).

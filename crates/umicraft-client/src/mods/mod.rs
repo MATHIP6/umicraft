@@ -7,6 +7,7 @@ pub(crate) mod facts;
 pub(crate) mod hud;
 pub(crate) mod hud_editor;
 pub(crate) mod icons;
+pub(crate) mod item_inspector;
 pub(crate) mod menu;
 pub(crate) mod runtime;
 pub(crate) mod zoom;

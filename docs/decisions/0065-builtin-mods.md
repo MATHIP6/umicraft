@@ -147,6 +147,8 @@ feature must not grow them.
 - **Scoreboard.** A visual mod (`scoreboard`, on by default since ADR-0113) that hides the sidebar
   scores and scales the sidebar; the HUD draws it from `HudState::sidebar_style`. See
   ADR-0112.
+- **Item Inspector.** A visual mod (`item_inspector`, on by default) that scrolls the item
+  tooltips larger than the screen and shows the item's NBT while Control is held. See ADR-0114.
 - **Known limits.** `keystrokes` and the toggle-sprint indicator need WASD state in
   `ModContext`/`ModInput` and a `hud()` that sees the settings. The directions of
   `coordinates` are not localized (the mods do not see the language). `ping_ms` is

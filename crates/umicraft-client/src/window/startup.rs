@@ -32,6 +32,7 @@ use crate::hud::dials::DialAnimator;
 use crate::input::ui::UiInputTranslator;
 use crate::input::InputState;
 use crate::meshing::pool::worker_count;
+use crate::mods::item_inspector::ItemInspector;
 use crate::mods::runtime::ModsRuntime;
 use crate::mods::zoom::Zoom;
 use crate::options::effects::{pack_paths, packs_folder, VideoApplier};
@@ -385,6 +386,7 @@ impl App {
             cpu: CpuSplit::default(),
             spikes: SpikeRing::from_env(),
             zoom: Zoom::default(),
+            item_inspector: ItemInspector::default(),
             focused: true,
             hud_cache: HudCache::default(),
             creative_input: CreativeInput::new(),
