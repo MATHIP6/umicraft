@@ -3,8 +3,7 @@
 //! The actions a key or mouse button can be bound to.
 //!
 //! The list is the `GameSettings.keyBindings` array of the reference minus
-//! the entries without a backend here (smooth camera, spectator outlines and
-//! the four streaming keys, see `docs/parity.md`).
+//! the entries without a backend here (the four streaming keys, see `docs/parity.md`).
 
 use winit::keyboard::KeyCode;
 
@@ -47,8 +46,12 @@ pub enum Action {
     Screenshot,
     /// Cycle the camera perspective.
     TogglePerspective,
+    /// Turn the cinematic camera on or off.
+    SmoothCamera,
     /// Toggle fullscreen.
     Fullscreen,
+    /// While held, outline the players a spectator sees.
+    SpectatorOutlines,
     /// Open or close the mods menu (Umicraft's own, ADR-0065).
     Mods,
     /// Zoom while held (the Zoom mod).
@@ -79,7 +82,7 @@ pub enum Action {
 
 impl Action {
     /// Every action, in the order of `GameSettings.keyBindings`.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 33] = [
         Self::Attack,
         Self::Use,
         Self::Forward,
@@ -97,7 +100,9 @@ impl Action {
         Self::Command,
         Self::Screenshot,
         Self::TogglePerspective,
+        Self::SmoothCamera,
         Self::Fullscreen,
+        Self::SpectatorOutlines,
         Self::Mods,
         Self::Zoom,
         Self::ToggleSelection,
@@ -134,7 +139,9 @@ impl Action {
             Self::Command => "command",
             Self::Screenshot => "screenshot",
             Self::TogglePerspective => "perspective",
+            Self::SmoothCamera => "smooth_camera",
             Self::Fullscreen => "fullscreen",
+            Self::SpectatorOutlines => "spectator_outlines",
             Self::Mods => "mods",
             Self::Zoom => "zoom",
             Self::ToggleSelection => "toggle_selection",
@@ -172,7 +179,9 @@ impl Action {
             Self::Command => "key.command",
             Self::Screenshot => "key.screenshot",
             Self::TogglePerspective => "key.togglePerspective",
+            Self::SmoothCamera => "key.smoothCamera",
             Self::Fullscreen => "key.fullscreen",
+            Self::SpectatorOutlines => "key.spectatorOutlines",
             Self::Mods => "umicraft.key.mods",
             Self::Zoom => "umicraft.key.zoom",
             Self::ToggleSelection => "umicraft.key.toggle_selection",
@@ -210,7 +219,9 @@ impl Action {
             Self::Command => "key.categories.multiplayer",
             Self::Screenshot => "key.categories.misc",
             Self::TogglePerspective => "key.categories.misc",
+            Self::SmoothCamera => "key.categories.misc",
             Self::Fullscreen => "key.categories.misc",
+            Self::SpectatorOutlines => "key.categories.misc",
             Self::Mods => "key.categories.misc",
             Self::Zoom => "key.categories.misc",
             Self::ToggleSelection => "key.categories.misc",
@@ -230,7 +241,7 @@ impl Action {
     /// The default binding (`GameSettings`: mouse buttons 1 to 3 for attack,
     /// use and pick, W A S D, space, left shift, left control, Q, E, T, `/`,
     /// Tab, F2, F5, F11 and the digits; right shift for the Umicraft mods menu;
-    /// the WorldEdit CUI keys are unbound).
+    /// the cinematic camera, the player outlines and the WorldEdit CUI keys are unbound).
     #[must_use]
     pub const fn default_binding(self) -> Binding {
         match self {
@@ -254,7 +265,10 @@ impl Action {
             Self::Fullscreen => Binding::Key(KeyCode::F11),
             Self::Mods => Binding::Key(KeyCode::ShiftRight),
             Self::Zoom => Binding::Key(KeyCode::KeyC),
-            Self::ToggleSelection | Self::ClearSelection => Binding::Unbound,
+            Self::SmoothCamera
+            | Self::SpectatorOutlines
+            | Self::ToggleSelection
+            | Self::ClearSelection => Binding::Unbound,
             Self::Hotbar1 => Binding::Key(KeyCode::Digit1),
             Self::Hotbar2 => Binding::Key(KeyCode::Digit2),
             Self::Hotbar3 => Binding::Key(KeyCode::Digit3),

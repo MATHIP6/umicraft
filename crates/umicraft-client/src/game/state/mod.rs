@@ -53,6 +53,18 @@ pub(super) use vitals::Vitals;
 /// seed only makes a session repeatable.
 const PARTICLE_SEED: u64 = 0x5041_5254;
 
+/// The credits after leaving the End (`Change Game State` 4): the server took
+/// the player out of the world and waits for a respawn request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EndCredits {
+    /// The player is in the world.
+    None,
+    /// The window has still to be told.
+    Requested,
+    /// The window shows them.
+    Shown,
+}
+
 /// The game state owned by the game thread.
 pub(super) struct Game {
     /// The loaded world; `None` before `Join Game`.
@@ -167,6 +179,8 @@ pub(super) struct Game {
     pub(super) windows: WindowManager,
     /// A book the player used this tick, whose screen the window opens.
     pub(super) pending_book: Option<ItemStack>,
+    /// Whether the server waits for the end of the credits.
+    pub(super) end_credits: EndCredits,
     /// The player's own name; it picks the team sidebar of the scoreboard and
     /// the team rules of name tags.
     pub(super) own_name: String,
@@ -235,6 +249,7 @@ impl Game {
             entities: EntityStore::new(),
             windows: WindowManager::new(),
             pending_book: None,
+            end_credits: EndCredits::None,
             own_name: String::new(),
             e1: None,
             social: Social::default(),

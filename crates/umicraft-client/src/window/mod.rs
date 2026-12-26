@@ -53,6 +53,7 @@ use state::{Assets, ChatUi, FrameClock, FrameScratch, InputTracking, OptionsMenu
 mod binding_input;
 mod chat_control;
 mod creative_window;
+mod credits;
 mod death;
 mod debug_chords;
 mod font_sync;
@@ -64,6 +65,7 @@ mod menu_screens;
 mod mods_menu;
 mod options_control;
 mod player_input;
+mod post_effect;
 mod redraw;
 mod screen_state;
 mod server_pack;
@@ -132,6 +134,10 @@ struct App {
     cpu: CpuSplit,
     /// The slow frames, kept when `UMICRAFT_SPIKES` is set (perf 3, P3-0c).
     spikes: Option<SpikeRing>,
+    /// The post effect the game is drawn through.
+    post_effect: post_effect::PostEffectState,
+    /// The cinematic camera, while its key has it on.
+    smooth_camera: Option<crate::input::smooth_camera::SmoothCamera>,
     /// The zoom of the Zoom mod.
     zoom: Zoom,
     /// The item tooltip of the Item Inspector mod.
@@ -227,6 +233,8 @@ struct App {
     anvil_field: AnvilField,
     /// The open book or sign screen.
     text_screens: TextScreens,
+    /// The credits, while [`Screen::Credits`] is current.
+    credits: Option<crate::screens::credits::Credits>,
     /// The resource pack the connected server offered (NET-11).
     server_pack: server_pack_control::ServerPackRuntime,
     /// The timing of the displayed frames.

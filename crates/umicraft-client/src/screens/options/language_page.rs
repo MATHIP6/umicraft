@@ -5,7 +5,7 @@
 //! A click on a language selects it at once and raises
 //! [`Outcome::language_changed`]; the window then rebuilds the `Lang` handle
 //! (vanilla refreshes its resources in `List.elementClicked` the same way).
-//! "Force Unicode Font" is not offered: the client has one font.
+//! "Force Unicode Font" applies at once too: the window swaps the font.
 
 use umicraft_core::lang::Lang;
 use umicraft_ui::{FontAtlas, Ui};
@@ -65,6 +65,16 @@ impl OptionsScreen {
         Self::title(ui, atlas, gui, lang.tr("options.language"), 16.0);
         let warning = format!("({})", lang.tr("options.languageWarning"));
         Self::centered_text(ui, atlas, gui, (cx, gui.height - 56.0), &warning, GREY);
+        self.toggle(
+            ui,
+            atlas,
+            "force_unicode_font",
+            gui.rect(cx - 155.0, gui.height - 38.0, HALF_W, BUTTON_H),
+            lang,
+            "options.forceUnicodeFont",
+            &mut options.language.force_unicode_font,
+            outcome,
+        );
         let done = gui.rect(cx - 155.0 + 160.0, gui.height - 38.0, HALF_W, BUTTON_H);
         self.back(ui, atlas, done, lang);
     }

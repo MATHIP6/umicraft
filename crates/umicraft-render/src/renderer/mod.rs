@@ -49,6 +49,7 @@ use crate::outline::LineRenderer;
 use crate::overlays::{ScreenOverlays, ScreenRenderer};
 use crate::panorama::PanoramaRenderer;
 use crate::particles::{ParticleRenderer, ParticleSprite};
+use crate::post::PostChain;
 use crate::scene_blur::SceneBlur;
 use crate::sky::SkyRenderer;
 use crate::ui_pass::UiPass;
@@ -429,6 +430,12 @@ pub struct Renderer {
     scene_blur: SceneBlur,
     /// The motion blur of the world (the Motion Blur mod).
     motion_blur: MotionBlur,
+    /// The post effect of the game ("Super Secret Settings"), if any.
+    post: Option<PostChain>,
+    /// The effect that turns silhouettes into outlines, once it is loaded.
+    outline_effect: Option<PostChain>,
+    /// The silhouettes of the players a spectator sees outlined.
+    outline_batches: BatchBuffer,
     background_blur: bool,
     /// Every light level is full: the Fullbright mod.
     fullbright: bool,

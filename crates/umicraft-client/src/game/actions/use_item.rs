@@ -11,7 +11,7 @@ use umicraft_game::entity::{EntityId, EntityKind, EntityRecord};
 use umicraft_game::gamemode::GameMode;
 use umicraft_game::interaction::Outgoing;
 use umicraft_game::item_use::{DoorToggle, UseTick};
-use umicraft_game::placement::{Placement, Placer};
+use umicraft_game::placement::{HeldChange, Placement, Placer};
 
 use super::swing_effects;
 use crate::game::combat;
@@ -21,6 +21,10 @@ use crate::network::ClientCommand;
 
 /// The arrow item id (MCP `Items.arrow`): a bow needs one to be drawn.
 const ARROW: i16 = 262;
+
+/// The dimension where poured water vanishes (MCP `WorldProviderHell`,
+/// `isHellWorld`).
+const NETHER: i8 = -1;
 
 /// Runs one tick of the use button (`umicraft_game::item_use`): the click on
 /// a block or in the air, the held button and the release.
@@ -34,6 +38,7 @@ pub(in crate::game) fn run_use(game: &mut Game, queue: &mut CommandQueue) {
     }
     let pointed = combat::pointed(game);
     let target = pointed.block();
+    let look = game.look();
     // A part of a dragon is clicked through its dragon, under its own id.
     let entity = pointed.entity().and_then(|hit| {
         let entities = game.entities.entities();
@@ -69,6 +74,9 @@ pub(in crate::game) fn run_use(game: &mut Game, queue: &mut CommandQueue) {
                 sneaking: player.sneaking,
                 others: &game.blocking_entities,
             }),
+            eye: player.eye_position(),
+            look,
+            water_vaporizes: world.dimension() == NETHER,
             sneaking: player.sneaking,
             slot: game.hotbar.selected,
             item: item.as_ref(),
@@ -96,6 +104,7 @@ pub(in crate::game) fn run_use(game: &mut Game, queue: &mut CommandQueue) {
     if let Some(placed) = output.placed {
         place_block(game, &placed);
     }
+    change_held(game, output.held);
     if output.swing {
         // MCP `Minecraft.rightClickMouse`: a used item swings the arm.
         queue.push(ClientCommand::Swing);
@@ -105,10 +114,9 @@ pub(in crate::game) fn run_use(game: &mut Game, queue: &mut CommandQueue) {
     }
 }
 
-/// Writes the block the client placed itself (MCP `ItemBlock.onItemUse` on
-/// the client world) and takes the item from the stack outside creative
-/// (`onPlayerRightClick` restores the size in creative). The server's
-/// `Block Change` of the cell confirms or undoes it.
+/// Writes the blocks the client set itself (MCP `ItemStack.onItemUse` and
+/// `Item.onItemRightClick` on the client world). The server's `Block Change` of
+/// the cell confirms or undoes it.
 fn place_block(game: &mut Game, placed: &Placement) {
     if let Some(world) = game.world.as_mut() {
         for (position, state) in placed.changes() {
@@ -116,10 +124,21 @@ fn place_block(game: &mut Game, placed: &Placement) {
             game.dirty.extend(world.apply_block_change(position, state));
         }
     }
-    if game.gamemode != GameMode::Creative {
-        game.windows.shrink_selected();
-        game.hud_dirty = true;
+}
+
+/// Applies what the use of an item did to the held stack, which creative
+/// keeps (`onPlayerRightClick` restores the size there). The server sends the
+/// slot when it disagrees.
+fn change_held(game: &mut Game, change: HeldChange) {
+    if game.gamemode == GameMode::Creative {
+        return;
     }
+    match change {
+        HeldChange::Keep => return,
+        HeldChange::Shrink => game.windows.shrink_selected(),
+        HeldChange::Replace(item_id) => game.windows.replace_selected(item_id),
+    }
+    game.hud_dirty = true;
 }
 
 /// Gathers the boxes of the entities a placed block may not overlap

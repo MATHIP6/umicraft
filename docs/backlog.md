@@ -8,25 +8,16 @@ picked up, and delete it when it is done.
 
 ## Rendering
 
-- **Barrier particle:** `ParticleKind::Barrier` is requested around a creative
-  player but `create` (`crates/umicraft-game/src/particles/behaviours/mod.rs`)
-  has no factory for it, so barrier blocks show no marker
-  (MCP `Barrier.Factory`, registered in `EffectRenderer`).
-- **Boss effects:** the boss-bar darkening of the sky, fog and lightmap is
-  missing, and so are the boss and end-credits music.
-- **Water fog:** Respiration and Aqua Affinity do not thin it
-  (`crates/umicraft-render/src/fog/mod.rs`).
-- **Boat splash particles** are left out (`crates/umicraft-game/src/entity/boat.rs`).
+- **Credits screen:** the vignette over its edges and the vertical mirroring of
+  its dirt tiles are left out (`crates/umicraft-ui/src/menus/credits.rs`).
 
 ## Game logic
 
-### Pick block and placement gaps
+### Clicks outside the world border
 
-- **Pick block:** picking an entity (creative) and `Ctrl` + pick block (copy of
-  the block entity NBT) are missing (`crates/umicraft-game/src/pick.rs`).
-- **Placement prediction:** plants, rails, buttons, levers, doors, beds, signs
-  and redstone wait for the server's answer (ADR-0077, `Rule::Unmodelled` in
-  `crates/umicraft-game/src/placement.rs`), which shows at a high ping.
+- A right click on a block outside the world border still sends its packet and
+  predicts the placement; `PlayerControllerMP.onPlayerRightClick` ignores it
+  (`click_block` in `crates/umicraft-game/src/item_use.rs`).
 
 ## Performance (spec §7, ahead of M14)
 

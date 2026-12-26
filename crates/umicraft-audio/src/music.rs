@@ -17,8 +17,8 @@ const INITIAL_DELAY: i64 = 100;
 /// "Nothing scheduled": a track is running (`Integer.MAX_VALUE`).
 const PLAYING: i64 = i64::MAX;
 
-/// What the player is doing, `Minecraft.getAmbientMusicType` without the boss
-/// bar nuance (the caller picks [`Self::Credits`] itself).
+/// What the player is doing, `Minecraft.getAmbientMusicType` (the caller picks
+/// [`Self::Credits`] itself).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MusicSituation {
     /// No world loaded (`music.menu`).
@@ -31,6 +31,9 @@ pub enum MusicSituation {
     Nether,
     /// In the End (`music.game.end`).
     End,
+    /// In the End while a boss bar shows (`music.game.end.dragon`), without
+    /// a pause between two tracks.
+    EndBoss,
     /// The end credits (`music.game.end.credits`), played once.
     Credits,
 }
@@ -45,6 +48,7 @@ impl MusicSituation {
             Self::Creative => "music.game.creative",
             Self::Nether => "music.game.nether",
             Self::End => "music.game.end",
+            Self::EndBoss => "music.game.end.dragon",
             Self::Credits => "music.game.end.credits",
         }
     }
@@ -57,6 +61,7 @@ impl MusicSituation {
             Self::Game => (12_000, 24_000),
             Self::Creative | Self::Nether => (1_200, 3_600),
             Self::End => (6_000, 24_000),
+            Self::EndBoss => (0, 0),
             Self::Credits => (u32::MAX, u32::MAX),
         }
     }
@@ -78,6 +83,8 @@ pub struct MusicTicker {
     current: Option<MusicSituation>,
     /// Ticks until the next track may start; [`PLAYING`] while one runs.
     ticks_until_next: i64,
+    /// Whether the last tick was in the credits.
+    in_credits: bool,
 }
 
 impl Default for MusicTicker {
@@ -93,6 +100,7 @@ impl MusicTicker {
         Self {
             current: None,
             ticks_until_next: INITIAL_DELAY,
+            in_credits: false,
         }
     }
 
@@ -110,9 +118,12 @@ impl MusicTicker {
         track_playing: bool,
         rng: &mut impl SoundRng,
     ) -> MusicUpdate {
-        let mut update = MusicUpdate::default();
+        let mut update = MusicUpdate {
+            stop: self.cross_credits(situation, rng),
+            play: None,
+        };
         if music_volume <= 0.0 {
-            update.stop = self.stop();
+            update.stop |= self.stop();
             return update;
         }
         let (min, max) = situation.delay_range();
@@ -135,6 +146,25 @@ impl MusicTicker {
             }
         }
         update
+    }
+
+    /// Starts the credits music at once when the credits open (`GuiWinGame`
+    /// stops the ticker and starts its own track). When they close, the endless
+    /// delay that keeps their track from repeating ends too: the reference
+    /// keeps it and stays silent if the track had finished. Returns whether a
+    /// track was stopped.
+    fn cross_credits(&mut self, situation: MusicSituation, rng: &mut impl SoundRng) -> bool {
+        let entering = situation == MusicSituation::Credits;
+        if entering == std::mem::replace(&mut self.in_credits, entering) {
+            return false;
+        }
+        let stopped = self.stop();
+        self.ticks_until_next = if entering {
+            0
+        } else {
+            random_in(rng, 0, situation.delay_range().0 / 2)
+        };
+        stopped
     }
 
     /// Stops the running track at once and allows the next one immediately
@@ -257,6 +287,19 @@ mod tests {
     }
 
     #[test]
+    fn the_boss_music_replaces_the_end_music_at_once_and_loops() {
+        use MusicSituation::{End, EndBoss};
+        let mut ticker = MusicTicker::new();
+        let mut rng = SeededRng::new(4);
+        run_until_play(&mut ticker, End, &mut rng);
+        let update = ticker.update(EndBoss, 1.0, true, &mut rng);
+        assert!(update.stop);
+        let track = update.play.expect("no delay before the boss music");
+        assert_eq!(&*track.event, "music.game.end.dragon");
+        assert_eq!(run_until_play(&mut ticker, EndBoss, &mut rng), 0);
+    }
+
+    #[test]
     fn volume_zero_never_plays_and_stops_the_track() {
         let mut ticker = MusicTicker::new();
         let mut rng = Const(0);
@@ -288,6 +331,23 @@ mod tests {
         run_until_play(&mut ticker, Credits, &mut rng);
         let end = ticker.update(Credits, 1.0, false, &mut rng);
         assert_eq!(end, MusicUpdate::default());
+    }
+
+    #[test]
+    fn the_credits_start_at_once_and_music_comes_back_after_them() {
+        let mut ticker = MusicTicker::new();
+        let mut rng = Const(0);
+        run_until_play(&mut ticker, Game, &mut rng);
+        let opened = ticker.update(Credits, 1.0, true, &mut rng);
+        assert!(opened.stop);
+        assert!(opened.play.is_some());
+        // The track ends, then the player closes the screen.
+        ticker.update(Credits, 1.0, false, &mut rng);
+        let closed = ticker.update(Game, 1.0, false, &mut rng);
+        assert_eq!(
+            closed.play.map(|track| track.event),
+            Some("music.game".into())
+        );
     }
 
     #[test]

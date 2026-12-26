@@ -564,7 +564,12 @@ pub(crate) fn draw_inventory_overlay(
     // the screen, the held stack and the tooltip included.
     if kind == ScreenKind::Player {
         let window = (layout.background.x, layout.background.y);
-        draw_effect_list(ui, (window, layout.scale), gui_atlas, &facts.effects);
+        draw_effect_list(
+            (ui, atlas),
+            (window, layout.scale),
+            gui_atlas,
+            &facts.effects,
+        );
     }
     spot
 }

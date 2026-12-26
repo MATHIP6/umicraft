@@ -46,7 +46,9 @@ pub use beacon::{effect_of as beacon_effect, tooltip as beacon_tooltip, BeaconTo
 pub use decoration::{Decoration, Fill, Sheet, SpriteRect};
 pub use enchanting::row_available as enchant_row_available;
 pub use interaction::{Dynamic, Hotspot, HotspotSpec, Label, ScreenState};
-pub use scale::{gui_scale, gui_scale_option, set_gui_scale_option, ScaledResolution};
+pub use scale::{
+    gui_scale, gui_scale_option, set_gui_scale_option, set_unicode_font, ScaledResolution,
+};
 pub use screen_layout::ScreenLayout;
 pub use villager::{DISABLED_CROSSES as TRADE_DISABLED_CROSSES, OFFER_ITEMS as TRADE_OFFER_ITEMS};
 

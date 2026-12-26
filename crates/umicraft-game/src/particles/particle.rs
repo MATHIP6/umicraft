@@ -112,6 +112,11 @@ pub enum Texture {
         /// Its damage value (the metadata of items with subtypes).
         damage: u16,
     },
+    /// The whole particle picture of an item (`Barrier`).
+    ItemIcon {
+        /// The item id.
+        id: u16,
+    },
     /// A rectangle of `particles.png`, in `0..=1` of the sheet (the flash of a
     /// firework spans several cells).
     Region {

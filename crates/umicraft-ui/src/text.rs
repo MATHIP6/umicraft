@@ -101,6 +101,11 @@ pub struct FontAtlas {
     /// Where the Unicode glyphs start in `glyphs`: they follow the grid
     /// glyphs, sorted by character, so that a lookup can bisect them.
     unicode_from: usize,
+    /// The page glyph of each grid character that has one, for
+    /// [`Self::forced_unicode`]; empty without the pages.
+    page_twins: Vec<Glyph>,
+    /// Every character is drawn from the pages (`unicodeFlag`).
+    forced: bool,
 }
 
 /// Atlas width of the built-in 3×5 font.
@@ -267,6 +272,8 @@ impl FontAtlas {
             glyphs,
             line_height,
             white_uv,
+            page_twins: Vec::new(),
+            forced: false,
         }
     }
 
@@ -544,6 +551,7 @@ impl FontAtlas {
             self.white_uv[3] * to_v,
         ];
         let unicode_from = glyphs.len();
+        let mut page_twins = Vec::new();
 
         for index in 0..=u8::MAX {
             let Some(coverage) = page(index).and_then(|png| decode_unicode_page(&png)) else {
@@ -567,10 +575,15 @@ impl FontAtlas {
                 // Java reads the byte signed, so `>>> 4` of a size from 0x80
                 // up is a huge column and vanilla draws nothing sensible
                 // (50 code points of 1.8): they keep the replacement glyph.
-                if size == 0 || size >= 0x80 || self.glyph(character).is_some() {
+                if size == 0 || size >= 0x80 {
                     continue;
                 }
-                glyphs.push(unicode_glyph(
+                let target = if self.glyph(character).is_some() {
+                    &mut page_twins
+                } else {
+                    &mut glyphs
+                };
+                target.push(unicode_glyph(
                     character,
                     size,
                     [
@@ -590,6 +603,54 @@ impl FontAtlas {
             line_height: self.line_height,
             white_uv,
             unicode_from,
+            page_twins,
+            forced: false,
+        }
+    }
+
+    /// This atlas with every character drawn from the Unicode pages, as
+    /// `FontRenderer` does while its `unicodeFlag` is set ("Force Unicode
+    /// Font", or a language that needs the pages).
+    ///
+    /// The space keeps its width of 4, and so does a grid character without a
+    /// page glyph. Without the pages the atlas is returned unchanged.
+    #[must_use]
+    pub fn forced_unicode(&self) -> Self {
+        let mut atlas = self.clone();
+        for twin in &self.page_twins {
+            let grid = &mut atlas.glyphs[..self.unicode_from];
+            if let Some(glyph) = grid
+                .iter_mut()
+                .find(|glyph| glyph.character == twin.character && twin.character != ' ')
+            {
+                *glyph = *twin;
+            }
+        }
+        atlas.forced = !self.page_twins.is_empty();
+        atlas
+    }
+
+    /// How far down and right of a text its shadow is, in GUI units: one, or
+    /// half a unit while every character comes from the pages
+    /// (`renderStringAtPos`: `f1 = unicodeFlag ? 0.5F : 1.0F`). A bold glyph
+    /// is drawn a second time as far to the right.
+    #[must_use]
+    pub fn shadow_offset(&self) -> f32 {
+        if self.forced {
+            0.5
+        } else {
+            1.0
+        }
+    }
+
+    /// The shadow offset of one glyph: that of the text, but none for a page
+    /// glyph among grid ones, which is pulled back onto itself.
+    #[must_use]
+    pub fn glyph_shadow_offset(&self, character: char) -> f32 {
+        if !self.forced && self.is_unicode(character) {
+            0.0
+        } else {
+            self.shadow_offset()
         }
     }
 

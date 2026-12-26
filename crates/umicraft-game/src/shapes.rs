@@ -62,6 +62,13 @@ pub trait BlockSource {
     fn moving_block(&self, _x: i32, _y: i32, _z: i32) -> Option<MovingBlock> {
         None
     }
+
+    /// The brighter of the block and sky light at a position, `0..=15`
+    /// (MCP `World.getLight(pos)`, which ignores the time of day). Test
+    /// sources are dark.
+    fn light(&self, _x: i32, _y: i32, _z: i32) -> u8 {
+        0
+    }
 }
 
 impl BlockSource for World {
@@ -72,6 +79,11 @@ impl BlockSource for World {
     fn is_column_loaded(&self, x: i32, z: i32) -> bool {
         self.chunk(umicraft_world::ChunkPos::new(x >> 4, z >> 4))
             .is_some()
+    }
+
+    fn light(&self, x: i32, y: i32, z: i32) -> u8 {
+        let light = World::light(self, BlockPos::new(x, y, z));
+        light.block.max(light.sky)
     }
 }
 
@@ -90,6 +102,10 @@ impl<T: BlockSource + ?Sized> BlockSource for &T {
 
     fn moving_block(&self, x: i32, y: i32, z: i32) -> Option<MovingBlock> {
         (**self).moving_block(x, y, z)
+    }
+
+    fn light(&self, x: i32, y: i32, z: i32) -> u8 {
+        (**self).light(x, y, z)
     }
 }
 

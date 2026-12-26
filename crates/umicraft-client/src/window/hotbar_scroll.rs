@@ -40,11 +40,16 @@ impl App {
     /// Whether the zoom key is held in a running game: the mouse is captured and no
     /// screen is open.
     pub(super) fn zoom_held(&self) -> bool {
+        self.held_in_game(Action::Zoom)
+    }
+
+    /// Whether the binding of `action` is held while the game has the input.
+    pub(super) fn held_in_game(&self, action: Action) -> bool {
         self.session.is_some()
             && self.screen == Screen::None
             && !self.death_screen_visible()
             && self.input.mouse_captured
-            && self.held(Action::Zoom)
+            && self.held(action)
     }
 
     /// Gives the wheel to the Zoom mod while its key is held. Returns whether it took

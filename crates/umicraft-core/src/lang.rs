@@ -89,6 +89,17 @@ impl LangTable {
         self.entries.get(key).map(String::as_str)
     }
 
+    /// Whether more than a tenth of the characters of the texts are beyond
+    /// Latin-1 (`Locale.checkUnicode`, which counts UTF-16 units).
+    fn is_mostly_outside_latin1(&self) -> bool {
+        let (mut all, mut beyond) = (0_usize, 0_usize);
+        for unit in self.entries.values().flat_map(|text| text.encode_utf16()) {
+            all += 1;
+            beyond += usize::from(unit >= 256);
+        }
+        beyond * 10 > all
+    }
+
     /// The number of entries.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -210,6 +221,7 @@ pub fn expand_format(format: &str) -> Result<Vec<Piece>, FormatError> {
 pub struct Lang {
     code: String,
     table: LangTable,
+    needs_unicode_font: bool,
 }
 
 impl Lang {
@@ -223,6 +235,7 @@ impl Lang {
         Self {
             code: Self::DEFAULT_CODE.to_string(),
             table: LangTable::builtin(),
+            needs_unicode_font: false,
         }
     }
 
@@ -237,6 +250,7 @@ impl Lang {
         }
         Self {
             code: code.to_string(),
+            needs_unicode_font: table.is_mostly_outside_latin1(),
             table,
         }
     }
@@ -260,6 +274,14 @@ impl Lang {
             self.table.extend(LangTable::from_lang(text));
         }
         self
+    }
+
+    /// Whether the vanilla texts of the language are drawn with the Unicode
+    /// font (`Locale.isUnicode`): more than a tenth of their characters are
+    /// beyond Latin-1.
+    #[must_use]
+    pub fn needs_unicode_font(&self) -> bool {
+        self.needs_unicode_font
     }
 
     /// The code of the selected language (`en_US`, `de_DE`, ...).
@@ -577,6 +599,17 @@ mod tests {
     fn an_unexpandable_format_is_returned_as_written() {
         let lang = Lang::from_texts("en_US", Some("bad=value %x\n"), None);
         assert_eq!(lang.tr_args("bad", &["a"]), "value %x");
+    }
+
+    #[test]
+    fn a_language_of_another_script_needs_the_unicode_font() {
+        let needs = |text: &str| Lang::from_texts("xx_XX", None, Some(text)).needs_unicode_font();
+        let long = |word: &str| format!("a={}\n", word.repeat(200));
+        assert!(needs(&long("\u{41c}\u{438}\u{440}")));
+        assert!(!needs(&long("d\u{e9}j\u{e0} vu")));
+        // A few characters beyond Latin-1 are not enough.
+        assert!(!needs(&long("C\u{153}ur de la for\u{ea}t profonde")));
+        assert!(!Lang::builtin().needs_unicode_font());
     }
 
     #[test]

@@ -106,6 +106,15 @@ impl GameMode {
         matches!(self, Self::Survival | Self::Creative)
     }
 
+    /// Whether the player builds and uses items on any block (MCP
+    /// `PlayerCapabilities.allowEdit`). An adventure player needs an item
+    /// whose `CanPlaceOn` tag lists the block, which
+    /// [`crate::placement::use_on_block`] reads.
+    #[must_use]
+    pub fn can_edit(self) -> bool {
+        matches!(self, Self::Survival | Self::Creative)
+    }
+
     /// Whether the placement is predicted locally.
     ///
     /// The placement packet is sent in every mode (MCP

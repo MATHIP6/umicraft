@@ -21,11 +21,12 @@ use umicraft_game::entity::{EntityId, EntityKind};
 use umicraft_game::sound::looping::{minecart_loops, LoopingSound};
 use umicraft_game::view::Perspective;
 use umicraft_mesh::{BlockEntityKind, ChunkSnapshot};
+use umicraft_render::FogContext;
 use umicraft_world::{BlockPos, ChunkPos, LightLevel, World};
 
 use super::look::Look;
 use super::messages::{ChunkEvent, Frame, RenderEvent, TextScreenRequest};
-use super::state::Game;
+use super::state::{EndCredits, Game};
 use super::view::{biome_at, debug_world, player_view, sky_temperature};
 use crate::pack_offer::ServerPackRequest;
 use crate::scene::fog::fog_context;
@@ -137,6 +138,7 @@ pub(super) fn publish_frame(game: &Game, frames: &SyncSender<RenderEvent>, tick_
     let _ = frames.try_send(RenderEvent::Frame(Box::new(Frame {
         world: game.world_id,
         perspective: game.perspective,
+        spectated: game.camera_entity().and_then(|id| game.entities.kind(id)),
         state: view,
         tick_time,
         world_time: game.clock.time(),
@@ -157,13 +159,17 @@ pub(super) fn publish_frame(game: &Game, frames: &SyncSender<RenderEvent>, tick_
         signs: game.server.block_entities().sign_table(),
         sky_temperature: sky_temperature(game, view.position),
         sky_biome: biome_at(game, view.position),
-        fog: fog_context(
-            game.world.as_ref(),
-            game.server.effects(),
-            view.position,
-            game.dimension,
-            game.clock.time(),
-        ),
+        fog: FogContext {
+            respiration: game.windows.respiration(),
+            boss_darkness: game.social.boss_bar.darkness(),
+            ..fog_context(
+                game.world.as_ref(),
+                game.server.effects(),
+                view.position,
+                game.dimension,
+                game.clock.time(),
+            )
+        },
         border: crate::scene::border::border_view(game.server.border()),
         weather: crate::scene::weather::WeatherView::new(
             game.server.weather(),
@@ -224,6 +230,18 @@ pub(super) fn publish_text_screens(game: &mut Game, frames: &SyncSender<RenderEv
     }
     for request in requests {
         let _ = frames.try_send(RenderEvent::TextScreen(Box::new(request)));
+    }
+}
+
+/// Asks the window for the credits; a full queue is tried again next tick,
+/// since the player is stuck until they end.
+pub(super) fn publish_credits(game: &mut Game, frames: &SyncSender<RenderEvent>) {
+    if game.end_credits == EndCredits::Requested
+        && frames
+            .try_send(RenderEvent::Credits(game.own_name.clone()))
+            .is_ok()
+    {
+        game.end_credits = EndCredits::Shown;
     }
 }
 

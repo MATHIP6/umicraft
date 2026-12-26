@@ -21,7 +21,7 @@
 use umicraft_core::lang::Lang;
 
 use crate::context::Ui;
-use crate::draw::{Color, SpriteSheet, TextStyle};
+use crate::draw::{Color, TextStyle};
 use crate::geom::Rect;
 use crate::text::FontAtlas;
 use crate::widgets::style;
@@ -31,8 +31,6 @@ use crate::menus::panorama::{PanoramaBackground, PanoramaView};
 
 use super::{TitleInfo, TitleOutcome};
 
-/// The product name drawn as the logo.
-pub const LOGO_TEXT: &str = "Umicraft";
 /// Original splash lines; one is picked per start (`GuiMainMenu` reads
 /// `splashes.txt`, which is a Mojang asset and not used here).
 pub const SPLASHES: [&str; 8] = [
@@ -49,17 +47,6 @@ pub const SPLASHES: [&str; 8] = [
 const SPLASH_COLOR: Color = [1.0, 1.0, 0.0, 1.0];
 /// The turn of the splash (`rotate(-20, 0, 0, 1)`).
 const SPLASH_TURN_DEGREES: f32 = -20.0;
-/// The warm colour of the logo.
-const LOGO_COLOR: Color = [0.96, 0.78, 0.28, 1.0];
-/// The logo text is this many times the GUI scale (the vanilla logo is 44
-/// units high, 32 units fit its band).
-const LOGO_FACTOR: f32 = 4.0;
-/// Width of one half of the logo texture, in texels and GUI units.
-const LOGO_HALF_WIDTH: f32 = 155.0;
-/// Height of the logo, in texels and GUI units.
-const LOGO_HEIGHT: f32 = 44.0;
-/// The row of the second half in `minecraft.png`.
-const LOGO_HALF_ROW: u32 = 45;
 /// The top of the logo in GUI units.
 const LOGO_TOP: f32 = 30.0;
 
@@ -204,35 +191,9 @@ impl ClassicTitle {
         (outcome, view)
     }
 
-    /// The vanilla logo: two 155x44 blits of `minecraft.png`, the left half
-    /// at `(0, 0)` and the right half at `(0, 45)`, side by side from
-    /// `x = width / 2 - 137`, `y = 30` (`GuiMainMenu.drawScreen`). The rare
-    /// easter-egg variant that reorders the left half is not reproduced.
-    fn draw_logo_texture(ui: &mut Ui, gui: &Gui, sheet: SpriteSheet) {
-        let left = gui.cx() - 137.0;
-        let halves = [(left, 0), (left + LOGO_HALF_WIDTH, LOGO_HALF_ROW)];
-        for (x, v) in halves {
-            let src = sheet.sub(0, v, LOGO_HALF_WIDTH as u32, LOGO_HEIGHT as u32);
-            let dst = gui.rect(x, LOGO_TOP, LOGO_HALF_WIDTH, LOGO_HEIGHT);
-            ui.draw().image(src, dst, WHITE);
-        }
-    }
-
     /// The logo band and the pulsing splash.
     fn draw_logo(&self, ui: &mut Ui, atlas: &FontAtlas, gui: &Gui, partial_tick: f32) {
-        let cx = gui.cx();
-        match ui.menu_art().logo {
-            Some(sheet) => Self::draw_logo_texture(ui, gui, sheet),
-            None => {
-                let logo = TextPlacement {
-                    at: [cx, 30.0 + 6.0],
-                    color: LOGO_COLOR,
-                    factor: LOGO_FACTOR,
-                    centered: true,
-                };
-                gui.text(ui, atlas, LOGO_TEXT, logo);
-            }
-        }
+        gui.logo(ui, atlas, LOGO_TOP);
 
         // Vanilla pulses with the wall clock (`getSystemTime() % 1000`); the
         // tick count keeps the screen free of a clock, 20 ticks = 1 second.
@@ -267,7 +228,8 @@ impl ClassicTitle {
             SPLASH_COLOR[2] * 0.25,
             1.0,
         ];
-        let shadow_at = place([local[0] + scale, local[1] + scale]);
+        let shift = atlas.shadow_offset() * scale;
+        let shadow_at = place([local[0] + shift, local[1] + shift]);
         ui.draw()
             .text(shadow_at, self.splash.as_str(), style(shadow));
         ui.draw()
@@ -378,7 +340,7 @@ mod tests {
 
     #[test]
     fn the_logo_texture_is_two_155_by_44_blits_at_the_vanilla_position() {
-        let sheet = SpriteSheet::new(0.0, 0.0, 1.0, 1.0, 256, 256);
+        let sheet = crate::draw::SpriteSheet::new(0.0, 0.0, 1.0, 1.0, 256, 256);
         let mut screen = ClassicTitle::new(0);
         let commands = frame(UiInput::default(), |ui| {
             ui.set_menu_art(crate::menus::MenuArt {
@@ -415,7 +377,7 @@ mod tests {
             let info = info(&atlas, None);
             screen.show(ui, &atlas, &Lang::builtin(), &info);
             ui.draw().commands().iter().any(|command| {
-                matches!(command, crate::draw::DrawCommand::Text { text, .. } if text == LOGO_TEXT)
+                matches!(command, crate::draw::DrawCommand::Text { text, .. } if text == crate::menus::LOGO_TEXT)
             })
         });
         assert!(drawn);

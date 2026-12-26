@@ -7,7 +7,7 @@
 //! `GuiScreenResourcePacks` and `GuiLanguage`: every coordinate below is in
 //! GUI units (the `ScaledResolution` of the window) and multiplied by the GUI
 //! scale when drawn. The hub buttons of the pages the client does not have
-//! (Super Secret Settings, Broadcast, Snooper) are drawn in their place and
+//! (Broadcast) are drawn in their place and
 //! inert.
 //!
 //! [`OptionsScreen`] draws through a [`Ui`] and a [`FontAtlas`], reads no
@@ -87,6 +87,9 @@ pub struct Outcome {
     pub packs_changed: bool,
     /// A skin layer was switched: the server is told when the screen closes.
     pub skin_changed: bool,
+    /// The player pressed "Super Secret Settings...": the window goes to the
+    /// next post effect.
+    pub next_post_effect: bool,
     /// The player asked to open the folder of the resource packs.
     pub open_packs_folder: bool,
 }

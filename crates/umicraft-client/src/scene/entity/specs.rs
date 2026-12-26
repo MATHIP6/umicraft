@@ -201,7 +201,8 @@ pub(super) fn texture_specs() -> Vec<TextureSpec> {
         TextureSpec {
             slot: TextureSlot::EndSky,
             jar_path: "assets/minecraft/textures/environment/end_sky.png",
-            fallback: || (vec![0; 4], 1, 1),
+            // An original stand-in: black, so the portal still hides the ground.
+            fallback: || (vec![0, 0, 0, 255], 1, 1),
         },
         TextureSpec {
             slot: TextureSlot::EndPortal,

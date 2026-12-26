@@ -127,6 +127,8 @@ pub struct WorldView {
     entities: Arc<[EntityFrameData]>,
     /// A text screen the game thread asked for, until the window takes it.
     text_request: Option<TextScreenRequest>,
+    /// The player name of the credits the game thread asked for.
+    credits_request: Option<String>,
     /// Resource pack offers the window has not taken yet, oldest first.
     pack_requests: Vec<ServerPackRequest>,
     /// The body of the local player in the newest frame.
@@ -209,6 +211,7 @@ impl WorldView {
             local_body: None,
             loops: Arc::from([]),
             text_request: None,
+            credits_request: None,
             pack_requests: Vec::new(),
             hand_light: LightLevel::FULL_SKY,
             selection: Arc::from([]),
@@ -327,6 +330,7 @@ impl WorldView {
             RenderEvent::Inventory(view) => self.window_view = *view,
             RenderEvent::Creative(view) => self.creative = Some(*view),
             RenderEvent::TextScreen(request) => self.text_request = Some(*request),
+            RenderEvent::Credits(player) => self.credits_request = Some(player),
             RenderEvent::ServerPack(request) => self.pack_requests.push(*request),
             RenderEvent::Status(status) => self.status = *status,
             RenderEvent::Stats(stats) => {
@@ -399,6 +403,7 @@ impl WorldView {
         self.local_body = None;
         self.loops = Arc::from([]);
         self.text_request = None;
+        self.credits_request = None;
         self.pack_requests.clear();
         self.hand_light = LightLevel::FULL_SKY;
         self.selection = Arc::from([]);

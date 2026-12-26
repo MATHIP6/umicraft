@@ -183,6 +183,8 @@ pub struct EntityRenderer {
     apparition_pipeline: wgpu::RenderPipeline,
     /// The opaque, unlit pipeline of the guardian beam, coloured by a tint.
     tinted_pipeline: wgpu::RenderPipeline,
+    /// The flat pipeline of the outlined players, drawn through everything.
+    silhouette_pipeline: wgpu::RenderPipeline,
     /// The pipeline of the shadows under the entities.
     shadow_pipeline: wgpu::RenderPipeline,
     /// The pipeline of item icons, lit by the fixed GUI lights.
@@ -265,6 +267,8 @@ impl EntityRenderer {
         let apparition_pipeline =
             build_pipeline(device, &pipeline_layout, &shader, format, APPARITION);
         let tinted_pipeline = build_pipeline(device, &pipeline_layout, &shader, format, TINTED);
+        let silhouette_pipeline =
+            build_pipeline(device, &pipeline_layout, &shader, format, SILHOUETTE);
         let shadow_pipeline = build_pipeline(
             device,
             &pipeline_layout,
@@ -337,6 +341,7 @@ impl EntityRenderer {
             ghost_pipeline,
             apparition_pipeline,
             tinted_pipeline,
+            silhouette_pipeline,
             shadow_pipeline,
             icon_pipeline,
             texture_layout,
@@ -407,8 +412,8 @@ impl EntityRenderer {
         self.draw_batches(pass, &self.ghost_pipeline, camera_bind_group, batches);
     }
 
-    /// Renders the guardian beams: opaque and unlit, each vertex coloured by
-    /// the tint in its light word, writing depth.
+    /// Renders the guardian beams and the sky of the end portals: opaque and
+    /// unlit, each vertex coloured by the tint in its light word, writing depth.
     pub fn render_tinted<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
@@ -416,6 +421,17 @@ impl EntityRenderer {
         batches: impl IntoIterator<Item = (wgpu::BufferSlice<'a>, u32, &'a wgpu::BindGroup)>,
     ) {
         self.draw_batches(pass, &self.tinted_pipeline, camera_bind_group, batches);
+    }
+
+    /// Renders the silhouettes of the outlined players, each vertex coloured by
+    /// the tint in its light word, whatever is in front of them.
+    pub fn render_silhouettes<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        camera_bind_group: &'a wgpu::BindGroup,
+        batches: impl IntoIterator<Item = (wgpu::BufferSlice<'a>, u32, &'a wgpu::BindGroup)>,
+    ) {
+        self.draw_batches(pass, &self.silhouette_pipeline, camera_bind_group, batches);
     }
 
     /// Renders the elder guardian apparition: translucent like the ghosts,
@@ -570,6 +586,15 @@ const TINTED: PipelineKind = PipelineKind {
     blend: wgpu::BlendState::REPLACE,
     depth_write: true,
     depth_compare: wgpu::CompareFunction::LessEqual,
+};
+
+/// The outlined players (`RenderGlobal.renderEntities`: `depthFunc(GL_ALWAYS)`).
+const SILHOUETTE: PipelineKind = PipelineKind {
+    label: "entity silhouette pipeline",
+    fragment: "fs_silhouette",
+    depth_write: false,
+    depth_compare: wgpu::CompareFunction::Always,
+    ..TINTED
 };
 
 // Regression, checked when compiling: the apparition was drawn in the ghost

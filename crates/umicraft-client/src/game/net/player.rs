@@ -32,12 +32,15 @@ use crate::game::messages::{next_world_id, RenderEvent, ViewAngle};
 use crate::game::particles::particle_filter;
 use crate::game::publish::{publish_inventory, publish_status};
 use crate::game::state::clock::WorldClock;
-use crate::game::state::Game;
+use crate::game::state::{EndCredits, Game};
 use crate::network::ClientCommand;
 
 /// The `Change Game State` reason of the elder guardian curse (MCP
 /// `NetHandlerPlayClient.handleChangeGameState`: reason 10).
 pub(in crate::game) const ELDER_GUARDIAN_CURSE_REASON: u8 = 10;
+
+/// The `Change Game State` reason of the credits (reason 4).
+const CREDITS_REASON: u8 = 4;
 
 /// The curse of an elder guardian: its apparition swings in front of the
 /// player and the curse sounds (MCP `handleChangeGameState`, reason 10).
@@ -353,13 +356,15 @@ pub(super) fn push_local_player(game: &mut Game, packet: &EntityVelocity) {
     }
 }
 
-/// `Change Game State`: the game mode and the elder guardian curse,
-/// besides the state the server keeps.
+/// `Change Game State`: the game mode, the credits and the elder guardian
+/// curse, besides the state the server keeps.
 pub(super) fn change_game_state(game: &mut Game, packet: &ChangeGameState) {
     game.server.apply_game_state(packet);
     if packet.reason == GAMEMODE_REASON {
         set_gamemode(game, GameMode::from_state_value(packet.value));
     } else if packet.reason == ELDER_GUARDIAN_CURSE_REASON {
         haunt(game);
+    } else if packet.reason == CREDITS_REASON {
+        game.end_credits = EndCredits::Requested;
     }
 }

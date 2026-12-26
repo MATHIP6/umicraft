@@ -76,8 +76,8 @@ impl OptionsScreen {
             self.open(Page::Theme, options);
         }
 
-        // (id, label key, y offset, x): the pages the client has no backend
-        // for (shaders, stream) are drawn and inert.
+        // (id, label key, y offset, x): the page the client has no backend
+        // for (stream) is drawn and inert.
         let entries: [(&str, &str, f32, f32); 10] = [
             ("skin", "options.skinCustomisation", 48.0, left),
             ("shaders", "umicraft.options.shaders", 48.0, right),
@@ -102,8 +102,12 @@ impl OptionsScreen {
                     "language" => Page::Language,
                     "resourcepacks" => Page::ResourcePacks,
                     "snooper" => Page::Snooper,
+                    "shaders" => {
+                        outcome.next_post_effect = true;
+                        continue;
+                    }
                     // Vanilla opens a screen the client has no backend for
-                    // (shaders, Twitch stream).
+                    // (Twitch stream).
                     _ => continue,
                 };
                 self.open(page, options);

@@ -108,7 +108,9 @@ pub(crate) type BannerDesigns = HashMap<TextureSlot, BannerDesign>;
 pub(crate) struct BlockEntityMeshes {
     /// Lit and opaque: chests, signs, skulls, banners.
     pub solid: Batches,
-    /// Blended over the world: the beacon beam, the end portal.
+    /// Unlit and opaque: the sky layer of the end portal.
+    pub tinted: Batches,
+    /// Added over the world: the beacon beam, the swirls of the end portal.
     pub additive: Batches,
     /// The textures the banners of `solid` need.
     pub banners: BannerDesigns,
@@ -123,6 +125,7 @@ pub(crate) fn mesh_block_entities<'a>(
     let mut meshes = BlockEntityMeshes::default();
     let batches = &mut meshes.solid;
     let banners = &mut meshes.banners;
+    let tinted = &mut meshes.tinted;
     let additive = &mut meshes.additive;
     for world in entries {
         let [x, y, z] = world.position;
@@ -136,7 +139,9 @@ pub(crate) fn mesh_block_entities<'a>(
         }
         match BlockEntityKind::of(entry.state) {
             Some(BlockEntityKind::Beacon) => beacon::add_beam(additive, entry, scene),
-            Some(BlockEntityKind::EndPortal) => end_portal::add_end_portal(additive, entry, scene),
+            Some(BlockEntityKind::EndPortal) => {
+                end_portal::add_end_portal(tinted, additive, entry, scene);
+            }
             Some(
                 BlockEntityKind::Chest
                 | BlockEntityKind::TrappedChest

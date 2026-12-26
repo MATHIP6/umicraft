@@ -131,6 +131,7 @@ mod tests {
                 Texture::Sprite { .. }
                 | Texture::Region { .. }
                 | Texture::Block { .. }
+                | Texture::ItemIcon { .. }
                 | Texture::Item { .. } => 0,
             }));
             assert_eq!(droplet.size, 0.01);

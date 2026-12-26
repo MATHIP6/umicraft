@@ -208,6 +208,7 @@ impl App {
     /// inventory, the text screens and the input that was waiting to be sent.
     fn forget_play_state(&mut self) {
         self.death_started = None;
+        self.credits = None;
         self.presses.respawn = false;
         self.container_was_open = false;
         self.input.last = crate::input::InputState::default();

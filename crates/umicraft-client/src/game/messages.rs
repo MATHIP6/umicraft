@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use umicraft_game::editors::book::BookPacket;
-use umicraft_game::entity::EntityFrameData;
+use umicraft_game::entity::{EntityFrameData, EntityKind};
 use umicraft_game::gamemode::GameMode;
 use umicraft_game::inventory::WindowView;
 use umicraft_game::piston::MovingBlocks;
@@ -116,7 +116,7 @@ pub enum GameEvent {
     BookEdited(BookPacket),
     /// An interaction with the creative inventory screen.
     Creative(CreativeEvent),
-    /// The player pressed "Respawn" on the death screen.
+    /// The player pressed "Respawn" on the death screen or left the credits.
     Respawn,
     /// The statistics screen opened: ask the server for the counters.
     RequestStats,
@@ -157,6 +157,8 @@ pub struct Frame {
     pub world: u64,
     /// Active camera perspective for this frame.
     pub perspective: Perspective,
+    /// The kind of the entity the view follows, if it is not the player.
+    pub spectated: Option<EntityKind>,
     /// The player state after the tick.
     pub state: RenderState,
     /// The instant of the tick that produced the state.
@@ -279,6 +281,9 @@ pub enum RenderEvent {
     Creative(Box<CreativeView>),
     /// The server or the held item asks for a book or sign screen.
     TextScreen(Box<TextScreenRequest>),
+    /// The player left the End: the window shows the end poem and the credits
+    /// to the player of this name, then sends [`GameEvent::Respawn`].
+    Credits(String),
     /// The server offers a resource pack (`Resource Pack Send`).
     ServerPack(Box<ServerPackRequest>),
     /// The statistics changed.

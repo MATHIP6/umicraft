@@ -2,7 +2,10 @@
 
 //! Which screen is open, and what it lets through to the world.
 
+use std::time::Instant;
+
 use super::App;
+use crate::input::smooth_camera::SmoothCamera;
 use crate::screens::anvil_field::AnvilField;
 use crate::screens::Screen;
 
@@ -41,9 +44,12 @@ impl App {
         self.presses.select_slot = None;
         self.presses.break_block = false;
         self.presses.place_block = false;
-        self.presses.pick_block = false;
+        self.presses.pick_block = None;
         self.presses.drop_item = None;
         self.input.mouse.clear();
+        if let Some(camera) = self.smooth_camera.as_mut() {
+            *camera = SmoothCamera::new(Instant::now());
+        }
         if screen.blocks_game_input() {
             self.capture_mouse(false);
         } else if was_blocking && !self.container_is_open() && !self.death_screen_visible() {

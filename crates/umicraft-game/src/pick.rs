@@ -1,18 +1,26 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Pick block (the middle mouse button): which item a block gives and how the
-//! hotbar changes.
+//! Pick block (the middle mouse button): which item a block or an entity
+//! gives and how the hotbar changes.
 //!
 //! MCP `Minecraft.middleClickMouse` asks the block for its item
 //! (`Block.getItem`, `Block.getDamageValue`) and `InventoryPlayer.setCurrentItem`
 //! selects the hotbar slot that holds it; a creative player who has none gets
 //! the item in the first free hotbar slot. Which blocks have an item at all comes
-//! from the item registry ([`crate::items`]).
+//! from the item registry ([`crate::items`]). With `Ctrl` a creative player
+//! copies the block entity too ([`stack_with_block_entity`]).
+
+mod block_entity;
+
+pub use block_entity::{block_entity_nbt, stack_with_block_entity};
 
 use umicraft_protocol::packets::play::ItemStack;
-use umicraft_world::BlockState;
+use umicraft_world::{BlockPos, BlockState};
 
+use crate::entity::{EntityKind, EntityRecord};
 use crate::items;
+use crate::nbt::Nbt;
+use crate::shapes::BlockSource;
 
 /// The slots of the main inventory in vanilla order: the hotbar first
 /// (MCP `InventoryPlayer.mainInventory`).
@@ -36,6 +44,10 @@ const REDIRECTS: &[(u16, i16)] = &[
     (75, 76),   // unlit redstone torch (BlockRedstoneTorch)
     (83, 338),  // sugar cane (BlockReed)
     (92, 354),  // cake (BlockCake)
+    (99, 39),   // brown mushroom block (BlockHugeMushroom)
+    (100, 40),  // red mushroom block
+    (104, 361), // pumpkin stem (BlockStem)
+    (105, 362), // melon stem
     (93, 356),  // unpowered repeater (BlockRedstoneRepeater)
     (94, 356),  // powered repeater
     (115, 372), // nether wart (BlockNetherWart)
@@ -43,12 +55,16 @@ const REDIRECTS: &[(u16, i16)] = &[
     (118, 380), // cauldron (BlockCauldron)
     (124, 123), // lit redstone lamp (BlockRedstoneLight)
     (127, 351), // cocoa (BlockCocoa, dye)
+    (132, 287), // tripwire (BlockTripWire)
     (140, 390), // flower pot (BlockFlowerPot)
     (141, 391), // carrots (BlockCrops)
     (142, 392), // potatoes (BlockCrops)
     (144, 397), // skull (BlockSkull)
     (149, 404), // unpowered comparator (BlockRedstoneComparator)
     (150, 404), // powered comparator
+    (176, 425), // standing banner (BlockBanner)
+    (177, 425), // wall banner
+    (178, 151), // inverted daylight detector (BlockDaylightDetector)
     (193, 427), // spruce door
     (194, 428), // birch door
     (195, 429), // jungle door
@@ -57,8 +73,12 @@ const REDIRECTS: &[(u16, i16)] = &[
 ];
 
 /// Blocks whose item exists but that return no item when picked
-/// (`BlockMobSpawner.getItem` returns `null`).
-const NO_PICK: &[u16] = &[52];
+/// (`BlockMobSpawner.getItem` and `BlockDragonEgg.getItem` return `null`).
+const NO_PICK: &[u16] = &[52, 122];
+
+/// The upper half and the flower of a double plant.
+const DOUBLE_PLANT: u16 = 175;
+const DOUBLE_PLANT_UPPER: u8 = 8;
 
 /// Blocks whose damage value is a variant of the item, with the mask
 /// `damageDropped` applies to the metadata (MCP `Block.damageDropped`).
@@ -70,6 +90,7 @@ const VARIANTS: &[(u16, u8)] = &[
     (12, 0xF),  // sand
     (17, 0x3),  // log
     (18, 0x3),  // leaves
+    (19, 0x1),  // sponge
     (24, 0xF),  // sandstone
     (31, 0xF),  // tall grass
     (35, 0xF),  // wool
@@ -106,36 +127,128 @@ pub struct PickedItem {
     pub has_subtypes: bool,
 }
 
-/// The item that picking `block` gives, `None` for a block without item.
+/// The item that picking the block at `pos` gives, `None` for a block without
+/// item. `contents` is the block entity as the server sent it, which tells the
+/// kind of a skull and the plant of a flower pot.
 ///
 /// MCP `Minecraft.middleClickMouse` lines 2478-2500.
 #[must_use]
-pub fn picked_item(block: BlockState) -> Option<PickedItem> {
+pub fn picked_item<W: BlockSource + ?Sized>(
+    world: &W,
+    pos: BlockPos,
+    contents: Option<&Nbt>,
+) -> Option<PickedItem> {
+    let state = world.block(pos.x, pos.y, pos.z);
+    // `BlockDoublePlant.getVariant`: the lower half knows the flower.
+    let upper = state.id() == DOUBLE_PLANT && state.metadata() & DOUBLE_PLANT_UPPER != 0;
+    let state = if upper {
+        world.block(pos.x, pos.y - 1, pos.z)
+    } else {
+        state
+    };
+    item_of(state, contents)
+}
+
+/// `Block.getItem` and `Block.getDamageValue`.
+fn item_of(block: BlockState, contents: Option<&Nbt>) -> Option<PickedItem> {
     let id = block.id();
     if NO_PICK.contains(&id) {
         return None;
     }
-    let meta = block.metadata();
-    let item = |id: i16, mask: Option<u8>| PickedItem {
-        id,
-        damage: mask.map_or(0, |mask| i16::from(meta & mask)),
-        has_subtypes: mask.is_some(),
+    let content = |key: &str| contents?.get(key)?.as_int().map(|value| value as i16);
+    let (item_id, damage) = match id {
+        // The planted item, if any (`BlockFlowerPot.getItem`).
+        140 => match content("Item") {
+            Some(plant) if plant > 0 => (plant, content("Data").unwrap_or(0)),
+            _ => (390, 0),
+        },
+        // `BlockSkull.getDamageValue`.
+        144 => (397, content("SkullType").unwrap_or(0)),
+        _ => (item_id_of(block)?, damage_of(block)),
     };
-    if let Some(&(_, single)) = DOUBLE_SLABS.iter().find(|(double, _)| *double == id) {
-        return Some(item(single, Some(0x7)));
-    }
-    let mask = VARIANTS
-        .iter()
-        .find(|(variant, _)| *variant == id)
-        .map(|&(_, mask)| mask);
-    let item_id = REDIRECTS
-        .iter()
-        .find(|(from, _)| *from == id)
-        .map_or(i16::try_from(id).ok()?, |&(_, item)| item);
     // A block without a registered item (air, liquids, fire, portals, the
     // moving piston) gives nothing (MCP `Block.getItem` is null).
     items::lookup(i32::from(item_id))?;
-    Some(item(item_id, mask))
+    Some(PickedItem {
+        id: item_id,
+        damage,
+        has_subtypes: items::has_subtypes(item_id),
+    })
+}
+
+fn item_id_of(block: BlockState) -> Option<i16> {
+    let id = block.id();
+    // `BlockPistonExtension.getItem`: the head knows whether it is sticky.
+    if id == 34 {
+        return Some(if block.metadata() & 8 != 0 { 29 } else { 33 });
+    }
+    DOUBLE_SLABS
+        .iter()
+        .chain(REDIRECTS)
+        .find(|(from, _)| *from == id)
+        .map_or_else(|| i16::try_from(id).ok(), |&(_, item)| Some(item))
+}
+
+/// `Block.damageDropped`, or the `getDamageValue` that replaces it.
+fn damage_of(block: BlockState) -> i16 {
+    let meta = block.metadata();
+    let damage = match block.id() {
+        // Double slabs.
+        43 | 125 | 181 => meta & 7,
+        // Cocoa: brown dye.
+        127 => 3,
+        // Anvil: the wear is above the facing.
+        145 => meta >> 2,
+        // Quartz: the three pillar directions are one item.
+        155 => meta.min(2),
+        id => VARIANTS
+            .iter()
+            .find(|(variant, _)| *variant == id)
+            .map_or(0, |&(_, mask)| meta & mask),
+    };
+    i16::from(damage)
+}
+
+/// The item that picking an entity gives a creative player, `None` for an
+/// entity without one (MCP `Minecraft.middleClickMouse` lines 2517-2589).
+#[must_use]
+pub fn picked_entity(entity: &EntityRecord) -> Option<PickedItem> {
+    let plain = |id: i16| PickedItem {
+        id,
+        damage: 0,
+        has_subtypes: false,
+    };
+    Some(match entity.kind {
+        EntityKind::Painting => plain(321),
+        EntityKind::LeashKnot => plain(420),
+        EntityKind::ItemFrame => match &entity.item {
+            Some(framed) => PickedItem {
+                id: framed.item_id,
+                damage: framed.damage,
+                has_subtypes: true,
+            },
+            None => plain(389),
+        },
+        // `EntityMinecart.EnumMinecartType`, the data of the spawn packet.
+        EntityKind::Minecart => plain(match entity.object_data {
+            1 => 342,
+            2 => 343,
+            3 => 407,
+            5 => 408,
+            6 => 422,
+            _ => 328,
+        }),
+        EntityKind::Boat => plain(333),
+        EntityKind::ArmorStand => plain(416),
+        kind => {
+            let mob = i16::from(kind.mob_type()?);
+            items::has_spawn_egg(mob).then_some(PickedItem {
+                id: 383,
+                damage: mob,
+                has_subtypes: true,
+            })?
+        }
+    })
 }
 
 /// What picking changes in the inventory.
@@ -209,6 +322,11 @@ pub fn pick_block(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entity::EntityId;
+
+    fn picked_item(state: BlockState) -> Option<PickedItem> {
+        item_of(state, None)
+    }
 
     fn stack(id: i16, size: i8, damage: i16) -> Option<ItemStack> {
         Some(ItemStack {
@@ -244,6 +362,80 @@ mod tests {
         assert_eq!(picked_item(BlockState::new(64, 0)).unwrap().id, 324);
         assert_eq!(picked_item(BlockState::new(43, 2)).unwrap().id, 44);
         assert_eq!(picked_item(BlockState::new(43, 2)).unwrap().damage, 2);
+    }
+
+    /// Regression test: cocoa gave black ink, the stems and the mushroom blocks
+    /// a block no player can hold, quartz pillars and worn anvils the plain item.
+    #[test]
+    fn special_blocks_give_their_item_and_damage() {
+        // (block, metadata, item, damage)
+        for (id, meta, item, damage) in [
+            (127, 9, 351, 3),
+            (104, 7, 361, 0),
+            (99, 14, 39, 0),
+            (132, 4, 287, 0),
+            (34, 9, 29, 0),
+            (34, 1, 33, 0),
+            (145, 6, 145, 1),
+            (155, 4, 155, 2),
+            (178, 3, 151, 0),
+            (176, 8, 425, 0),
+        ] {
+            let picked = picked_item(BlockState::new(id, meta)).unwrap();
+            assert_eq!((picked.id, picked.damage), (item, damage), "{id}:{meta}");
+        }
+    }
+
+    #[test]
+    fn a_skull_and_a_flower_pot_give_what_their_block_entity_says() {
+        let contents = Nbt::Compound(vec![
+            ("SkullType".into(), Nbt::Byte(3)),
+            ("Item".into(), Nbt::Int(38)),
+            ("Data".into(), Nbt::Int(5)),
+        ]);
+        let skull = item_of(BlockState::new(144, 1), Some(&contents)).unwrap();
+        assert_eq!((skull.id, skull.damage), (397, 3));
+        let pot = item_of(BlockState::new(140, 0), Some(&contents)).unwrap();
+        assert_eq!((pot.id, pot.damage), (38, 5));
+        let empty = item_of(BlockState::new(140, 0), None).unwrap();
+        assert_eq!((empty.id, empty.damage), (390, 0));
+    }
+
+    #[test]
+    fn the_upper_half_of_a_double_plant_asks_the_lower_one() {
+        struct Rose;
+        impl BlockSource for Rose {
+            fn block(&self, _: i32, y: i32, _: i32) -> BlockState {
+                BlockState::new(175, if y == 0 { 4 } else { 10 })
+            }
+        }
+        let picked = super::picked_item(&Rose, BlockPos::new(0, 1, 0), None).unwrap();
+        assert_eq!((picked.id, picked.damage), (175, 4));
+    }
+
+    #[test]
+    fn entities_give_their_item_or_their_spawn_egg() {
+        let entity = |kind| EntityRecord::new(EntityId(1), kind, glam::DVec3::ZERO, 0.0, 0.0);
+        let item = |record: &EntityRecord| picked_entity(record).map(|item| (item.id, item.damage));
+        assert_eq!(item(&entity(EntityKind::Boat)), Some((333, 0)));
+        assert_eq!(item(&entity(EntityKind::ItemFrame)), Some((389, 0)));
+        assert_eq!(item(&entity(EntityKind::Creeper)), Some((383, 50)));
+        assert_eq!(item(&entity(EntityKind::ZombieVillager)), Some((383, 54)));
+        // No egg for a golem, a player or a dropped item.
+        for kind in [EntityKind::IronGolem, EntityKind::Player, EntityKind::Item] {
+            assert_eq!(item(&entity(kind)), None, "{kind:?}");
+        }
+        let mut cart = entity(EntityKind::Minecart);
+        cart.object_data = 5;
+        assert_eq!(item(&cart), Some((408, 0)));
+        let mut frame = entity(EntityKind::ItemFrame);
+        frame.item = Some(crate::entity::EntityItem {
+            item_id: 351,
+            damage: 4,
+            count: 1,
+            nbt: None,
+        });
+        assert_eq!(item(&frame), Some((351, 4)));
     }
 
     #[test]

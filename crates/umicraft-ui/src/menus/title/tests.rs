@@ -112,7 +112,7 @@ fn the_modern_screen_draws_the_wordmark_in_the_brand_face() {
     assert!(letters.contains(WORDMARK), "{letters}");
     let classic_logo = drawn
         .iter()
-        .any(|command| matches!(command, DrawCommand::Text { text, .. } if text == LOGO_TEXT));
+        .any(|command| matches!(command, DrawCommand::Text { text, .. } if text == crate::menus::LOGO_TEXT));
     assert!(!classic_logo);
 }
 

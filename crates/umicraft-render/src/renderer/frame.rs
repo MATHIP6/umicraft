@@ -85,6 +85,13 @@ impl Renderer {
         self.upload_overlay(overlay);
         self.prepare_visible_chunks(camera);
         self.indirect.upload(&self.device, &self.queue);
+        for chain in self.post.iter().chain(self.outlines()) {
+            // The effects repeat every second.
+            chain.prepare(
+                &self.queue,
+                (self.cloud_ticks.rem_euclid(20.0) / 20.0) as f32,
+            );
+        }
         // The motion blur of this frame, unless a menu already blurs the game.
         self.motion_blur.prepare(
             &self.device,

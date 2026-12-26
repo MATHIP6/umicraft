@@ -183,6 +183,9 @@ impl App {
         if outcome.language_changed {
             self.reload_language();
         }
+        if outcome.next_post_effect {
+            self.next_post_effect();
+        }
         if outcome.packs_changed {
             self.reload_resources();
         }
@@ -247,7 +250,7 @@ impl App {
             Ok(installed) => {
                 // The game font is bound now: the theme font is swapped in
                 // again by the next frame if the theme wants it.
-                self.assets.font_choice = FontChoice::Game;
+                self.assets.font_choice = FontChoice::default();
                 self.assets.ui_atlas = Some(Arc::new(installed.atlas));
             }
             Err(error) => tracing::warn!(%error, "could not install the pack font"),
@@ -283,6 +286,7 @@ impl App {
             );
             self.send_event(GameEvent::ReMeshAll);
         }
+        self.reload_post_effect();
         tracing::info!("resource packs reloaded");
     }
 }

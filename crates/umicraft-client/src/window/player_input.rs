@@ -3,11 +3,13 @@
 //! The input the window hands to the game thread: the held keys, the
 //! mouse look and the presses since the last update.
 
+use std::time::Instant;
+
 use winit::dpi::PhysicalPosition;
 use winit::window::CursorGrabMode;
 
 use super::App;
-use crate::input::mouse_look::look_turn;
+use crate::input::mouse_look::{look_turn, sensitivity_factor};
 use crate::input::{InputState, InputUpdate};
 use crate::options::Action;
 use umicraft_game::input::set_angles;
@@ -81,6 +83,25 @@ impl App {
         state
     }
 
+    /// The turn of the frame, and the mouse pixels to consume once the game
+    /// took it.
+    ///
+    /// `EntityRenderer.updateCameraAndRender` turns the look by the whole
+    /// pixels of the frame (`Mouse.getDX()` is an integer). The cinematic
+    /// camera takes the pixels at once and gives its own turn.
+    fn frame_look(&mut self) -> ((i32, i32), (f32, f32)) {
+        let pixels = self.input.mouse.whole();
+        let zoom = self.zoom.look_factor(self.mods.zoom().as_ref());
+        let controls = &self.options.controls;
+        let turn = look_turn(pixels, controls, zoom);
+        let Some(camera) = self.smooth_camera.as_mut() else {
+            return (pixels, turn);
+        };
+        self.input.mouse.consume(pixels);
+        camera.advance(turn, sensitivity_factor(controls, 1.0), Instant::now());
+        ((0, 0), camera.turn())
+    }
+
     /// Sends the input of the window to the game thread.
     ///
     /// The send never blocks: when the inbox is full the input is repeated
@@ -96,18 +117,14 @@ impl App {
             self.options.mods = self.mods.config();
             self.save_options();
         }
-        // `EntityRenderer.updateCameraAndRender` turns the look by the whole
-        // pixels of the frame (`Mouse.getDX()` is an integer).
-        let pixels = self.input.mouse.whole();
-        let zoom = self.zoom.look_factor(self.mods.zoom().as_ref());
-        let turn = look_turn(pixels, &self.options.controls, zoom);
+        let (pixels, turn) = self.frame_look();
         let changed = state != self.input.last
-            || pixels != (0, 0)
+            || turn != (0.0, 0.0)
             || self.presses.select_slot.is_some()
             || self.presses.hotbar_keys != [0; 9]
             || self.presses.break_block
             || self.presses.place_block
-            || self.presses.pick_block
+            || self.presses.pick_block.is_some()
             || self.presses.drop_item.is_some()
             || self.presses.toggle_perspective;
         if !changed {
@@ -131,7 +148,7 @@ impl App {
             .as_ref()
             .is_some_and(|session| session.send_input(update));
         if sent {
-            if pixels != (0, 0) {
+            if turn != (0.0, 0.0) {
                 if let Some(world) = self.world.as_mut() {
                     // The view of the window is in radians; the game thread
                     // turns the authoritative look with `set_angles`.
@@ -141,11 +158,14 @@ impl App {
             }
             self.input.last = state;
             self.input.mouse.consume(pixels);
+            if let Some(camera) = self.smooth_camera.as_mut() {
+                camera.consume();
+            }
             self.presses.select_slot = None;
             self.presses.hotbar_keys = [0; 9];
             self.presses.break_block = false;
             self.presses.place_block = false;
-            self.presses.pick_block = false;
+            self.presses.pick_block = None;
             self.presses.drop_item = None;
             self.presses.toggle_perspective = false;
         }

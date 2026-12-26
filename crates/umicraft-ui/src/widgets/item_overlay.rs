@@ -100,8 +100,9 @@ fn draw_count(draw: &mut DrawList, atlas: &FontAtlas, cell: Rect, scale: f32, co
     // Vanilla: x + 19 - 2 - width, y + 6 + 3 (GUI pixels).
     let x = cell.x + 17.0 * scale - width;
     let y = cell.y + 9.0 * scale;
+    let shadow = atlas.shadow_offset() * scale;
     draw.text(
-        [x + scale, y + scale],
+        [x + shadow, y + shadow],
         label.clone(),
         TextStyle::new(scale, COUNT_SHADOW),
     );

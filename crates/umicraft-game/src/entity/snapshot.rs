@@ -114,6 +114,8 @@ pub struct EntityFrameData {
     pub local: bool,
     /// Whether the viewer sees the invisible body as a ghost by team.
     pub ghost_visible: bool,
+    /// The colour of the player's team, which the outline a spectator sees has.
+    pub team_color: Option<crate::chat::style::Color>,
     /// Whether the dragon is alive: a dead one shows its history frozen.
     pub flight_alive: bool,
     /// Who holds the leash of the entity, if it is leashed.
@@ -191,6 +193,7 @@ impl EntityFrameData {
             beam: self.beam.map(|target| target.at(a, origin)),
             local: self.local,
             ghost_visible: self.ghost_visible,
+            team_color: self.team_color,
             squish: self.squish,
             squid: self.animation.squid_at(a),
             horse: self.horse.map(|horse| horse.pose(a)),
@@ -306,6 +309,8 @@ pub struct EntityRenderSnapshot {
     /// the local player in a team that sees invisible team mates (a
     /// spectator sees every one, see `EntityTextures::set_viewer_spectator`).
     pub ghost_visible: bool,
+    /// The colour of the player's team, which the outline a spectator sees has.
+    pub team_color: Option<crate::chat::style::Color>,
     /// Ticks lived plus the interpolation alpha, for the bob and spin of items.
     pub age: f32,
     /// Wall direction of an item frame: 0 south, 1 west, 2 north, 3 east.
@@ -364,6 +369,7 @@ impl EntityRenderSnapshot {
             tied_to_hand: false,
             local: false,
             ghost_visible: false,
+            team_color: None,
             age: 0.0,
             frame_direction: 0,
             frame_rotation: 0,

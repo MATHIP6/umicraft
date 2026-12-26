@@ -110,6 +110,7 @@ pub struct EntityTextures {
     view_pitch: Cell<f32>,
     /// Whether the local player is a spectator, who sees invisible entities.
     viewer_is_spectator: Cell<bool>,
+    outlines_players: Cell<bool>,
     /// The pose of the players, 1.8 or 1.7 (ADR-0079).
     biped_style: Cell<BipedStyle>,
     /// Whether the shadows under the entities are drawn ("Entity Shadows").
@@ -307,6 +308,7 @@ impl EntityTextures {
             view_yaw: Cell::new(0.0),
             view_pitch: Cell::new(0.0),
             viewer_is_spectator: Cell::new(false),
+            outlines_players: Cell::new(false),
             biped_style: Cell::new(BipedStyle::V1_8),
             shadows_enabled: Cell::new(true),
             camera: Cell::new(glam::Vec3::ZERO),
@@ -407,6 +409,11 @@ impl EntityTextures {
     /// entities as ghosts (MCP `isInvisibleToPlayer`).
     pub fn set_viewer_spectator(&self, spectator: bool) {
         self.viewer_is_spectator.set(spectator);
+    }
+
+    /// Outlines the players, or not (`RenderGlobal.isRenderEntityOutlines`).
+    pub fn set_player_outlines(&self, on: bool) {
+        self.outlines_players.set(on);
     }
 
     /// Sets the pose the players are drawn in: the 1.7 one while the
@@ -579,6 +586,7 @@ impl EntityTextures {
             eye,
             super::Viewer {
                 spectator: self.viewer_is_spectator.get(),
+                outlines: self.outlines_players.get(),
                 style: self.biped_style.get(),
                 camera: Some(self.camera.get()),
             },
@@ -605,6 +613,7 @@ impl EntityTextures {
         renderer.upload_glint_entities(&glint);
         let ghost = bound_batches(&meshed.ghost, &textures);
         renderer.upload_ghost_entities(&ghost);
+        renderer.upload_outlined_entities(&bound_batches(&meshed.outlined, &textures));
         renderer.upload_tinted_entities(&bound_batches(&meshed.tinted, &textures));
         let apparition = apparition
             .as_ref()
@@ -737,11 +746,14 @@ pub type HandSkin = (TextureSlot, bool, u8);
 const ALL_SKIN_PARTS: u8 = 0x7F;
 
 /// Adds the tile entities of the frame to the entity meshes: the lit ones
-/// (chests, signs, skulls, ...) to the solid pass, the beacon beam and the end
-/// portal surface to the additive pass.
+/// (chests, signs, skulls, ...) to the solid pass, the sky of the end portal to
+/// the tinted pass, its swirls and the beacon beam to the additive pass.
 fn merge_block_entities(meshed: &mut super::MeshedEntities, block_entities: BlockEntityMeshes) {
     for (slot, vertices) in block_entities.solid {
         meshed.solid.entry(slot).or_default().extend(vertices);
+    }
+    for (slot, vertices) in block_entities.tinted {
+        meshed.tinted.entry(slot).or_default().extend(vertices);
     }
     for (slot, vertices) in block_entities.additive {
         meshed.additive.entry(slot).or_default().extend(vertices);
@@ -797,7 +809,7 @@ mod tests {
     }
 
     #[test]
-    fn the_end_portal_and_beacon_beam_reach_the_additive_pass() {
+    fn the_tile_entities_reach_their_passes() {
         // Regression: the additive batches of the tile entities were dropped,
         // so the end portal surface and the beacon beam were never drawn.
         let vertex = EntityVertex {
@@ -813,10 +825,14 @@ mod tests {
         block_entities
             .solid
             .insert(TextureSlot::EndPortal, vec![vertex; 2]);
+        block_entities
+            .tinted
+            .insert(TextureSlot::EndSky, vec![vertex; 3]);
         let mut meshed = super::super::MeshedEntities::default();
         merge_block_entities(&mut meshed, block_entities);
         assert_eq!(meshed.additive[&TextureSlot::EndPortal].len(), 4);
         assert_eq!(meshed.solid[&TextureSlot::EndPortal].len(), 2);
+        assert_eq!(meshed.tinted[&TextureSlot::EndSky].len(), 3);
     }
 
     #[test]

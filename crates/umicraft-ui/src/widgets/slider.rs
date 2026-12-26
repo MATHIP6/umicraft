@@ -208,8 +208,9 @@ pub fn slider(
             (rect.y + (rect.height - line_height) * 0.5).round(),
         ];
         if ui.widgets_sheet().is_some() {
+            let shadow = atlas.shadow_offset() * scale;
             ui.draw().text(
-                [pos[0] + scale, pos[1] + scale],
+                [pos[0] + shadow, pos[1] + shadow],
                 label,
                 TextStyle::new(scale, [0.22, 0.22, 0.22, 1.0]),
             );

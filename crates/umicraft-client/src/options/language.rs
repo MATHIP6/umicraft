@@ -13,12 +13,16 @@ pub struct LanguageOptions {
     /// The code of the language of the texts, `en_US` style (the name of a
     /// `minecraft/lang/<code>.lang` asset).
     pub code: String,
+    /// Draw every text with the Unicode font, whatever the language
+    /// (`GameSettings.forceUnicodeFont`).
+    pub force_unicode_font: bool,
 }
 
 impl Default for LanguageOptions {
     fn default() -> Self {
         Self {
             code: Lang::DEFAULT_CODE.to_string(),
+            force_unicode_font: false,
         }
     }
 }
@@ -29,7 +33,7 @@ impl LanguageOptions {
     /// when the file is loaded, which falls back to `en_US` itself.
     pub fn clamp(&mut self) {
         if !is_language_code(&self.code) {
-            *self = Self::default();
+            self.code = Lang::DEFAULT_CODE.to_string();
         }
     }
 }
@@ -48,12 +52,14 @@ mod tests {
         for bad in ["", "english", "../en_US", "en_us"] {
             let mut options = LanguageOptions {
                 code: bad.to_string(),
+                ..LanguageOptions::default()
             };
             options.clamp();
             assert_eq!(options, LanguageOptions::default(), "{bad:?}");
         }
         let mut german = LanguageOptions {
             code: "de_DE".to_string(),
+            ..LanguageOptions::default()
         };
         german.clamp();
         assert_eq!(german.code, "de_DE");

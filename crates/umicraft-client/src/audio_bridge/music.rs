@@ -30,12 +30,16 @@ const MAX_TICKS_PER_CALL: u32 = 4;
 pub enum MusicWorld {
     /// No world is loaded: title, server list, connecting.
     Menu,
+    /// The credits roll.
+    Credits,
     /// In a world, in `dimension` (`0` overworld, `-1` Nether, `1` End).
     Playing {
         /// The dimension id.
         dimension: i8,
         /// The game mode of the local player.
         gamemode: GameMode,
+        /// A boss bar shows (`BossStatus.statusBarTime > 0`).
+        boss: bool,
     },
 }
 
@@ -47,8 +51,17 @@ impl MusicWorld {
     pub fn situation(self) -> MusicSituation {
         match self {
             Self::Menu => MusicSituation::Menu,
+            Self::Credits => MusicSituation::Credits,
             Self::Playing { dimension: -1, .. } => MusicSituation::Nether,
-            Self::Playing { dimension: 1, .. } => MusicSituation::End,
+            Self::Playing {
+                dimension: 1, boss, ..
+            } => {
+                if boss {
+                    MusicSituation::EndBoss
+                } else {
+                    MusicSituation::End
+                }
+            }
             Self::Playing {
                 gamemode: GameMode::Creative,
                 ..
@@ -146,6 +159,7 @@ mod tests {
     const GAME: MusicWorld = MusicWorld::Playing {
         dimension: 0,
         gamemode: GameMode::Survival,
+        boss: false,
     };
 
     /// Runs the driver for `ticks` ticks of 50 ms starting at `*clock`.
@@ -179,16 +193,32 @@ mod tests {
             MusicWorld::Playing {
                 dimension,
                 gamemode,
+                boss: false,
             }
             .situation()
         };
         assert_eq!(MusicWorld::Menu.situation(), MusicSituation::Menu);
+        assert_eq!(MusicWorld::Credits.situation(), MusicSituation::Credits);
         assert_eq!(in_world(0, GameMode::Survival), MusicSituation::Game);
         assert_eq!(in_world(0, GameMode::Adventure), MusicSituation::Game);
         assert_eq!(in_world(0, GameMode::Spectator), MusicSituation::Game);
         assert_eq!(in_world(0, GameMode::Creative), MusicSituation::Creative);
         assert_eq!(in_world(-1, GameMode::Creative), MusicSituation::Nether);
         assert_eq!(in_world(1, GameMode::Survival), MusicSituation::End);
+    }
+
+    #[test]
+    fn a_boss_bar_changes_the_music_of_the_end_only() {
+        let with_boss = |dimension| {
+            MusicWorld::Playing {
+                dimension,
+                gamemode: GameMode::Survival,
+                boss: true,
+            }
+            .situation()
+        };
+        assert_eq!(with_boss(1), MusicSituation::EndBoss);
+        assert_eq!(with_boss(0), MusicSituation::Game);
     }
 
     #[test]

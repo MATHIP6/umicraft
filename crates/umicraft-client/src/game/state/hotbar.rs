@@ -6,6 +6,8 @@
 use umicraft_game::hud::HotbarPopups;
 use umicraft_game::item_use::DropKind;
 
+use crate::input::PickKind;
+
 /// The selected hotbar slot and the presses the next tick takes.
 #[derive(Default)]
 pub(in crate::game) struct Hotbar {
@@ -22,8 +24,8 @@ pub(in crate::game) struct Hotbar {
     pub(in crate::game) key_presses: [u8; 9],
     /// The drop key presses since the last tick, oldest first.
     pub(in crate::game) drops: Vec<DropKind>,
-    /// The pick-block presses since the last tick.
-    pub(in crate::game) picks: u32,
+    /// The pick-block presses since the last tick, oldest first.
+    pub(in crate::game) picks: Vec<PickKind>,
     /// The bounce of the items the server just gave.
     pub(in crate::game) popups: HotbarPopups,
 }

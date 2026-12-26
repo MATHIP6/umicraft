@@ -181,6 +181,49 @@ fn the_respawn_button_sends_the_request_only_to_a_dead_player() {
     ));
 }
 
+/// Regression: the server takes a player who leaves the End out of the world
+/// and waits for a respawn request, which was never sent.
+#[test]
+fn leaving_the_end_shows_the_credits_and_then_asks_for_the_respawn() {
+    let mut game = game_on_floor_with(BlockState::AIR);
+    game.own_name = "Steve".to_string();
+    let mut queue = CommandQueue::default();
+    let (frames, received) = mpsc::sync_channel(64);
+    let (chunks, _chunk_received) = mpsc::sync_channel(8);
+    let credits = umicraft_protocol::packets::play::clientbound::ChangeGameState {
+        reason: 4,
+        value: 0.0,
+    };
+    handle_net(
+        &mut game,
+        PlayEvent::ChangeGameState(credits),
+        &mut queue,
+        &frames,
+    );
+    for _ in 0..3 {
+        tick(&mut game, &mut queue, &frames, &chunks, Instant::now());
+    }
+    let shown: Vec<String> = received
+        .try_iter()
+        .filter_map(|event| match event {
+            RenderEvent::Credits(player) => Some(player),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shown, ["Steve"], "asked for once");
+
+    queue.ordered.clear();
+    for _ in 0..2 {
+        handle_event(&mut game, GameEvent::Respawn, &mut queue, &frames);
+    }
+    let requests = queue
+        .ordered
+        .iter()
+        .filter(|command| matches!(command, ClientCommand::Respawn))
+        .count();
+    assert_eq!(requests, 1);
+}
+
 #[test]
 fn the_score_comes_from_the_local_player_metadata() {
     use umicraft_protocol::packets::play::clientbound::EntityMetadata;

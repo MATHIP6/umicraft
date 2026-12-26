@@ -77,6 +77,7 @@ impl App {
         // An owned handle: the steps below borrow `self` mutably.
         let atlas = Arc::clone(self.assets.ui_atlas.as_ref()?);
         let atlas = atlas.as_ref();
+        self.open_credits(atlas);
         let sheets = crate::resources::official::hud_sheets(self.assets.gui_atlas.as_ref());
         let screen = self.screen();
         // Without the GUI atlas the hotbar and the status rows are not drawn
@@ -139,6 +140,7 @@ impl App {
         if respawn_clicked {
             self.respawn();
         }
+        self.close_finished_credits();
         if let Some(done) = text_done {
             self.finish_text_screen(done);
         }
@@ -430,6 +432,11 @@ impl App {
                     &self.lang,
                 );
                 return done;
+            }
+            Screen::Credits => {
+                if let Some(credits) = self.credits.as_mut() {
+                    credits.show(&mut self.ui, atlas, Instant::now());
+                }
             }
             Screen::Title
             | Screen::Loading

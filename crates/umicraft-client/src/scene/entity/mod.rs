@@ -62,6 +62,7 @@ mod xp;
 use std::collections::HashMap;
 
 use glam::{Mat4, Vec3};
+use umicraft_game::chat::style::Color;
 use umicraft_game::entity::{EntityKind, EntityRenderSnapshot};
 use umicraft_model::entity::{BipedStyle, ModelVertex, TextureSlot};
 use umicraft_render::EntityVertex;
@@ -149,6 +150,8 @@ pub(super) struct Viewer {
     /// Whether the local player is a spectator, who sees invisible entities
     /// as ghosts.
     pub(super) spectator: bool,
+    /// Whether the players are outlined ("Highlight Players").
+    pub(super) outlines: bool,
     /// The pose of the players: 1.8, or 1.7 with the 1.7 Animations mod.
     pub(super) style: BipedStyle,
     /// Where the world is seen from, which the level of detail of the 3D
@@ -166,6 +169,8 @@ pub(crate) struct MeshedEntities {
     pub(crate) glint: HashMap<TextureSlot, Vec<EntityVertex>>,
     /// The invisible entities a spectator sees, drawn translucent.
     ghost: HashMap<TextureSlot, Vec<EntityVertex>>,
+    /// The silhouettes of the outlined players, in the colour of their team.
+    outlined: HashMap<TextureSlot, Vec<EntityVertex>>,
     /// The guardian beams, opaque and coloured by their tint.
     tinted: HashMap<TextureSlot, Vec<EntityVertex>>,
     /// The shadows under the entities.
@@ -188,6 +193,7 @@ pub(super) fn mesh_entities_with(
     let mut additive: HashMap<TextureSlot, Vec<EntityVertex>> = HashMap::new();
     let mut glint: HashMap<TextureSlot, Vec<EntityVertex>> = HashMap::new();
     let mut ghost: HashMap<TextureSlot, Vec<EntityVertex>> = HashMap::new();
+    let mut outlined: HashMap<TextureSlot, Vec<EntityVertex>> = HashMap::new();
     let mut tinted: HashMap<TextureSlot, Vec<EntityVertex>> = HashMap::new();
     let mut shadows: HashMap<TextureSlot, Vec<EntityVertex>> = HashMap::new();
 
@@ -212,7 +218,11 @@ pub(super) fn mesh_entities_with(
         let matrix = transform::model_matrix(ent);
         let xform = MatrixTransform::new(matrix);
         let light = entity_light(ent);
-        for layer in mobs::build_entity_layers_for(ent, skins, viewer) {
+        let layers = mobs::build_entity_layers_for(ent, skins, viewer);
+        if viewer.outlines && ent.kind == EntityKind::Player {
+            add_silhouette(&mut outlined, ent, &layers, viewer.camera);
+        }
+        for layer in layers {
             if let Some(glow) = layer.glow {
                 let word = glow.light_word();
                 let target = if glow.equal_depth {
@@ -270,8 +280,37 @@ pub(super) fn mesh_entities_with(
         additive,
         glint,
         ghost,
+        outlined,
         tinted,
         shadows,
+    }
+}
+
+/// Adds the body of a player, the first of its `layers`, in the colour of its
+/// team or white. What it wears and holds is left out
+/// (`RendererLivingEntity.doRender` with `renderOutlines`).
+fn add_silhouette(
+    outlined: &mut HashMap<TextureSlot, Vec<EntityVertex>>,
+    player: &EntityRenderSnapshot,
+    layers: &[mobs::EntityLayer],
+    camera: Option<Vec3>,
+) {
+    let Some(body) = layers.first() else {
+        return;
+    };
+    let [red, green, blue] = player.team_color.unwrap_or(Color::WHITE).rgb();
+    // The light word of a tint has the red in its low byte.
+    let tint = u32::from_le_bytes([red, green, blue, 0]);
+    let matrix = transform::model_matrix(player);
+    let xform = MatrixTransform::new(matrix);
+    let dest = outlined.entry(body.slot).or_default();
+    dest.extend(
+        body.vertices
+            .iter()
+            .map(|&vertex| xform.transform(vertex, tint)),
+    );
+    if let Some(voxels) = &body.voxels {
+        voxels.append(&matrix, camera, tint, dest);
     }
 }
 
@@ -377,6 +416,50 @@ impl MatrixTransform {
             uv: mv.uv,
             light,
         }
+    }
+}
+
+#[cfg(test)]
+mod outline_tests {
+    use umicraft_game::entity::EntityId;
+
+    use super::*;
+
+    fn outlined(player: &EntityRenderSnapshot, outlines: bool) -> Vec<EntityVertex> {
+        let viewer = Viewer {
+            spectator: true,
+            outlines,
+            ..Viewer::default()
+        };
+        let snapshots = std::slice::from_ref(player);
+        let skins = MemorySkins::new(None, &[255; 64 * 64 * 4]);
+        mesh_entities_with(
+            &mut HashMap::new(),
+            snapshots,
+            &skins,
+            Eye::default(),
+            viewer,
+            None,
+        )
+        .outlined
+        .into_values()
+        .flatten()
+        .collect()
+    }
+
+    #[test]
+    fn only_the_players_are_outlined_in_the_colour_of_their_team() {
+        let mut player = EntityRenderSnapshot::new(EntityId(1), EntityKind::Player, Vec3::ZERO);
+        assert!(outlined(&player, false).is_empty());
+        let white = outlined(&player, true);
+        assert!(!white.is_empty());
+        assert!(white.iter().all(|vertex| vertex.light == 0xFF_FFFF));
+        player.team_color = Color::from_code('6');
+        assert!(outlined(&player, true)
+            .iter()
+            .all(|vertex| vertex.light == 0x00_AAFF));
+        let pig = EntityRenderSnapshot::new(EntityId(2), EntityKind::Pig, Vec3::ZERO);
+        assert!(outlined(&pig, true).is_empty());
     }
 }
 
@@ -501,6 +584,7 @@ mod tests {
                 tied_to_hand: false,
                 local: false,
                 ghost_visible: false,
+                team_color: None,
                 flags: EntityFlags::new(0, 0x7F),
             },
             EntityRenderSnapshot {
@@ -549,6 +633,7 @@ mod tests {
                 tied_to_hand: false,
                 local: false,
                 ghost_visible: false,
+                team_color: None,
                 flags: EntityFlags::default(),
             },
             EntityRenderSnapshot {
@@ -597,6 +682,7 @@ mod tests {
                 tied_to_hand: false,
                 local: false,
                 ghost_visible: false,
+                team_color: None,
                 flags: EntityFlags::default(),
             },
             // A dropped item has no entity mesh: P3 draws it from its item model.
@@ -646,6 +732,7 @@ mod tests {
                 tied_to_hand: false,
                 local: false,
                 ghost_visible: false,
+                team_color: None,
                 flags: EntityFlags::default(),
             },
         ];

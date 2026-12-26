@@ -85,6 +85,44 @@ fn water_breathing_thins_and_lightens_the_water() {
 }
 
 #[test]
+fn respiration_clears_and_lightens_the_water() {
+    let water = |respiration, water_breathing| {
+        let context = FogContext {
+            medium: FogMedium::Water,
+            respiration,
+            water_breathing,
+            ..FogContext::DEFAULT
+        };
+        FogParams::new(BASE, &env(context))
+    };
+    let FogMode::Exp { density } = water(3, false).world else {
+        panic!("water is exponential");
+    };
+    assert!(near(density, 0.01));
+    assert!(near(water(3, false).color[0], 0.62));
+    // With Water Breathing the potion sets the density.
+    let both = water(3, true);
+    assert_eq!(both.world, FogMode::Exp { density: 0.01 });
+    assert!(near(both.color[0], 0.02 + 0.6 * 0.3 + 0.6));
+    // A level no vanilla helmet has never thickens the other way.
+    assert_eq!(water(200, false).world, FogMode::Exp { density: 0.0 });
+}
+
+#[test]
+fn a_boss_dims_the_fog_and_leaves_it_reddish() {
+    let fog = |boss_darkness| {
+        let context = FogContext {
+            boss_darkness,
+            ..FogContext::DEFAULT
+        };
+        FogParams::new(BASE, &env(context)).color
+    };
+    let (plain, half, full) = (fog(0.0), fog(0.5), fog(1.0));
+    assert!(near(full[0], plain[0] * 0.7) && near(full[2], plain[2] * 0.6));
+    assert!(near(half[1], plain[1] * 0.8));
+}
+
+#[test]
 fn lava_is_dense_and_orange() {
     let lava = env(FogContext {
         medium: FogMedium::Lava,

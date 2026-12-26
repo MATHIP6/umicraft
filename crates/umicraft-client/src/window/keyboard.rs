@@ -12,6 +12,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use super::debug_chords::DebugChord;
 use super::App;
 use crate::input::ui::shortcut_code;
+use crate::input::PickKind;
 use crate::options::{Action, Binding};
 use crate::screens::Screen;
 
@@ -98,6 +99,7 @@ impl App {
             | Screen::Accounts
             | Screen::Connecting
             | Screen::Disconnected
+            | Screen::Credits
             | Screen::Stats
             | Screen::Achievements => {
                 self.handle_menu_screen_key(&event);
@@ -142,13 +144,28 @@ impl App {
     /// What the drop key drops: the whole stack with Ctrl held
     /// (MCP Minecraft.runTick line 2084, GuiScreen.isCtrlKeyDown).
     pub(super) fn drop_kind(&self) -> DropKind {
-        if self.input.keys.contains(&KeyCode::ControlLeft)
-            || self.input.keys.contains(&KeyCode::ControlRight)
-        {
+        if self.ctrl_down() {
             DropKind::Stack
         } else {
             DropKind::One
         }
+    }
+
+    /// What the pick block button copies: the block entity too with Ctrl held
+    /// (MCP `Minecraft.middleClickMouse`).
+    pub(super) fn pick_kind(&self) -> PickKind {
+        if self.ctrl_down() {
+            PickKind::WithBlockEntity
+        } else {
+            PickKind::Item
+        }
+    }
+
+    /// MCP `GuiScreen.isCtrlKeyDown`.
+    fn ctrl_down(&self) -> bool {
+        [KeyCode::ControlLeft, KeyCode::ControlRight]
+            .iter()
+            .any(|key| self.input.keys.contains(key))
     }
 
     /// Handles a key press while the game menu is open.

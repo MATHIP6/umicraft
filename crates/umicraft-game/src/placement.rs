@@ -23,10 +23,18 @@
 //!
 //! [`can_place_on_side`] is the check `onPlayerRightClick` makes before
 //! sending anything (`ItemBlock.canPlaceBlockOnSide`); [`predict`] is the
-//! placement itself. A block item this module does not model
-//! ([`Rule::Unmodelled`]: flowers, rails, buttons, redstone...) is checked
-//! with the default rules and never predicted: its block comes with the
-//! server's `Block Change`, as before.
+//! placement itself. [`use_on_block`] is `ItemStack.onItemUse` for every item,
+//! the ones that are no block item included (doors, seeds, redstone...).
+
+//! [`use_in_air`] is `Item.onItemRightClick` for the items that set or remove
+//! a block that way (buckets, lily pads).
+
+mod in_air;
+mod on_use;
+mod support;
+
+pub use in_air::{use_in_air, AirUse};
+pub use on_use::{use_on_block, Used};
 
 use glam::DVec3;
 use umicraft_protocol::packets::play::facing::Facing;
@@ -36,6 +44,7 @@ use umicraft_world::{BlockPos, BlockState};
 use crate::interaction::{face_offset, wire_face};
 use crate::raycast::RayHit;
 use crate::shapes::{is_normal_cube, is_stairs, shape_of, Aabb, BlockSource};
+use support::{can_place_at, torch_holds};
 
 /// The player who places the block (the `placer` of `Block.onBlockPlaced`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -99,8 +108,22 @@ pub struct PlaceClick<'a, W: BlockSource + ?Sized> {
     pub placer: Option<&'a Placer<'a>>,
 }
 
+/// What using an item does to the held stack. The caller leaves the stack
+/// alone in creative, where the reference restores it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HeldChange {
+    /// Nothing, or something only the server knows.
+    #[default]
+    Keep,
+    /// One item less.
+    Shrink,
+    /// Another item, by id, takes the place of the stack.
+    Replace(i16),
+}
+
 /// The blocks a predicted placement sets: the placed one, and the chest
-/// beside it that turns to pair with it.
+/// beside it that turns to pair with it or the other half of a door or a tall
+/// plant.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Placement {
     changes: [Option<(BlockPos, BlockState)>; 2],
@@ -110,6 +133,13 @@ impl Placement {
     fn one(pos: BlockPos, state: BlockState) -> Self {
         Self {
             changes: [Some((pos, state)), None],
+        }
+    }
+
+    /// Two blocks set together, the clicked cell last.
+    fn two(other: (BlockPos, BlockState), placed: (BlockPos, BlockState)) -> Self {
+        Self {
+            changes: [Some(other), Some(placed)],
         }
     }
 
@@ -174,7 +204,46 @@ pub enum Rule {
     Ladder,
     /// A chest: faces the player and pairs with a chest beside it.
     Chest,
-    /// A block item whose rules are not modelled: checked with the default
+    /// A plant on grass, dirt or farmland (`BlockBush`), up to the given
+    /// highest variant.
+    Plant(u8),
+    /// A dead bush: on sand, clay or dirt.
+    DeadBush,
+    /// A mushroom: on mycelium, podzol, or any full block in dim light.
+    Mushroom,
+    /// A two-block plant, whose upper half is placed with it.
+    DoublePlant,
+    /// A lily pad, which an ordinary click only places from the side of a
+    /// block next to still water; see [`lily_pad`].
+    LilyPad,
+    /// A cactus.
+    Cactus,
+    /// Sugar cane, placed by its item.
+    SugarCane,
+    /// A vine on the clicked wall.
+    Vine,
+    /// Snow layers, which pile up.
+    SnowLayer,
+    /// A rail. It lies north to south until the server bends it: the
+    /// client skips `BlockRailBase.onBlockAdded`.
+    Rail,
+    /// A pressure plate: on a solid top or a fence.
+    PressurePlate,
+    /// A button on the clicked side.
+    Button,
+    /// A lever on the clicked side, along the player's view on a floor or
+    /// a ceiling.
+    Lever,
+    /// A tripwire hook on the clicked wall. The server joins it to the hook at
+    /// the other end of the line.
+    TripwireHook,
+    /// A repeater or a comparator: faces the player.
+    Diode,
+    /// A cake: on a solid block.
+    Cake,
+    /// A flower pot: on a solid top.
+    FlowerPot,
+    /// A block id that has no block item in the reference: checked with the default
     /// rules, never predicted.
     Unmodelled,
 }
@@ -207,7 +276,7 @@ pub fn rule_of(item_id: i16) -> Option<Rule> {
         126 => Rule::Slab(125, 6),
         182 => Rule::Slab(181, 1),
         86 | 91 => Rule::Pumpkin,
-        61 | 130 => Rule::FacesPlayer,
+        61 | 62 | 130 => Rule::FacesPlayer,
         120 => Rule::PortalFrame,
         23 | 29 | 33 | 158 => Rule::FacesEntity,
         154 => Rule::Hopper,
@@ -216,6 +285,22 @@ pub fn rule_of(item_id: i16) -> Option<Rule> {
         107 | 183..=187 => Rule::FenceGate,
         96 | 167 => Rule::Trapdoor,
         171 => Rule::Carpet,
+        6 => Rule::Plant(5),
+        31 => Rule::Plant(2),
+        37 => Rule::Plant(0),
+        38 => Rule::Plant(8),
+        32 => Rule::DeadBush,
+        39 | 40 => Rule::Mushroom,
+        175 => Rule::DoublePlant,
+        111 => Rule::LilyPad,
+        81 => Rule::Cactus,
+        106 => Rule::Vine,
+        SNOW_LAYER => Rule::SnowLayer,
+        27 | 28 | 66 | 157 => Rule::Rail,
+        70 | 72 | 147 | 148 => Rule::PressurePlate,
+        77 | 143 => Rule::Button,
+        69 => Rule::Lever,
+        131 => Rule::TripwireHook,
         50 | 76 => Rule::Torch,
         65 => Rule::Ladder,
         54 | 146 => Rule::Chest,
@@ -233,6 +318,7 @@ pub fn rule_of(item_id: i16) -> Option<Rule> {
         | 45..=49
         | 52
         | 56..=58
+        | 60
         | 73
         | 79
         | 80
@@ -262,8 +348,6 @@ pub fn rule_of(item_id: i16) -> Option<Rule> {
         | 169
         | 172..=174
         | 188..=192 => Rule::Plain,
-        // Saplings, flowers, mushrooms, cactus, snow layers, lily pads, vines,
-        // rails, plates, buttons, levers, tripwire hooks, double plants...
         _ => Rule::Unmodelled,
     };
     Some(rule)
@@ -297,7 +381,7 @@ pub fn can_place_on_side<W: BlockSource + ?Sized>(click: &PlaceClick<'_, W>) -> 
     } else {
         (offset(clicked, face), face)
     };
-    can_block_be_placed(click, rule, pos, side)
+    can_block_be_placed(click, item_block(click.item), rule, pos, side)
 }
 
 /// The blocks `ItemBlock.onItemUse` (or `ItemSlab.onItemUse`) sets on the
@@ -309,28 +393,67 @@ pub fn predict<W: BlockSource + ?Sized>(click: &PlaceClick<'_, W>) -> Option<Pla
     if rule == Rule::Unmodelled || click.item.stack_size <= 0 {
         return None;
     }
-    let face = wire_face(click.hit.face);
     if let Rule::Slab(double, variants) = rule {
         if let Some(merged) = merge_slab(click, double, slab_variant(click.item.damage, variants)) {
             return merged;
         }
     }
-    let pos = target(click.world, click.hit);
-    // `World.setBlockState` refuses the cells outside the world, and
-    // `onItemUse` a solid block in the top layer.
-    if !(0..256).contains(&pos.y) || (pos.y == 255 && is_solid_rule(rule)) {
-        return None;
+    if rule == Rule::SnowLayer {
+        return place_snow(click);
     }
-    if !can_block_be_placed(click, rule, pos, face) {
+    place_in(
+        click,
+        item_block(click.item),
+        rule,
+        target(click.world, click.hit),
+    )
+}
+
+/// `World.canBlockBePlaced`, `Block.onBlockPlaced` and `onBlockPlacedBy` for
+/// `block`, placed by `rule` in the cell `pos`.
+fn place_in<W: BlockSource + ?Sized>(
+    click: &PlaceClick<'_, W>,
+    block: u16,
+    rule: Rule,
+    pos: BlockPos,
+) -> Option<Placement> {
+    let face = wire_face(click.hit.face);
+    // `World.setBlockState` refuses the cells outside the world.
+    if !(0..256).contains(&pos.y) || !can_block_be_placed(click, block, rule, pos, face) {
         return None;
     }
     let cursor = hit_cursor(click.hit);
     let placer = click.placer;
     let facing = placer.map_or(Facing::South, Placer::horizontal_facing);
-    let block = item_block(click.item);
     let damage = click.item.damage;
     let metadata = match rule {
-        Rule::Plain | Rule::Unmodelled => 0,
+        Rule::Plain
+        | Rule::Unmodelled
+        | Rule::DeadBush
+        | Rule::Mushroom
+        | Rule::LilyPad
+        | Rule::Cactus
+        | Rule::SugarCane
+        | Rule::Rail
+        | Rule::PressurePlate
+        | Rule::Cake
+        | Rule::FlowerPot => 0,
+        Rule::Plant(highest) => subtype(damage, highest),
+        Rule::DoublePlant => {
+            return Some(Placement::two(
+                (
+                    offset(pos, Facing::Up),
+                    BlockState::new(block, UPPER_DOUBLE_PLANT),
+                ),
+                (pos, BlockState::new(block, subtype(damage, 5))),
+            ));
+        }
+        Rule::SnowLayer => (damage & 7) as u8,
+        Rule::Vine => vine_metadata(face),
+        Rule::Button => button_metadata(face),
+        Rule::Lever => lever_metadata(face, facing),
+        Rule::TripwireHook => horizontal_index(face),
+        Rule::Diode => horizontal_index(opposite(facing)),
         Rule::Subtype(highest) => subtype(damage, highest),
         Rule::Carpet => subtype(damage, 15),
         Rule::Leaves(variants) => {
@@ -481,15 +604,44 @@ fn merge_slab<W: BlockSource + ?Sized>(
     )))
 }
 
-/// `World.canBlockBePlaced` for the block of `rule` at `pos`, clicked on
+/// `ItemSnow.onItemUse`: one more layer on the clicked pile (or on the pile
+/// next to the clicked face), else a new layer.
+fn place_snow<W: BlockSource + ?Sized>(click: &PlaceClick<'_, W>) -> Option<Placement> {
+    let (face, clicked) = (wire_face(click.hit.face), click.hit.block);
+    let on_pile = face == Facing::Up && block_at(click.world, clicked).id() == SNOW_LAYER;
+    let pos = if on_pile || is_replaceable(click.world, clicked) {
+        clicked
+    } else {
+        offset(clicked, face)
+    };
+    let state = block_at(click.world, pos);
+    let layers = state.metadata() & 7;
+    if state.id() == SNOW_LAYER && layers < 7 {
+        // The collision box is one layer lower than the pile looks.
+        let height = f64::from(layers + 1) * 0.125;
+        let pile = world_box(Aabb::new(DVec3::ZERO, DVec3::new(1.0, height, 1.0)), pos);
+        if !click.placer.is_some_and(|placer| placer.obstructs(&pile)) {
+            return Some(Placement::one(pos, BlockState::new(SNOW_LAYER, layers + 1)));
+        }
+    }
+    // `super.onItemUse` starts again from this cell.
+    let pos = if is_replaceable(click.world, pos) {
+        pos
+    } else {
+        offset(pos, face)
+    };
+    place_in(click, SNOW_LAYER, Rule::SnowLayer, pos)
+}
+
+/// `World.canBlockBePlaced` for `block` of `rule` at `pos`, clicked on
 /// `side`.
 fn can_block_be_placed<W: BlockSource + ?Sized>(
     click: &PlaceClick<'_, W>,
+    block: u16,
     rule: Rule,
     pos: BlockPos,
     side: Facing,
 ) -> bool {
-    let block = item_block(click.item);
     if let (Some(placer), Some(area)) = (click.placer, default_box(click.world, block, pos)) {
         if placer.obstructs(&area) {
             return false;
@@ -547,129 +699,6 @@ fn has_replaceable_material(state: BlockState) -> bool {
     matches!(state.id(), 0 | 8..=11 | 31 | 32 | 51 | 78 | 106 | 175)
 }
 
-/// Whether the rule's block is solid (`Material.isSolid`): all but the
-/// torches, ladders and carpets of the modelled ones.
-fn is_solid_rule(rule: Rule) -> bool {
-    !matches!(rule, Rule::Torch | Rule::Ladder | Rule::Carpet)
-}
-
-/// `Material.isSolid` of a block: false for air, liquids, fire, portals and
-/// the `MaterialLogic` blocks (plants, vines, circuits, carpet, snow layer).
-fn is_solid(state: BlockState) -> bool {
-    !matches!(
-        state.id(),
-        0 | 6
-            | 8..=11
-            | 27
-            | 28
-            | 31
-            | 32
-            | 37..=40
-            | 50
-            | 51
-            | 55
-            | 59
-            | 65
-            | 66
-            | 69
-            | 75..=78
-            | 83
-            | 90
-            | 93
-            | 94
-            | 104..=106
-            | 111
-            | 115
-            | 119
-            | 127
-            | 131
-            | 132
-            | 140..=144
-            | 149
-            | 150
-            | 157
-            | 171
-            | 175
-    )
-}
-
-/// The block's `canReplace` (`canPlaceBlockOnSide`, by default
-/// `canPlaceBlockAt`) on top of the replaceable material.
-fn can_place_at<W: BlockSource + ?Sized>(
-    world: &W,
-    rule: Rule,
-    block: u16,
-    pos: BlockPos,
-    side: Facing,
-) -> bool {
-    let below = BlockPos::new(pos.x, pos.y - 1, pos.z);
-    match rule {
-        // `BlockPumpkin.canPlaceBlockAt`.
-        Rule::Pumpkin => has_solid_top(block_at(world, below)),
-        // `BlockFenceGate.canPlaceBlockAt`.
-        Rule::FenceGate => is_solid(block_at(world, below)),
-        // `BlockTrapDoor.canPlaceBlockOnSide`.
-        Rule::Trapdoor => {
-            is_horizontal(side) && holds_trapdoor(block_at(world, offset(pos, opposite(side))))
-        }
-        // `BlockCarpet.canBlockStay`.
-        Rule::Carpet => !block_at(world, below).is_air(),
-        // `BlockTorch.canPlaceBlockAt`: any of up, north, south, west, east.
-        Rule::Torch => [
-            Facing::Up,
-            Facing::North,
-            Facing::South,
-            Facing::West,
-            Facing::East,
-        ]
-        .into_iter()
-        .any(|facing| torch_holds(world, pos, facing)),
-        // `BlockLadder.canPlaceBlockAt`: a normal cube west, east, north or south.
-        Rule::Ladder => [Facing::West, Facing::East, Facing::North, Facing::South]
-            .into_iter()
-            .any(|facing| is_normal_cube(block_at(world, offset(pos, facing)))),
-        Rule::Chest => chest_fits(world, block, pos),
-        _ => true,
-    }
-}
-
-/// `World.doesBlockHaveSolidTopSurface`: an opaque full cube, a top stair or
-/// slab, a hopper, or a snow layer of seven layers.
-fn has_solid_top(state: BlockState) -> bool {
-    let meta = state.metadata();
-    match state.id() {
-        id if is_stairs(id) => meta & 4 != 0,
-        44 | 126 | 182 => meta & 8 != 0,
-        154 => true,
-        SNOW_LAYER => meta & 7 == 6,
-        // An opaque full cube: the normal cubes and the redstone block.
-        152 => true,
-        _ => is_normal_cube(state),
-    }
-}
-
-/// `BlockTrapDoor.isValidSupportBlock`: an opaque full cube, glowstone, a
-/// slab or a stair.
-fn holds_trapdoor(state: BlockState) -> bool {
-    let id = state.id();
-    is_normal_cube(state)
-        || matches!(id, 89 | 152 | 43 | 44 | 125 | 126 | 181 | 182)
-        || is_stairs(id)
-}
-
-/// `BlockTorch.canPlaceAt`: a torch facing `facing` hangs on a normal cube
-/// behind it, or stands on a block it can stand on.
-fn torch_holds<W: BlockSource + ?Sized>(world: &W, pos: BlockPos, facing: Facing) -> bool {
-    let support = block_at(world, offset(pos, opposite(facing)));
-    (is_horizontal(facing) && is_normal_cube(support))
-        || (facing == Facing::Up && torch_stands_on(support))
-}
-
-/// `BlockTorch.canPlaceOn`: a solid top, a fence, glass, a wall or stained glass.
-fn torch_stands_on(state: BlockState) -> bool {
-    has_solid_top(state) || matches!(state.id(), 20 | 85 | 95 | 113 | 139 | 188..=192)
-}
-
 /// `BlockTorch.onBlockPlaced`: the clicked side when it holds, else the
 /// first wall (north, east, south, west), else upright.
 fn torch_facing<W: BlockSource + ?Sized>(world: &W, pos: BlockPos, side: Facing) -> Facing {
@@ -693,6 +722,41 @@ fn torch_metadata(facing: Facing) -> u8 {
     }
 }
 
+/// The metadata of the upper half of a double plant: the half bit and the
+/// default facing, north (`BlockDoublePlant.getMetaFromState`).
+const UPPER_DOUBLE_PLANT: u8 = 8 | 2;
+
+/// `BlockVine.onBlockPlaced`: attached to the wall behind the clicked side, no
+/// wall at all under a block.
+fn vine_metadata(side: Facing) -> u8 {
+    if is_horizontal(side) {
+        1 << horizontal_index(opposite(side))
+    } else {
+        0
+    }
+}
+
+/// `BlockButton.getMetaFromState`, the button facing out of `side`.
+fn button_metadata(side: Facing) -> u8 {
+    match side {
+        Facing::Down => 0,
+        other => torch_metadata(other),
+    }
+}
+
+/// `BlockLever.EnumOrientation.forFacings`: a lever on a floor or a ceiling lies
+/// along the player's view.
+fn lever_metadata(side: Facing, player: Facing) -> u8 {
+    let along_x = matches!(player, Facing::West | Facing::East);
+    match (side, along_x) {
+        (Facing::Up, true) => 6,
+        (Facing::Up, false) => 5,
+        (Facing::Down, true) => 0,
+        (Facing::Down, false) => 7,
+        (wall, _) => torch_metadata(wall),
+    }
+}
+
 /// `BlockLadder.onBlockPlaced`: the clicked wall when it holds, else the
 /// first one that does (north, east, south, west), else north.
 fn ladder_facing<W: BlockSource + ?Sized>(world: &W, pos: BlockPos, side: Facing) -> Facing {
@@ -704,25 +768,6 @@ fn ladder_facing<W: BlockSource + ?Sized>(world: &W, pos: BlockPos, side: Facing
         .into_iter()
         .find(|facing| holds(*facing))
         .unwrap_or(Facing::North)
-}
-
-/// `BlockChest.canPlaceBlockAt`: at most one chest beside the cell, and that
-/// chest not already double.
-fn chest_fits<W: BlockSource + ?Sized>(world: &W, block: u16, pos: BlockPos) -> bool {
-    let mut beside = 0;
-    for facing in [Facing::West, Facing::East, Facing::North, Facing::South] {
-        let next = offset(pos, facing);
-        if block_at(world, next).id() == block {
-            let double = HORIZONTALS
-                .into_iter()
-                .any(|side| block_at(world, offset(next, side)).id() == block);
-            if double {
-                return false;
-            }
-            beside += 1;
-        }
-    }
-    beside <= 1
 }
 
 /// `BlockChest.onBlockPlaced` then `onBlockPlacedBy`: the chest faces the

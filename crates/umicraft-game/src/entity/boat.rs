@@ -125,9 +125,9 @@ impl BoatMotion {
     /// `position`, `yaw` and `on_ground`. `rider` is `None` once the local
     /// player left it.
     ///
-    /// Left out: the splash particles, the snow and lily pads the boat
-    /// breaks (the server breaks them too and sends the change), the bounce
-    /// on slime and beds, and cobwebs. The turn uses the exact `atan2`
+    /// Left out: the snow and lily pads the boat breaks (the server breaks
+    /// them too and sends the change), the bounce on slime and beds, and
+    /// cobwebs. The splash particles come from `ParticleEngine::spawn_mob_tick`. The turn uses the exact `atan2`
     /// where the reference uses its table (`MathHelper.func_181159_b`).
     pub fn drive<S: BlockSource + ?Sized>(
         &mut self,

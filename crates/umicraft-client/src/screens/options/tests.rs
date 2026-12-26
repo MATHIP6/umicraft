@@ -111,11 +111,9 @@ fn done_on_the_hub_closes_and_done_on_a_page_goes_back() {
 fn a_hub_button_without_a_backend_does_nothing() {
     let mut screen = OptionsScreen::new();
     let mut options = Options::default();
-    for id in ["shaders", "stream"] {
-        let outcome = click_widget(&mut screen, &mut options, id);
-        assert_eq!(screen.page(), Page::Main, "{id}");
-        assert_eq!(outcome, Outcome::default(), "{id}");
-    }
+    let outcome = click_widget(&mut screen, &mut options, "stream");
+    assert_eq!(screen.page(), Page::Main);
+    assert_eq!(outcome, Outcome::default());
 }
 
 #[test]
@@ -195,7 +193,7 @@ fn the_controls_page_rebinds_a_key_and_resets_it() {
     frame(
         &mut screen,
         &mut options,
-        vec![InputEvent::Wheel { delta: 44.0 }],
+        vec![InputEvent::Wheel { delta: 48.0 }],
     );
     click_widget(&mut screen, &mut options, "key:jump");
     assert_eq!(screen.capturing(), Some(Action::Jump));
@@ -213,7 +211,7 @@ fn a_mouse_button_can_be_captured_and_a_reserved_key_cannot() {
     frame(
         &mut screen,
         &mut options,
-        vec![InputEvent::Wheel { delta: 44.0 }],
+        vec![InputEvent::Wheel { delta: 48.0 }],
     );
     click_widget(&mut screen, &mut options, "key:jump");
     assert!(!screen.capture(&mut options, Binding::Key(KeyCode::Escape)));
@@ -800,4 +798,13 @@ fn a_tiny_window_draws_every_page_without_panicking() {
         );
         ui.end_frame();
     }
+}
+
+#[test]
+fn super_secret_settings_asks_for_the_next_effect_and_stays_on_the_page() {
+    let mut options = Options::default();
+    let mut screen = OptionsScreen::new();
+    let outcome = click_widget(&mut screen, &mut options, "shaders");
+    assert!(outcome.next_post_effect && !outcome.changed && !outcome.done);
+    assert!(click_widget(&mut screen, &mut options, "shaders").next_post_effect);
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! What the tile entities drawn with the additive entity pipeline share (the
+//! What the tile entities drawn with the unlit entity pipelines share (the
 //! beacon beam, the end portal).
 //!
 //! The additive pass (`entity.wgsl`, `fs_additive`) adds `texture * tint` to the
@@ -26,9 +26,31 @@ pub(super) fn vertex(position: [f32; 3], uv: [f32; 2], tint: u32) -> EntityVerte
     }
 }
 
+/// The two triangles of the quad `[a, b, c, d]`: the entity pipelines draw
+/// triangle lists.
+pub(super) fn quad([a, b, c, d]: [EntityVertex; 4]) -> [EntityVertex; 6] {
+    [a, b, c, a, c, d]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quad_is_two_triangles_that_cover_it() {
+        // Regression: the beacon beam and the end portal gave four vertices a
+        // face to a pipeline that draws triangles.
+        let corners = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+        let vertices = quad(corners.map(|[x, z]| vertex([x, 0.0, z], [x, z], 0)));
+        let area: f32 = vertices
+            .chunks(3)
+            .map(|triangle| {
+                let [a, b, c] = [0, 1, 2].map(|at| glam::Vec3::from(triangle[at].position));
+                (b - a).cross(c - a).y / 2.0
+            })
+            .sum();
+        assert_eq!(area, 1.0);
+    }
 
     #[test]
     fn the_tint_packs_red_green_blue_and_clamps() {

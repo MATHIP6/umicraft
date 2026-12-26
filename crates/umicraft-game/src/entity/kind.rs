@@ -304,6 +304,49 @@ impl EntityKind {
         }
     }
 
+    /// The 1.8 mob type id of a mob, the inverse of [`Self::from_mob_type`]
+    /// (MCP `EntityList.getEntityID`); `None` for the objects and players. A
+    /// zombie villager is a zombie there.
+    #[must_use]
+    pub const fn mob_type(self) -> Option<u8> {
+        Some(match self {
+            Self::ArmorStand => 30,
+            Self::Creeper => 50,
+            Self::Skeleton => 51,
+            Self::Spider => 52,
+            Self::Giant => 53,
+            Self::Zombie | Self::ZombieVillager => 54,
+            Self::Slime => 55,
+            Self::Ghast => 56,
+            Self::ZombiePigman => 57,
+            Self::Enderman => 58,
+            Self::CaveSpider => 59,
+            Self::Silverfish => 60,
+            Self::Blaze => 61,
+            Self::MagmaCube => 62,
+            Self::Dragon => 63,
+            Self::Wither => 64,
+            Self::Bat => 65,
+            Self::Witch => 66,
+            Self::Endermite => 67,
+            Self::Guardian => 68,
+            Self::Pig => 90,
+            Self::Sheep => 91,
+            Self::Cow => 92,
+            Self::Chicken => 93,
+            Self::Squid => 94,
+            Self::Wolf => 95,
+            Self::Mooshroom => 96,
+            Self::Snowman => 97,
+            Self::Ocelot => 98,
+            Self::IronGolem => 99,
+            Self::Horse => 100,
+            Self::Rabbit => 101,
+            Self::Villager => 120,
+            _ => return None,
+        })
+    }
+
     /// Maps a 1.8 object type id to an [`EntityKind`].
     #[must_use]
     pub const fn from_object_type(id: u8) -> Self {

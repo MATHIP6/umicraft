@@ -15,7 +15,7 @@ use crate::resources::ui_font::UnicodePages;
 
 /// Which glyph grid the UI is currently drawn with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum FontChoice {
+pub enum FontGrid {
     /// The font of [`crate::resources::ui_font::load`].
     #[default]
     Game,
@@ -23,7 +23,17 @@ pub enum FontChoice {
     Hd(u32),
 }
 
-impl FontChoice {
+/// The font the UI is drawn with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FontChoice {
+    /// The glyph grid.
+    pub grid: FontGrid,
+    /// Every character comes from the Unicode pages of the jar instead
+    /// (`FontRenderer.unicodeFlag`).
+    pub unicode: bool,
+}
+
+impl FontGrid {
     /// The choice for a theme's font skin at `gui_scale`.
     #[must_use]
     pub fn for_skin(skin: FontSkin, gui_scale: u32) -> Self {
@@ -66,12 +76,12 @@ mod tests {
 
     #[test]
     fn the_game_skin_never_picks_the_hd_font() {
-        assert_eq!(FontChoice::for_skin(FontSkin::Game, 4), FontChoice::Game);
+        assert_eq!(FontGrid::for_skin(FontSkin::Game, 4), FontGrid::Game);
     }
 
     #[test]
     fn the_hd_skin_picks_the_cell_of_the_scale() {
-        assert_eq!(FontChoice::for_skin(FontSkin::Hd, 3), FontChoice::Hd(24));
+        assert_eq!(FontGrid::for_skin(FontSkin::Hd, 3), FontGrid::Hd(24));
     }
 
     #[test]

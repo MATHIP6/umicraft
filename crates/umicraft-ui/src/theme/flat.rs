@@ -152,7 +152,8 @@ impl FlatSkin {
         ui.push_clip(rect);
         if self.text_shadow {
             let shadow = [color[0] * 0.25, color[1] * 0.25, color[2] * 0.25, color[3]];
-            let offset = [position[0] + scale, position[1] + scale];
+            let shift = atlas.shadow_offset() * scale;
+            let offset = [position[0] + shift, position[1] + shift];
             ui.draw().text(offset, text, TextStyle::new(scale, shadow));
         }
         ui.draw().text(position, text, TextStyle::new(scale, color));

@@ -132,11 +132,14 @@ impl App {
         let in_world = self.session.is_some()
             && !matches!(self.screen, Screen::Connecting | Screen::Disconnected);
         let world = match self.world.as_ref() {
+            Some(_) if self.screen == Screen::Credits => MusicWorld::Credits,
             Some(world) if in_world => {
                 let (dimension, gamemode) = world.music_world();
+                let boss = world.hud().boss.is_some();
                 MusicWorld::Playing {
                     dimension,
                     gamemode,
+                    boss,
                 }
             }
             _ => MusicWorld::Menu,
@@ -255,6 +258,7 @@ impl App {
         self.advance_menus(Duration::from_secs_f32(elapsed));
         self.publish_input();
         self.sync_world(now);
+        self.sync_post_effect();
         let mut environment = self
             .world
             .as_ref()
@@ -550,6 +554,7 @@ impl App {
                     .map(u128::from_be_bytes),
             );
             entity_textures.set_cull_view(self.camera.relative_eye(), self.camera.forward());
+            entity_textures.set_player_outlines(self.post_effect.outlines);
             entity_textures.set_viewer_spectator(
                 umicraft_game::gamemode::GameMode::from_wire(world.status().gamemode)
                     == umicraft_game::gamemode::GameMode::Spectator,

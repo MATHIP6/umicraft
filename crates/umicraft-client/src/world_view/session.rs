@@ -115,6 +115,11 @@ impl WorldView {
         self.text_request.take()
     }
 
+    /// Takes the request for the credits, if any: the name of the player.
+    pub fn take_credits_request(&mut self) -> Option<String> {
+        self.credits_request.take()
+    }
+
     /// Takes the resource pack offers received since the last call.
     pub fn take_pack_requests(&mut self) -> Vec<ServerPackRequest> {
         std::mem::take(&mut self.pack_requests)

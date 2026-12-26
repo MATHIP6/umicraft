@@ -9,7 +9,7 @@ use super::effect_list::shifted_gui_left;
 use super::interaction::Hotspot;
 #[cfg(test)]
 use super::interaction::ScreenState;
-use super::scale::{gui_scale, gui_scale_option, ScaledResolution};
+use super::scale::{gui_scale, ScaledResolution};
 use super::{ScreenKind, ScreenSpec};
 
 /// Item area edge, in unscaled pixels.
@@ -47,11 +47,7 @@ impl ScreenLayout {
     /// player has an effect (see [`shifted_gui_left`]); the top stays centred.
     #[must_use]
     pub fn beside_effects(viewport: Rect, kind: ScreenKind) -> Self {
-        let scaled = ScaledResolution::new(
-            viewport.width as u32,
-            viewport.height as u32,
-            gui_scale_option(),
-        );
+        let scaled = ScaledResolution::current(viewport.width as u32, viewport.height as u32);
         let x_size = i32::try_from(kind.spec().size.0).unwrap_or(i32::MAX);
         let scaled_width = i32::try_from(scaled.scaled_width).unwrap_or(i32::MAX);
         let left = shifted_gui_left(scaled_width, x_size);

@@ -19,11 +19,14 @@ use super::space::ClickSpace;
 use super::stack::{from_wire, same_item, to_wire};
 use super::transactions::{Confirmation, Snapshot, Transactions};
 use super::view::{ContainerView, HorseWindow, WindowView};
+use crate::digging::enchantment_level;
 
 /// The armour slot of a horse window (`ContainerHorseInventory`, slot 1).
 const HORSE_ARMOR_SLOT: usize = 1;
 /// The first armour slot of the player window.
 const HELMET_SLOT: usize = 5;
+/// `Enchantment.respiration.effectId`.
+const RESPIRATION: i16 = 5;
 /// The last armour slot of the player window.
 const BOOTS_SLOT: usize = 8;
 
@@ -567,10 +570,35 @@ impl WindowManager {
             .set_slot(index, super::stack::normalize(rest));
     }
 
+    /// Puts one item of `item_id` in the selected hotbar slot, in place of what
+    /// it holds (MCP `PlayerControllerMP.sendUseItem` stores the stack
+    /// `onItemRightClick` returns, such as an emptied bucket).
+    pub fn replace_selected(&mut self, item_id: i16) {
+        let index = HOTBAR_START + usize::from(self.selected_slot);
+        let stack = ItemStack {
+            item_id,
+            stack_size: 1,
+            damage: 0,
+            nbt: None,
+        };
+        self.inventory.set_slot(index, Some(stack));
+    }
+
     /// The helmet in the armour slot (slot 5 of the player window).
     #[must_use]
     pub fn helmet(&self) -> Option<&ItemStack> {
         self.inventory.slot(HELMET_SLOT)
+    }
+
+    /// The level of Respiration worn, the highest of the armour slots (MCP
+    /// `EnchantmentHelper.getRespiration`).
+    #[must_use]
+    pub fn respiration(&self) -> u8 {
+        (HELMET_SLOT..=BOOTS_SLOT)
+            .filter_map(|slot| self.inventory.slot(slot)?.nbt.as_deref())
+            .map(|nbt| enchantment_level(nbt, RESPIRATION))
+            .max()
+            .map_or(0, |level| u8::try_from(level).unwrap_or(u8::MAX))
     }
 
     /// The boots in the armour slot (slot 8 of the player window).
@@ -680,6 +708,32 @@ mod tests {
         assert_eq!(wm.selected_item(), None);
         wm.shrink_selected();
         assert_eq!(wm.selected_item(), None);
+    }
+
+    #[test]
+    fn respiration_is_the_highest_level_worn() {
+        let respiration = |level: u8| {
+            let mut nbt = vec![10, 0, 0, 9, 0, 4];
+            nbt.extend(b"ench");
+            nbt.extend([10, 0, 0, 0, 1, 2, 0, 2]);
+            nbt.extend(b"id");
+            nbt.extend([0, 5, 2, 0, 3]);
+            nbt.extend(b"lvl");
+            nbt.extend([0, level, 0, 0]);
+            ItemStack {
+                nbt: Some(nbt),
+                ..stack(310, 1)
+            }
+        };
+        let mut wm = WindowManager::new();
+        assert_eq!(wm.respiration(), 0);
+        // Held, it does nothing.
+        wm.apply_set_slot(0, 36, respiration(3));
+        assert_eq!(wm.respiration(), 0);
+        wm.apply_set_slot(0, 5, respiration(2));
+        assert_eq!(wm.respiration(), 2);
+        wm.apply_set_slot(0, 8, respiration(3));
+        assert_eq!(wm.respiration(), 3);
     }
 
     #[test]

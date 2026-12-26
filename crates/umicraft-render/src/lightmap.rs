@@ -15,7 +15,7 @@
 use umicraft_packext::colors::lightmap::{DimensionLightmaps, LightmapInput};
 
 use crate::environment::RenderEnvironment;
-use crate::fog::night_vision_brightness;
+use crate::fog::{boss_darkened, night_vision_brightness};
 
 /// Levels per axis of the lightmap.
 const LEVELS: usize = 16;
@@ -33,6 +33,8 @@ pub(crate) struct LightmapParams {
     pub lightning: bool,
     /// The dimension (`-1` Nether, `1` End, anything else the overworld).
     pub dimension: i8,
+    /// How far a boss darkens the world ([`crate::FogContext::boss_darkness`]).
+    pub boss_darkness: f32,
     /// `getNightVisionBrightness` while the effect runs.
     pub night_vision: Option<f32>,
     /// The brightness option, `0..=1`.
@@ -47,6 +49,7 @@ impl LightmapParams {
             torch_flicker: flicker,
             lightning: environment.lightning_ticks > 0,
             dimension: environment.dimension,
+            boss_darkness: environment.fog.boss_darkness,
             night_vision: environment
                 .fog
                 .night_vision_ticks
@@ -81,6 +84,7 @@ fn entry(params: &LightmapParams, sky: usize, block: usize) -> [f32; 3] {
         sky_light + warm_blue,
     ]
     .map(|channel| channel * 0.96 + 0.03);
+    color = boss_darkened(color, params.boss_darkness);
     if params.dimension == 1 {
         color = [
             0.22 + block_light * 0.75,
@@ -211,6 +215,7 @@ mod tests {
             torch_flicker: 0.0,
             lightning: false,
             dimension: 0,
+            boss_darkness: 0.0,
             night_vision: None,
             gamma: 0.0,
         }
@@ -231,6 +236,22 @@ mod tests {
             None,
             None,
         )
+    }
+
+    #[test]
+    fn a_boss_dims_the_light_toward_red_but_not_in_the_end() {
+        let dimmed = |dimension| {
+            let params = LightmapParams { dimension, ..day() };
+            let boss = LightmapParams {
+                boss_darkness: 1.0,
+                ..params
+            };
+            (at(&colors(&params), 7, 0), at(&colors(&boss), 7, 0))
+        };
+        let (plain, boss) = dimmed(0);
+        assert!(boss[0] < plain[0] && boss[1] < boss[0]);
+        let (plain, boss) = dimmed(1);
+        assert_eq!(plain, boss);
     }
 
     #[test]

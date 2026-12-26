@@ -29,7 +29,7 @@ use umicraft_mesh::BlockEntityRef;
 use umicraft_model::entity::TextureSlot;
 use umicraft_render::EntityVertex;
 
-use super::additive::{tint_word, vertex};
+use super::additive::{quad, tint_word, vertex};
 use super::BlockEntityScene;
 
 /// The `action` of an Update Block Entity packet for a beacon.
@@ -92,7 +92,7 @@ fn beam_vertices(block: [i32; 3], height: f64, ticks: f64) -> Vec<EntityVertex> 
     let phase = -ticks * 0.2 - (-ticks * 0.1).floor();
     let scroll = -1.0 + (phase - phase.floor());
     let turn = ticks * 0.025 * -1.5;
-    let mut out = Vec::with_capacity(32);
+    let mut out = Vec::with_capacity(8 * 6);
 
     // Inner prism: a square of corners at 45, 135, 225 and 315 degrees.
     let corner = |angle: f64| {
@@ -161,12 +161,12 @@ fn push_face(
             tint,
         )
     };
-    out.extend([
+    out.extend(quad([
         point(first, height, 1.0, v_top),
         point(first, 0.0, 1.0, v_bottom),
         point(second, 0.0, 0.0, v_bottom),
         point(second, height, 0.0, v_top),
-    ]);
+    ]));
 }
 
 #[cfg(test)]
@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn a_complete_beacon_draws_eight_faces_up_to_the_build_limit() {
         let vertices = draw(&table(3, Some(levels_nbt(4))), &beacon(15));
-        assert_eq!(vertices.len(), 8 * 4);
+        assert_eq!(vertices.len(), 8 * 6);
         let top = vertices.iter().map(|v| v.position[1]).fold(0.0, f32::max);
         let bottom = vertices
             .iter()
@@ -233,17 +233,17 @@ mod tests {
     #[test]
     fn the_prisms_have_the_reference_radii() {
         let vertices = beam_vertices([0, 0, 0], 10.0, 7.0);
-        for vertex in &vertices[..16] {
+        for vertex in &vertices[..24] {
             let [x, _, z] = vertex.position;
             let radius = f64::from(x - 0.5).hypot(f64::from(z - 0.5));
             assert!((radius - 0.2).abs() < 1e-5, "{radius}");
         }
-        for vertex in &vertices[16..] {
+        for vertex in &vertices[24..] {
             let [x, _, z] = vertex.position;
             assert!((0.2..=0.8).contains(&x) && (0.2..=0.8).contains(&z));
         }
         // The outer prism is added at the alpha of the reference.
-        assert_eq!(vertices[16].light & 0xFF, 32);
+        assert_eq!(vertices[24].light & 0xFF, 32);
     }
 
     #[test]
@@ -253,7 +253,7 @@ mod tests {
         assert_ne!(still[0].uv[1], later[0].uv[1]);
         // The inner prism repeats every 2.5 rows per block, the outer one once.
         assert!((still[0].uv[1] - still[1].uv[1] - 25.0).abs() < 1e-4);
-        assert!((still[16].uv[1] - still[17].uv[1] - 10.0).abs() < 1e-4);
+        assert!((still[24].uv[1] - still[25].uv[1] - 10.0).abs() < 1e-4);
     }
 
     #[test]
