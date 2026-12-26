@@ -55,8 +55,10 @@ pub(crate) use enchantment::stored_enchantments;
 use enchantment::{enchantment_line, enchantment_name};
 mod firework;
 mod name;
+mod nbt_view;
 mod potion;
 pub use enchant_clue::{enchant_row_lines, EnchantRow};
+pub use nbt_view::{nbt_lines, NbtLine, NbtToken};
 pub(crate) use potion::elapsed_time;
 pub use potion::{effect_name_key, has_effects as potion_has_effects};
 
