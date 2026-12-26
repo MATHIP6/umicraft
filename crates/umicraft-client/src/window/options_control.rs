@@ -247,7 +247,7 @@ impl App {
             Ok(installed) => {
                 // The game font is bound now: the theme font is swapped in
                 // again by the next frame if the theme wants it.
-                self.assets.font_choice = FontChoice::Game;
+                self.assets.font_choice = FontChoice::default();
                 self.assets.ui_atlas = Some(Arc::new(installed.atlas));
             }
             Err(error) => tracing::warn!(%error, "could not install the pack font"),

@@ -41,7 +41,7 @@ use crate::game::{hud_after, TextScreenRequest};
 use crate::hud::dials::DialFrames;
 use crate::options::{Action, Options};
 use crate::resources::item_icons::{IconSource, ItemResources, ItemView};
-use crate::resources::theme_font::{self, FontChoice};
+use crate::resources::theme_font::{self, FontGrid};
 use crate::resources::ui_font::{self, FontSource, LoadedFont};
 use crate::screens::connection_end::{ConnectionEnd, EndPhase};
 use crate::screens::menu_flow::{shown_title_style, MenuContext, MenuFlow};
@@ -256,9 +256,9 @@ fn view_theme(view: &str) -> ThemeId {
 fn themed_font(view: &str, font: LoadedFont, height: u32) -> LoadedFont {
     let theme = view_theme(view).theme();
     let scale = gui_scale(height * 16 / 9, height);
-    match FontChoice::for_skin(theme.font, scale) {
-        FontChoice::Game => font,
-        FontChoice::Hd(cell) => match theme_font::hd_atlas(cell, font.unicode.as_deref()) {
+    match FontGrid::for_skin(theme.font, scale) {
+        FontGrid::Game => font,
+        FontGrid::Hd(cell) => match theme_font::hd_atlas(cell, font.unicode.as_deref()) {
             Ok(atlas) => LoadedFont { atlas, ..font },
             Err(error) => {
                 tracing::warn!(%error, "theme font unavailable; keeping the game font");

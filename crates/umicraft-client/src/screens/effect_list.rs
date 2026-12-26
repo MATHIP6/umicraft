@@ -10,7 +10,7 @@ use umicraft_assets::GuiAtlas;
 use umicraft_game::inventory::effect_list::EffectLine;
 use umicraft_ui::screens::effect_list::{effect_boxes, DURATION_COLOR, NAME_COLOR};
 use umicraft_ui::screens::SpriteRect;
-use umicraft_ui::{TextStyle, Ui};
+use umicraft_ui::{FontAtlas, TextStyle, Ui};
 
 use umicraft_core::lang::Lang;
 
@@ -22,7 +22,7 @@ const WHITE: [f32; 4] = [1.0; 4];
 /// `guiTop`) is `window` in physical pixels, at GUI `scale`. Without the GUI
 /// textures only the text is drawn.
 pub(crate) fn draw_effect_list(
-    ui: &mut Ui,
+    (ui, atlas): (&mut Ui, &FontAtlas),
     (window, scale): ((f32, f32), u32),
     gui_atlas: Option<&GuiAtlas>,
     effects: &[EffectLine],
@@ -40,9 +40,14 @@ pub(crate) fn draw_effect_list(
                 draw_sprite(ui, sheet, &sprite);
             }
         }
-        draw_shadowed(ui, entry.name_at, name_text(line, &lang), (NAME_COLOR, s));
         draw_shadowed(
-            ui,
+            (ui, atlas),
+            entry.name_at,
+            name_text(line, &lang),
+            (NAME_COLOR, s),
+        );
+        draw_shadowed(
+            (ui, atlas),
             entry.duration_at,
             line.duration.clone(),
             (DURATION_COLOR, s),
@@ -67,12 +72,18 @@ fn draw_sprite(ui: &mut Ui, sheet: &umicraft_assets::GuiRegion, sprite: &SpriteR
 
 /// `FontRenderer.drawStringWithShadow`: the text over a copy one GUI pixel
 /// down and right, at a quarter of the colour.
-fn draw_shadowed(ui: &mut Ui, [x, y]: [f32; 2], text: String, (rgb, scale): (u32, f32)) {
+fn draw_shadowed(
+    (ui, atlas): (&mut Ui, &FontAtlas),
+    [x, y]: [f32; 2],
+    text: String,
+    (rgb, scale): (u32, f32),
+) {
+    let shift = atlas.shadow_offset() * scale;
     let channel = |shift: u32| ((rgb >> shift) & 0xFF) as f32 / 255.0;
     let color = [channel(16), channel(8), channel(0), 1.0];
     let shadow = [color[0] * 0.25, color[1] * 0.25, color[2] * 0.25, 1.0];
     ui.draw().text(
-        [x + scale, y + scale],
+        [x + shift, y + shift],
         text.clone(),
         TextStyle::new(scale, shadow),
     );

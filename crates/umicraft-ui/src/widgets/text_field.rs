@@ -613,7 +613,14 @@ fn draw_field(
         } else {
             (style::TEXT_FIELD, style::TEXT_FIELD_SHADOW)
         };
-        draw_shadowed(ui, [text_x, text_y], &state.text, (color, shadow), scale);
+        draw_shadowed(
+            ui,
+            atlas,
+            [text_x, text_y],
+            &state.text,
+            (color, shadow),
+            scale,
+        );
     }
     if focused && state.caret_blink_on() {
         let caret_x = text_x + atlas.char_index_to_x(&state.text, state.caret(), scale);
@@ -628,6 +635,7 @@ fn draw_field(
         } else {
             draw_shadowed(
                 ui,
+                atlas,
                 [caret_x, text_y],
                 CARET_GLYPH,
                 (style::TEXT_FIELD, style::TEXT_FIELD_SHADOW),
@@ -642,13 +650,15 @@ fn draw_field(
 /// unit down and right, `drawStringWithShadow`).
 fn draw_shadowed(
     ui: &mut Ui,
+    atlas: &FontAtlas,
     at: [f32; 2],
     text: &str,
     (color, shadow): (Color, Color),
     scale: f32,
 ) {
+    let shift = atlas.shadow_offset() * scale;
     ui.draw().text(
-        [at[0] + scale, at[1] + scale],
+        [at[0] + shift, at[1] + shift],
         text,
         TextStyle::new(scale, shadow),
     );

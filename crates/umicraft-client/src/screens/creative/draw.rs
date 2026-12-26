@@ -261,7 +261,7 @@ fn draw_slots(
 /// Draws a line of text at a window-relative position, with an optional
 /// shadow (`drawString` against `drawStringWithShadow`).
 fn draw_text(
-    ui: &mut Ui,
+    (ui, atlas): (&mut Ui, &FontAtlas),
     layout: &CreativeLayout,
     at: (i32, i32),
     text: String,
@@ -273,7 +273,8 @@ fn draw_text(
     if shadow {
         let dark = text_color(rgb);
         let style = TextStyle::new(scale, [dark[0] * 0.25, dark[1] * 0.25, dark[2] * 0.25, 1.0]);
-        ui.draw().text([x + scale, y + scale], text.clone(), style);
+        let shift = atlas.shadow_offset() * scale;
+        ui.draw().text([x + shift, y + shift], text.clone(), style);
     }
     ui.draw()
         .text([x, y], text, TextStyle::new(scale, text_color(rgb)));
@@ -283,7 +284,12 @@ fn draw_text(
 /// vertical bar once the text is at its maximum length
 /// (`GuiTextField.drawTextBox`, `drawCursorVertical`). `text_width` is the
 /// width of the text in unscaled GUI pixels.
-fn draw_caret(ui: &mut Ui, layout: &CreativeLayout, text_width: f32, full: bool) {
+fn draw_caret(
+    (ui, atlas): (&mut Ui, &FontAtlas),
+    layout: &CreativeLayout,
+    text_width: f32,
+    full: bool,
+) {
     let at = (SEARCH_POSITION.0 + text_width as i32, SEARCH_POSITION.1);
     if full {
         let scale = layout.scale() as f32;
@@ -291,7 +297,7 @@ fn draw_caret(ui: &mut Ui, layout: &CreativeLayout, text_width: f32, full: bool)
         let bar = Rect::new(x, y - scale, scale, (SEARCH_FONT_HEIGHT + 2.0) * scale);
         ui.draw().rect(bar, WHITE);
     } else {
-        draw_text(ui, layout, at, "_".to_owned(), SEARCH_COLOR, true);
+        draw_text((ui, atlas), layout, at, "_".to_owned(), SEARCH_COLOR, true);
     }
 }
 
@@ -383,9 +389,16 @@ pub fn draw_creative_overlay(
         let text = scene.creative.search.clone();
         let full = text.chars().count() >= SEARCH_MAX_LENGTH;
         let caret_x = atlas.measure(&text, 1.0);
-        draw_text(ui, layout, SEARCH_POSITION, text, SEARCH_COLOR, true);
+        draw_text(
+            (ui, atlas),
+            layout,
+            SEARCH_POSITION,
+            text,
+            SEARCH_COLOR,
+            true,
+        );
         if scene.caret_visible {
-            draw_caret(ui, layout, caret_x, full);
+            draw_caret((ui, atlas), layout, caret_x, full);
         }
     }
     draw_slots(ui, atlas, layout, scene, textured);
@@ -394,7 +407,14 @@ pub fn draw_creative_overlay(
             key: scene.creative.tab.translation_key(),
             args: Vec::new(),
         });
-        draw_text(ui, layout, TITLE_POSITION, title, TITLE_COLOR, false);
+        draw_text(
+            (ui, atlas),
+            layout,
+            TITLE_POSITION,
+            title,
+            TITLE_COLOR,
+            false,
+        );
     }
     draw_cursor_item(
         ui,
@@ -422,7 +442,7 @@ pub fn draw_creative_overlay(
     // Drawn last, over the tooltip, like `InventoryEffectRenderer.drawScreen`.
     let window = layout.rect(0, 0, 0, 0);
     draw_effect_list(
-        ui,
+        (ui, atlas),
         ((window.x, window.y), layout.scale()),
         scene.gui_atlas,
         scene.effects,
@@ -522,7 +542,7 @@ mod tests {
         let layout = CreativeLayout::new(800, 600);
         let viewport = Rect::new(0.0, 0.0, 800.0, 600.0);
         let mut ui = Ui::new(viewport);
-        draw_caret(&mut ui, &layout, 10.0, false);
+        draw_caret((&mut ui, &FontAtlas::fallback()), &layout, 10.0, false);
         let underscore = ui
             .draw()
             .commands()
@@ -530,7 +550,7 @@ mod tests {
             .any(|c| matches!(c, umicraft_ui::DrawCommand::Text { text, .. } if text == "_"));
         assert!(underscore);
         let mut ui = Ui::new(viewport);
-        draw_caret(&mut ui, &layout, 10.0, true);
+        draw_caret((&mut ui, &FontAtlas::fallback()), &layout, 10.0, true);
         assert!(matches!(
             ui.draw().commands(),
             [umicraft_ui::DrawCommand::Rect { .. }]

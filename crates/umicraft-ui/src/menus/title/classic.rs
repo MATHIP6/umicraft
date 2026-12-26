@@ -228,7 +228,8 @@ impl ClassicTitle {
             SPLASH_COLOR[2] * 0.25,
             1.0,
         ];
-        let shadow_at = place([local[0] + scale, local[1] + scale]);
+        let shift = atlas.shadow_offset() * scale;
+        let shadow_at = place([local[0] + shift, local[1] + shift]);
         ui.draw()
             .text(shadow_at, self.splash.as_str(), style(shadow));
         ui.draw()

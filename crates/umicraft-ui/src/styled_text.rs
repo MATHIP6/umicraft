@@ -197,20 +197,25 @@ fn draw_run(
     };
     let style = TextStyle::new(scale, color).with_italic(run.italic);
     let shadow = pass == Pass::Shadow;
-    // The glyphs of the shadow are one unit down and right, except the
-    // Unicode ones, which `renderStringAtPos` pulls back onto the glyph.
-    let shifted = if shadow {
-        [at[0] + scale, at[1] + scale]
-    } else {
-        at
+    // The glyphs of the shadow are down and right of the text, but not all of
+    // them by as much (see `FontAtlas::glyph_shadow_offset`).
+    let shifted = |units: f32| {
+        if shadow {
+            [at[0] + units * scale, at[1] + units * scale]
+        } else {
+            at
+        }
     };
-    let unicode_shadow = shadow && text.chars().any(|character| font.is_unicode(character));
+    let unicode_shadow = shadow
+        && text
+            .chars()
+            .any(|character| font.glyph_shadow_offset(character) == 0.0);
     if run.bold || unicode_shadow {
         draw_glyphs(list, font, (at, shadow), &text, (style, run.bold));
     } else if !text.is_empty() {
-        list.text(shifted, text.as_ref(), style);
+        list.text(shifted(font.shadow_offset()), text.as_ref(), style);
     }
-    let at = shifted;
+    let at = shifted(1.0);
 
     let width = drawn_width(font, run) * scale;
     if run.strikethrough {
@@ -248,15 +253,16 @@ fn draw_glyphs(
     for character in text.chars() {
         let advance = font.pen_advance(character);
         if advance > 0.0 {
-            let offset = if shadow && !font.is_unicode(character) {
-                style.scale
+            let offset = if shadow {
+                font.glyph_shadow_offset(character) * style.scale
             } else {
                 0.0
             };
             let at = [x + offset, at[1] + offset];
             list.text(at, character, style);
             if bold {
-                list.text([at[0] + style.scale, at[1]], character, style);
+                let bold_x = at[0] + font.shadow_offset() * style.scale;
+                list.text([bold_x, at[1]], character, style);
             }
         }
         x += (advance + if bold { 1.0 } else { 0.0 }) * style.scale;

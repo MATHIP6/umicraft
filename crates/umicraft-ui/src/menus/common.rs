@@ -153,8 +153,9 @@ impl Gui {
         let y = self.origin[1] + place.at[1] * self.scale;
         let c = place.color;
         let shadow = [c[0] * 0.25, c[1] * 0.25, c[2] * 0.25, c[3]];
+        let shift = atlas.shadow_offset() * scale;
         ui.draw()
-            .text([x + scale, y + scale], text, TextStyle::new(scale, shadow));
+            .text([x + shift, y + shift], text, TextStyle::new(scale, shadow));
         ui.draw().text([x, y], text, TextStyle::new(scale, c));
     }
 

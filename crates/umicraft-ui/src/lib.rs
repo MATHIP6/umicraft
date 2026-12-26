@@ -60,7 +60,8 @@ pub use geom::{Axis, Insets, Layout, Rect, ScrollArea};
 pub use id::WidgetId;
 pub use input::{InputEvent, Key, Modifiers, PointerButton, UiInput};
 pub use screens::{
-    gui_scale, gui_scale_option, set_gui_scale_option, ScaledResolution, ScreenKind, ScreenLayout,
+    gui_scale, gui_scale_option, set_gui_scale_option, set_unicode_font, ScaledResolution,
+    ScreenKind, ScreenLayout,
 };
 pub use text::{FontAtlas, FontError, Glyph};
 pub use theme::{Theme, ThemeId};

@@ -349,7 +349,7 @@ impl App {
                 files: GameFiles::default(),
                 leaf_layers: Vec::new(),
                 ui_atlas: None,
-                font_choice: FontChoice::Game,
+                font_choice: FontChoice::default(),
                 brand_atlas: None,
                 gui_atlas: None,
                 items: None,
@@ -479,7 +479,7 @@ impl App {
             Ok(installed) => {
                 // The game font is bound now: the theme font is swapped in
                 // again by the next frame if the theme wants it.
-                self.assets.font_choice = FontChoice::Game;
+                self.assets.font_choice = FontChoice::default();
                 self.assets.ui_atlas = Some(Arc::new(installed.atlas));
                 self.hud_cache.invalidate();
             }

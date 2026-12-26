@@ -135,8 +135,9 @@ impl GameMenu {
         let title_w = atlas.measure(labels.title, scale);
         let title_x = (cx * scale - title_w * 0.5).round();
         let title_y = (40.0 * scale).round();
+        let shadow = atlas.shadow_offset() * scale;
         ui.draw().text(
-            [title_x + scale, title_y + scale],
+            [title_x + shadow, title_y + shadow],
             labels.title,
             TextStyle::new(scale, [0.25, 0.25, 0.25, 1.0]),
         );

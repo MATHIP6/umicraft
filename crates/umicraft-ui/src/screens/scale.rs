@@ -3,7 +3,7 @@
 //! The vanilla GUI scale factor: automatic, or capped by the "GUI Scale"
 //! video option.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// Minimum scaled-width the vanilla algorithm enforces.
 const MIN_SCALED_WIDTH: u32 = 320;
@@ -14,8 +14,7 @@ const MIN_SCALED_HEIGHT: u32 = 240;
 /// scale factor and the viewport size in GUI units.
 ///
 /// Source: `net.minecraft.client.gui.ScaledResolution` of MCP 1.8 (ADR-0001).
-/// The unicode-font parity rule of the original (odd scales are lowered while
-/// the unicode font is on) is not reproduced: Umicraft has no unicode flag.
+/// [`Self::current`] adds the even scale of the Unicode font.
 ///
 /// # Example
 ///
@@ -57,6 +56,32 @@ impl ScaledResolution {
         {
             scale_factor += 1;
         }
+        Self::with_factor(width, height, scale_factor)
+    }
+
+    /// The scale of a viewport with the options in force: the "GUI Scale"
+    /// ([`set_gui_scale_option`]) and, while the text is drawn with the Unicode
+    /// font ([`set_unicode_font`]), the even scale below an odd one, since its
+    /// texels are half a GUI unit.
+    #[must_use]
+    pub fn current(width: u32, height: u32) -> Self {
+        let resolution = Self::new(width, height, gui_scale_option());
+        if UNICODE_FONT.load(Ordering::Relaxed) {
+            resolution.lowered_to_even(width, height)
+        } else {
+            resolution
+        }
+    }
+
+    /// The even scale below an odd one; a scale of 1 stays.
+    fn lowered_to_even(self, width: u32, height: u32) -> Self {
+        match self.scale_factor {
+            factor if factor > 1 && factor % 2 == 1 => Self::with_factor(width, height, factor - 1),
+            _ => self,
+        }
+    }
+
+    fn with_factor(width: u32, height: u32, scale_factor: u32) -> Self {
         Self {
             scale_factor,
             scaled_width: width.div_ceil(scale_factor),
@@ -77,6 +102,15 @@ pub fn set_gui_scale_option(option: u32) {
     GUI_SCALE_OPTION.store(option, Ordering::Relaxed);
 }
 
+/// Whether every text is drawn with the Unicode font (`Minecraft.isUnicode`).
+/// Process-wide for the same reason as the "GUI Scale" option.
+static UNICODE_FONT: AtomicBool = AtomicBool::new(false);
+
+/// Tells [`gui_scale`] whether every text is drawn with the Unicode font.
+pub fn set_unicode_font(unicode: bool) {
+    UNICODE_FONT.store(unicode, Ordering::Relaxed);
+}
+
 /// The "GUI Scale" option currently applied by [`gui_scale`].
 #[must_use]
 pub fn gui_scale_option() -> u32 {
@@ -85,12 +119,11 @@ pub fn gui_scale_option() -> u32 {
 
 /// Computes the GUI scale factor for a physical viewport.
 ///
-/// Equivalent to [`ScaledResolution::new`] with the current "GUI Scale"
-/// option (see [`set_gui_scale_option`]): auto by default, where the scale
+/// The factor of [`ScaledResolution::current`]: auto by default, where the scale
 /// grows while the scaled dimensions stay at least 320x240.
 #[must_use]
 pub fn gui_scale(width: u32, height: u32) -> u32 {
-    ScaledResolution::new(width, height, gui_scale_option()).scale_factor
+    ScaledResolution::current(width, height).scale_factor
 }
 
 #[cfg(test)]
@@ -104,6 +137,18 @@ mod tests {
         assert_eq!(gui_scale(1280, 720), 3);
         assert_eq!(gui_scale(1920, 1080), 4);
         assert_eq!(gui_scale(400, 300), 1);
+    }
+
+    #[test]
+    fn the_unicode_font_lowers_an_odd_scale() {
+        let even = |width, height| {
+            ScaledResolution::new(width, height, 0)
+                .lowered_to_even(width, height)
+                .scale_factor
+        };
+        assert_eq!(even(1280, 720), 2);
+        assert_eq!(even(1920, 1080), 4);
+        assert_eq!(even(400, 300), 1);
     }
 
     #[test]

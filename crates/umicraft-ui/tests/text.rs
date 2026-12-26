@@ -503,6 +503,40 @@ fn a_wide_unicode_glyph_measures_a_cell_and_draws_its_own_width() -> Result<(), 
     Ok(())
 }
 
+/// "Force Unicode Font": the grid characters come from the pages too, and
+/// their shadow and bold copy move by half a unit.
+#[test]
+fn the_forced_unicode_font_draws_the_grid_characters_from_the_pages() -> Result<(), Box<dyn Error>>
+{
+    use umicraft_ui::styled_text::{draw_styled, StyledRun};
+    use umicraft_ui::{DrawCommand, DrawList};
+
+    let grid = FontAtlas::from_png(&synthetic_png()?)?;
+    assert_eq!(grid.forced_unicode(), grid, "nothing without the pages");
+    let mut sizes = vec![0u8; 65_536];
+    sizes[usize::from(b'A')] = 0x05;
+    sizes[usize::from(b' ')] = 0x05;
+    let page_png = encode_png(256, 256, png::ColorType::Grayscale, &vec![255u8; 256 * 256])?;
+    let mixed = grid.with_unicode(&sizes, |index| (index == 0).then(|| page_png.clone()));
+    let forced = mixed.forced_unicode();
+
+    assert_eq!(mixed.advance('A', 1.0), grid.advance('A', 1.0));
+    assert_eq!(forced.advance('A', 1.0), 4.0, "(5 + 1) / 2 + 1");
+    assert_eq!(forced.glyph('A').map(|glyph| glyph.scale), Some(0.5));
+    assert_eq!(forced.advance(' ', 1.0), grid.advance(' ', 1.0));
+    assert_eq!(forced.advance('B', 1.0), grid.advance('B', 1.0));
+
+    let mut list = DrawList::new();
+    let runs = [StyledRun::plain("A", [1.0; 4])];
+    draw_styled(&mut list, &forced, [10.0, 20.0], &runs, 4.0, true, 0);
+    let first = list.commands().iter().find_map(|command| match command {
+        DrawCommand::Text { position, .. } => Some(*position),
+        _ => None,
+    });
+    assert_eq!(first, Some([12.0, 22.0]));
+    Ok(())
+}
+
 /// `renderStringAtPos` pulls the shadow of a Unicode glyph back onto it, so
 /// only the grid glyphs have a visible offset.
 #[test]

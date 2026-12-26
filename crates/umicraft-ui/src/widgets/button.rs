@@ -175,8 +175,9 @@ pub fn button_tinted(
         } else {
             ([0.878, 0.878, 0.878, 1.0], [0.22, 0.22, 0.22, 1.0])
         };
+        let shadow = atlas.shadow_offset() * scale;
         ui.draw().text(
-            [position[0] + scale, position[1] + scale],
+            [position[0] + shadow, position[1] + shadow],
             label,
             TextStyle::new(scale, shadow_color),
         );
