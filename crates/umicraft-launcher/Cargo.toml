@@ -17,7 +17,7 @@ crossbeam-channel.workspace = true
 # is the renderer the client already builds.
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "x11", "wayland", "links"] }
 # The SVG loader for the logo and the icons (resvg).
-egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
+egui_extras = { version = "0.38", default-features = false, features = ["svg"] }
 ed25519-dalek = "3"
 # The system language, the last source of the launcher's language (i18n).
 sys-locale = "0.3"
