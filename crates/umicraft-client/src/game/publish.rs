@@ -21,6 +21,7 @@ use umicraft_game::entity::{EntityId, EntityKind};
 use umicraft_game::sound::looping::{minecart_loops, LoopingSound};
 use umicraft_game::view::Perspective;
 use umicraft_mesh::{BlockEntityKind, ChunkSnapshot};
+use umicraft_render::FogContext;
 use umicraft_world::{BlockPos, ChunkPos, LightLevel, World};
 
 use super::look::Look;
@@ -157,13 +158,17 @@ pub(super) fn publish_frame(game: &Game, frames: &SyncSender<RenderEvent>, tick_
         signs: game.server.block_entities().sign_table(),
         sky_temperature: sky_temperature(game, view.position),
         sky_biome: biome_at(game, view.position),
-        fog: fog_context(
-            game.world.as_ref(),
-            game.server.effects(),
-            view.position,
-            game.dimension,
-            game.clock.time(),
-        ),
+        fog: FogContext {
+            respiration: game.windows.respiration(),
+            boss_darkness: game.social.boss_bar.darkness(),
+            ..fog_context(
+                game.world.as_ref(),
+                game.server.effects(),
+                view.position,
+                game.dimension,
+                game.clock.time(),
+            )
+        },
         border: crate::scene::border::border_view(game.server.border()),
         weather: crate::scene::weather::WeatherView::new(
             game.server.weather(),

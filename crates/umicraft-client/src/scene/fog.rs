@@ -27,7 +27,8 @@ const LIGHT_EASING: f32 = 0.1;
 const SURFACE_SINK: f32 = 0.111_111_11;
 
 /// The fog inputs of one tick for an eye at `eye`; the light is the
-/// instantaneous value, which [`FogLight`] smooths.
+/// instantaneous value, which [`FogLight`] smooths. The caller adds what the
+/// player wears and the boss.
 #[must_use]
 pub(crate) fn fog_context(
     world: Option<&World>,
@@ -56,6 +57,7 @@ pub(crate) fn fog_context(
         water_breathing: effects.get(WATER_BREATHING).is_some(),
         eye_y: eye.y as f32,
         light_brightness: light_brightness(light.block, light.sky, dimension, world_time),
+        ..FogContext::DEFAULT
     }
 }
 

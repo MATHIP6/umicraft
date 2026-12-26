@@ -61,9 +61,7 @@ servers: no row of [`docs/parity.md`](docs/parity.md) is signed off yet.
 
 **Still missing**
 
-- [ ] Barrier block markers and boat splash particles
-- [ ] Boss effects: darker sky and fog, boss and end-credits music
-- [ ] Respiration and Aqua Affinity in the underwater fog
+- [ ] The end credits, shown when leaving the End
 - [ ] Smooth Camera, Force Unicode Font, Spectator Outlines and Super Secret
       Settings
 - [ ] The modding API (developed on a branch, not merged)

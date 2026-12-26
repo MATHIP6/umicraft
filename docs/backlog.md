@@ -8,15 +8,9 @@ picked up, and delete it when it is done.
 
 ## Rendering
 
-- **Barrier particle:** `ParticleKind::Barrier` is requested around a creative
-  player but `create` (`crates/umicraft-game/src/particles/behaviours/mod.rs`)
-  has no factory for it, so barrier blocks show no marker
-  (MCP `Barrier.Factory`, registered in `EffectRenderer`).
-- **Boss effects:** the boss-bar darkening of the sky, fog and lightmap is
-  missing, and so are the boss and end-credits music.
-- **Water fog:** Respiration and Aqua Affinity do not thin it
-  (`crates/umicraft-render/src/fog/mod.rs`).
-- **Boat splash particles** are left out (`crates/umicraft-game/src/entity/boat.rs`).
+- **End credits:** `Change Game State` 4 (the player leaves the End) is ignored,
+  so there is no credits screen or music and the respawn request the server
+  waits for is never sent.
 
 ## Game logic
 

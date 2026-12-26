@@ -8,6 +8,7 @@
 
 mod appearance;
 mod aura;
+mod barrier;
 mod cloud;
 mod common;
 mod crit;
@@ -286,6 +287,7 @@ pub fn create(
         K::EnchantmentTable => Some(enchantment::create(position, speed, rng)),
         K::Cloud => Some(cloud::create(position, speed, rng)),
         K::SnowShovel => Some(snow_shovel::create(position, speed, rng)),
+        K::Barrier => Some(barrier::create(position, rng)),
         K::Slime => Some(breaking::slime(position, rng)),
         K::MobAppearance => Some(appearance::create(position, rng)),
         K::Snowball => Some(breaking::snowball(position, rng)),

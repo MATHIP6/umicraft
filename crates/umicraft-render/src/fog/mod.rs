@@ -9,9 +9,8 @@
 //! (`ActiveRenderInfo.getBlockAtEntityViewpoint`) and the potion effects come
 //! from the game thread as a [`FogContext`].
 //!
-//! Not modelled: Respiration and Aqua Affinity (the client does not read the
-//! helmet enchantments), `cloudFog` (the eye inside a cloud), the boss-bar
-//! colour modifier and anaglyph.
+//! Not modelled: `cloudFog` (the eye inside a cloud) and anaglyph. Aqua
+//! Affinity has no part in the fog of the reference.
 
 use crate::RenderEnvironment;
 
@@ -25,6 +24,13 @@ const VOID_FOG_Y_FACTOR: f32 = 0.031_25;
 const FLAT_VOID_FOG_Y_FACTOR: f32 = 1.0;
 /// Exponential density in water (`setupFog`, no Respiration).
 const WATER_DENSITY: f32 = 0.1;
+/// What each level of Respiration takes from [`WATER_DENSITY`].
+const RESPIRATION_CLEARING: f32 = 0.03;
+/// What each level of Respiration adds to the colour of the water.
+const RESPIRATION_LIFT: f32 = 0.2;
+/// The share of each channel a darkening boss leaves
+/// (`EntityRenderer`, `bossColorModifier`).
+const BOSS_TINT: [f32; 3] = [0.7, 0.6, 0.6];
 /// Exponential density in water while water breathing.
 const WATER_BREATHING_DENSITY: f32 = 0.01;
 /// Exponential density in lava.
@@ -114,6 +120,11 @@ pub struct FogContext {
     pub night_vision_ticks: Option<u32>,
     /// Water Breathing is active (clears the underwater fog).
     pub water_breathing: bool,
+    /// The level of Respiration worn, `0` without it.
+    pub respiration: u8,
+    /// How far a Wither darkens the world, `0.0..=1.0`, interpolated between
+    /// ticks by the caller (`bossColorModifier`).
+    pub boss_darkness: f32,
     /// Eye height in blocks, for the darkening toward the void.
     pub eye_y: f32,
     /// `World.getLightBrightness` at the eye in `0.0..=1.0`, smoothed over
@@ -129,6 +140,8 @@ impl FogContext {
         blindness_ticks: None,
         night_vision_ticks: None,
         water_breathing: false,
+        respiration: 0,
+        boss_darkness: 0.0,
         eye_y: 64.0,
         light_brightness: 1.0,
     };
@@ -260,7 +273,9 @@ fn mode(environment: &RenderEnvironment, sky: bool) -> FogMode {
             density: if context.water_breathing {
                 WATER_BREATHING_DENSITY
             } else {
-                WATER_DENSITY
+                // Vanilla stops at level 3; a higher one from a server
+                // must not turn the density negative.
+                (WATER_DENSITY - f32::from(context.respiration) * RESPIRATION_CLEARING).max(0.0)
             },
         },
         FogMedium::Lava => FogMode::Exp {
@@ -286,7 +301,7 @@ fn mode(environment: &RenderEnvironment, sky: bool) -> FogMode {
 }
 
 /// The part of `updateFogColor` after the weather dimming: the liquid colour,
-/// the eye light, the void, Blindness and Night Vision.
+/// the eye light, the void, Blindness, the boss and Night Vision.
 fn final_color(base: [f32; 3], environment: &RenderEnvironment) -> [f32; 3] {
     let context = &environment.fog;
     let liquid = match context.medium {
@@ -298,9 +313,10 @@ fn final_color(base: [f32; 3], environment: &RenderEnvironment) -> [f32; 3] {
         _ if liquid.is_some() => liquid.unwrap_or(base),
         FogMedium::Air => base,
         FogMedium::Water => {
-            // Water Breathing lightens the water: `f12 * 0.3 + 0.6` with no
-            // Respiration.
-            let lift = if context.water_breathing { 0.6 } else { 0.0 };
+            let mut lift = f32::from(context.respiration) * RESPIRATION_LIFT;
+            if context.water_breathing {
+                lift = lift * 0.3 + 0.6;
+            }
             [0.02 + lift, 0.02 + lift, 0.2 + lift]
         }
         FogMedium::Lava => [0.6, 0.1, 0.0],
@@ -314,6 +330,7 @@ fn final_color(base: [f32; 3], environment: &RenderEnvironment) -> [f32; 3] {
     if void < 1.0 {
         color = color.map(|channel| channel * void * void);
     }
+    color = boss_darkened(color, context.boss_darkness);
     if let Some(ticks) = context.night_vision_ticks {
         color = night_vision(
             color,
@@ -321,6 +338,13 @@ fn final_color(base: [f32; 3], environment: &RenderEnvironment) -> [f32; 3] {
         );
     }
     color
+}
+
+/// A fog or light colour under a boss that darkens the world, `darkness` in
+/// `0.0..=1.0`.
+#[must_use]
+pub(crate) fn boss_darkened(color: [f32; 3], darkness: f32) -> [f32; 3] {
+    std::array::from_fn(|channel| color[channel] * (1.0 - darkness + BOSS_TINT[channel] * darkness))
 }
 
 /// The `d1` of `updateFogColor`: the eye height times the void fog factor of

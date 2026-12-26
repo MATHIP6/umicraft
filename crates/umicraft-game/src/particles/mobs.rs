@@ -82,6 +82,9 @@ impl MobBody {
     }
 }
 
+/// The horizontal speed over which a boat sprays, in blocks per tick.
+const BOAT_SPLASH_SPEED: f64 = 0.2975;
+
 /// A slow drift with a gaussian of `0.02` on each axis.
 fn drift(rng: &mut JavaRandom) -> DVec3 {
     DVec3::new(
@@ -181,6 +184,10 @@ impl ParticleEngine {
             self.cart_smoke(entity, filter);
             return;
         }
+        if entity.kind == EntityKind::Boat {
+            self.boat_splash(entity, filter);
+            return;
+        }
         let Some(body) = MobBody::of(entity) else {
             return;
         };
@@ -235,6 +242,39 @@ impl ParticleEngine {
         if cart.powered && self.rng().next_int(4) == 0 {
             let at = entity.position + DVec3::new(0.0, 0.8, 0.0);
             self.emit(ParticleKind::LargeSmoke, at, DVec3::ZERO, filter);
+        }
+    }
+
+    /// The spray of a fast boat (`EntityBoat.onUpdate`): drops with the
+    /// boat's motion along its two sides or behind its stern, more of them
+    /// the faster it goes.
+    fn boat_splash(&mut self, entity: &EntityRecord, filter: &SpawnFilter) {
+        let motion = entity.boat.motion;
+        let speed = motion.x.hypot(motion.z);
+        if speed <= BOAT_SPLASH_SPEED {
+            return;
+        }
+        let (sin, cos) = f64::from(entity.yaw).to_radians().sin_cos();
+        let drops = (1.0 + speed * 60.0).ceil() as u32;
+        for _ in 0..drops {
+            let rng = self.rng();
+            let along = f64::from(rng.next_float() * 2.0 - 1.0);
+            let side = if rng.next_int(2) == 0 { -0.7 } else { 0.7 };
+            let offset = if rng.next_int(2) != 0 {
+                DVec3::new(
+                    -cos * along * 0.8 + sin * side,
+                    -0.125,
+                    -sin * along * 0.8 - cos * side,
+                )
+            } else {
+                DVec3::new(cos + sin * along * 0.7, -0.125, sin - cos * along * 0.7)
+            };
+            self.emit(
+                ParticleKind::Splash,
+                entity.position + offset,
+                motion,
+                filter,
+            );
         }
     }
 
@@ -650,6 +690,25 @@ mod tests {
         assert_eq!(after_tick(&mob(EntityKind::Enderman)), 2);
         assert_eq!(after_tick(&mob(EntityKind::Endermite)), 2);
         assert_eq!(after_tick(&mob(EntityKind::Zombie)), 0);
+    }
+
+    #[test]
+    fn only_a_fast_boat_sprays_and_a_faster_one_sprays_more() {
+        let boat = |speed: f64| {
+            let mut boat = mob(EntityKind::Boat);
+            boat.boat.motion = DVec3::new(0.0, 0.0, speed);
+            boat
+        };
+        assert_eq!(after_tick(&boat(0.29)), 0);
+        assert_eq!(after_tick(&boat(0.3)), 19);
+        assert_eq!(after_tick(&boat(0.35)), 22);
+        let mut engine = ParticleEngine::new(7);
+        engine.spawn_mob_tick(&boat(0.35), &Ground, &filter());
+        for drop in engine.particles(Layer::Misc, false) {
+            assert_eq!(drop.position.y, 63.875);
+            let from_boat = drop.position - DVec3::new(0.5, 63.875, 0.5);
+            assert!(from_boat.length() < 1.3, "{from_boat}");
+        }
     }
 
     #[test]

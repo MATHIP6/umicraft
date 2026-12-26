@@ -12,12 +12,20 @@
 //! Deviation: the reference decrements once per rendered frame, so the delay
 //! depends on the frame rate (1.7 s at 60 fps). Here it counts game ticks, 5 s
 //! at 20 Hz, so it does not.
+//!
+//! The status also tells whether the boss darkens the world: the Wither fades
+//! the fog and the lightmap ([`BossBar::darkness`]).
 
 use crate::chat::{local, LangTable, Run};
 use crate::entity::{BossInfo, DRAGON_NAME_KEY, WITHER_NAME_KEY};
 
 /// The countdown set by `BossStatus.setBossStatus`.
 pub const STATUS_BAR_TIME: i32 = 100;
+
+/// How much of the darkening a tick adds while the boss is there and takes
+/// back once it left (`EntityRenderer.updateRenderer`, `bossColorModifier`).
+const DARKEN_STEP: f32 = 0.05;
+const LIGHTEN_STEP: f32 = 0.0125;
 
 /// A boss bar ready to draw.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +43,9 @@ pub struct BossBar {
     name: Option<String>,
     health_scale: f32,
     status_bar_time: i32,
+    /// The boss of this tick darkens the world (`hasColorModifier`).
+    darkens: bool,
+    darkness: f32,
 }
 
 impl BossBar {
@@ -48,14 +59,27 @@ impl BossBar {
     /// (`BossStatus.setBossStatus`). The name is translated here so that a
     /// language change shows at the next refresh.
     pub fn observe(&mut self, boss: Option<&BossInfo>, translations: &LangTable) {
+        self.darkens = boss.is_some_and(|boss| boss.darkens);
         let Some(boss) = boss else { return };
         self.name = Some(boss_name(boss, translations));
         self.health_scale = boss.health_fraction;
         self.status_bar_time = STATUS_BAR_TIME;
     }
 
-    /// Counts the display time down by one game tick.
+    /// How far the world is darkened, from `0.0` to `1.0`.
+    #[must_use]
+    pub fn darkness(&self) -> f32 {
+        self.darkness
+    }
+
+    /// Counts the display time down by one game tick and moves the darkness.
     pub fn tick(&mut self) {
+        let step = if self.darkens {
+            DARKEN_STEP
+        } else {
+            -LIGHTEN_STEP
+        };
+        self.darkness = (self.darkness + step).clamp(0.0, 1.0);
         if self.status_bar_time > 0 {
             self.status_bar_time -= 1;
         }
@@ -108,6 +132,7 @@ mod tests {
             name_key: WITHER_NAME_KEY,
             custom_name: None,
             health_fraction: fraction,
+            darkens: true,
         }
     }
 
@@ -140,6 +165,7 @@ mod tests {
             name_key: DRAGON_NAME_KEY,
             custom_name: None,
             health_fraction: 1.0,
+            darkens: false,
         };
         bar.observe(Some(&dragon), &LangTable::default());
         assert_eq!(shown_name(&bar).as_deref(), Some("Ender Dragon"));
@@ -192,5 +218,36 @@ mod tests {
         bar.observe(None, &LangTable::default());
         bar.tick();
         assert!(bar.is_visible());
+    }
+    #[test]
+    fn a_wither_darkens_in_a_second_and_the_light_returns_in_four() {
+        let mut bar = BossBar::new();
+        let table = LangTable::default();
+        for _ in 0..20 {
+            bar.observe(Some(&wither(1.0)), &table);
+            bar.tick();
+        }
+        assert!((bar.darkness() - 1.0).abs() < 1e-5);
+        for _ in 0..40 {
+            bar.observe(None, &table);
+            bar.tick();
+        }
+        assert!((bar.darkness() - 0.5).abs() < 1e-5);
+        for _ in 0..41 {
+            bar.tick();
+        }
+        assert_eq!(bar.darkness(), 0.0);
+    }
+
+    #[test]
+    fn a_dragon_does_not_darken() {
+        let mut bar = BossBar::new();
+        let dragon = BossInfo {
+            darkens: false,
+            ..wither(1.0)
+        };
+        bar.observe(Some(&dragon), &LangTable::default());
+        bar.tick();
+        assert_eq!(bar.darkness(), 0.0);
     }
 }

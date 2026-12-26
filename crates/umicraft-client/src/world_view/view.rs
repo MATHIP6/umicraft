@@ -63,6 +63,8 @@ pub(super) struct View {
     pub(super) sky_biome: Option<u8>,
     /// The fog inputs of the newest frame (P7g).
     pub(super) fog: FogContext,
+    /// The boss darkness of the frame before, to fade between the two.
+    pub(super) previous_boss_darkness: f32,
     /// The eye light of the fog, eased over ticks.
     pub(super) fog_light: FogLight,
     /// The world border of the newest frame.
@@ -153,6 +155,7 @@ impl View {
         self.spawn = frame.spawn;
         self.sky_temperature = frame.sky_temperature;
         self.sky_biome = frame.sky_biome;
+        self.previous_boss_darkness = self.fog.boss_darkness;
         self.fog = frame.fog;
         self.fog_light.tick(frame.fog.light_brightness);
         self.border = Some(frame.border);
@@ -325,6 +328,8 @@ impl View {
             sky_temperature: self.sky_temperature,
             fog: FogContext {
                 light_brightness: self.fog_light.at(partial_tick),
+                boss_darkness: self.previous_boss_darkness
+                    + (self.fog.boss_darkness - self.previous_boss_darkness) * partial_tick,
                 ..self.fog
             },
             rain_strength: self.weather.rain_strength,

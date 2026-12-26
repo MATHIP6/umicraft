@@ -37,6 +37,9 @@ pub struct BossInfo {
     pub custom_name: Option<String>,
     /// Health fraction in `0.0..=1.0`.
     pub health_fraction: f32,
+    /// Whether the boss darkens the fog and the light: the Wither does, the
+    /// dragon does not (the flag of `BossStatus.setBossStatus`).
+    pub darkens: bool,
 }
 
 /// Tracks active boss entities in the world.
@@ -61,6 +64,7 @@ impl BossTracker {
                         name_key: DRAGON_NAME_KEY,
                         custom_name: record.meta.custom_name.as_deref().map(str::to_owned),
                         health_fraction: (health / DRAGON_MAX_HEALTH).clamp(0.0, 1.0),
+                        darkens: false,
                     });
                     break;
                 }
@@ -70,6 +74,7 @@ impl BossTracker {
                         name_key: WITHER_NAME_KEY,
                         custom_name: record.meta.custom_name.as_deref().map(str::to_owned),
                         health_fraction: (health / WITHER_MAX_HEALTH).clamp(0.0, 1.0),
+                        darkens: true,
                     });
                 }
                 _ => {}

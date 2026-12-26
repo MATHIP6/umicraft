@@ -149,6 +149,10 @@ pub fn sprite(
             let v0 = particle.jitter_v / 4.0;
             ([u0, v0], [u0 + 0.25, v0 + 0.25], Some(layer), [1.0; 3])
         }
+        Texture::ItemIcon { id } => {
+            let layer = (pictures.items)(id, 0)?;
+            ([0.0; 2], [1.0; 2], Some(layer), [1.0; 3])
+        }
         Texture::Region { min, max } => (min, max, None, [1.0; 3]),
         Texture::Sprite { name } => return named_sprite(draw, name, partial_ticks, origin),
     };
@@ -291,6 +295,25 @@ mod tests {
             blocks: no_block,
             items: no_item,
         }
+    }
+
+    #[test]
+    fn a_barrier_marker_shows_its_whole_icon_one_block_wide() {
+        let mut rng = umicraft_core::java_random::JavaRandom::new(1);
+        let marker = create(ParticleKind::Barrier, DVec3::ZERO, DVec3::ZERO, &mut rng);
+        let draw = ParticleDraw {
+            particle: marker.expect("a factory"),
+            block_light: 0,
+            sky_light: 15,
+        };
+        let pictures = Pictures {
+            blocks: no_block,
+            items: |id, _| (id == 166).then_some(7),
+        };
+        let quad = sprite(&draw, 0.5, DVec3::ZERO, &pictures).expect("drawn");
+        assert_eq!(quad.half_size, 0.5);
+        assert_eq!((quad.uv_min, quad.uv_max), ([0.0; 2], [1.0; 2]));
+        assert_eq!(quad.atlas_layer, Some(7));
     }
 
     fn flame() -> Particle {

@@ -134,9 +134,11 @@ impl App {
         let world = match self.world.as_ref() {
             Some(world) if in_world => {
                 let (dimension, gamemode) = world.music_world();
+                let boss = world.hud().boss.is_some();
                 MusicWorld::Playing {
                     dimension,
                     gamemode,
+                    boss,
                 }
             }
             _ => MusicWorld::Menu,
