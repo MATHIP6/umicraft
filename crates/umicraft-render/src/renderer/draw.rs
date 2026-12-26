@@ -306,7 +306,7 @@ impl Renderer {
                 .render(pass, &self.local_camera_bind_group, batches);
         }
 
-        // The guardian beams, opaque like the entities they join.
+        // The guardian beams and the sky of the end portals, both opaque.
         if !self.tinted_batches.is_empty() {
             let batches = self.tinted_batches.iter();
             self.entity_renderer

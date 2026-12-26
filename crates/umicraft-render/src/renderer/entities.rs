@@ -44,8 +44,8 @@ impl Renderer {
         self.outline_batches.set(&self.device, &self.queue, batches);
     }
 
-    /// Uploads the guardian beams: opaque, unlit vertices whose light word
-    /// is their red, green and blue.
+    /// Uploads the guardian beams and the sky of the end portals: opaque, unlit
+    /// vertices whose light word is their red, green and blue.
     pub fn upload_tinted_entities(&mut self, batches: &[(&[EntityVertex], &wgpu::BindGroup)]) {
         self.tinted_batches.set(&self.device, &self.queue, batches);
     }

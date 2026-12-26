@@ -23,25 +23,23 @@
 //! (derived from the `texGen` planes, the `q` division and the matrix stack of
 //! the reference).
 //!
+//! Layer 0 replaces the frame (`blendFunc(SRC_ALPHA, ONE_MINUS_SRC_ALPHA)` at
+//! alpha 1), so nothing below the portal shows; the others are added to it.
+//!
 //! Differences:
 //!
-//! - every layer is added to the frame. The reference replaces the frame with
-//!   layer 0 (`blendFunc(SRC_ALPHA, ONE_MINUS_SRC_ALPHA)` at alpha 1), so the
-//!   world below the frame shows through here, brightened by the sky layer;
 //! - the faces are drawn only from above (the reference culls the back);
 //! - the offset of the camera from the player's eye (`ActiveRenderInfo`, a few
 //!   centimetres) is ignored, and the scroll follows the client clock instead
 //!   of the system clock.
-
-use std::collections::HashMap;
 
 use umicraft_core::java_random::JavaRandom;
 use umicraft_mesh::BlockEntityRef;
 use umicraft_model::entity::TextureSlot;
 use umicraft_render::EntityVertex;
 
-use super::additive::{tint_word, vertex};
-use super::BlockEntityScene;
+use super::additive::{quad, tint_word, vertex};
+use super::{Batches, BlockEntityScene};
 
 /// Number of stacked layers.
 const LAYERS: u32 = 16;
@@ -54,9 +52,11 @@ const SCROLL_PERIOD_MS: f64 = 700_000.0;
 /// Smallest camera height over the surface used in the division, in blocks.
 const MIN_HEIGHT: f64 = 1e-3;
 
-/// The sixteen layers of the portal at `entry`.
+/// The sixteen layers of the portal at `entry`: the sky goes to `tinted`, which
+/// is opaque, and the swirls to `additive`, drawn after it.
 pub(super) fn add_end_portal(
-    batches: &mut HashMap<TextureSlot, Vec<EntityVertex>>,
+    tinted: &mut Batches,
+    additive: &mut Batches,
     entry: &BlockEntityRef,
     scene: &BlockEntityScene<'_>,
 ) {
@@ -78,10 +78,10 @@ pub(super) fn add_end_portal(
     let mut random = JavaRandom::new(COLOUR_SEED);
     for layer in 0..LAYERS {
         let tint = layer_tint(layer, &mut random);
-        let slot = if layer == 0 {
-            TextureSlot::EndSky
+        let batch = if layer == 0 {
+            tinted.entry(TextureSlot::EndSky)
         } else {
-            TextureSlot::EndPortal
+            additive.entry(TextureSlot::EndPortal)
         };
         let uv = |corner: [f64; 2]| {
             let world = [corner[0] + origin[0], corner[1] + origin[1]];
@@ -89,13 +89,13 @@ pub(super) fn add_end_portal(
         };
         let (x, z) = (f64::from(x), f64::from(z));
         let corners = [[x, z], [x, z + 1.0], [x + 1.0, z + 1.0], [x + 1.0, z]];
-        let quad = layer_quad(corners, f64::from(y) + f64::from(SURFACE), tint, uv);
-        batches.entry(slot).or_default().extend(quad);
+        let layer = layer_corners(corners, f64::from(y) + f64::from(SURFACE), tint, uv);
+        batch.or_default().extend(quad(layer));
     }
 }
 
 /// The corners of one layer at height `top`.
-fn layer_quad(
+fn layer_corners(
     corners: [[f64; 2]; 4],
     top: f64,
     tint: u32,
@@ -115,7 +115,7 @@ fn layer_quad(
     })
 }
 
-/// The colour a layer adds. `random` must be asked for the layers in order
+/// The colour of a layer. `random` must be asked for the layers in order
 /// (the reference consumes three numbers per layer, the sky included).
 fn layer_tint(layer: u32, random: &mut JavaRandom) -> u32 {
     let fade = layer_fade(layer);
@@ -194,7 +194,8 @@ mod tests {
         }
     }
 
-    fn draw(camera: glam::Vec3, seconds: f32) -> HashMap<TextureSlot, Vec<EntityVertex>> {
+    /// The opaque and the added batches of the portal.
+    fn draw(camera: glam::Vec3, seconds: f32) -> (Batches, Batches) {
         let lids = ChestLids::default();
         let scene = BlockEntityScene {
             data: &EntityTable::new(),
@@ -207,17 +208,20 @@ mod tests {
             camera,
             origin: [0; 3],
         };
-        let mut batches = HashMap::new();
-        add_end_portal(&mut batches, &portal(), &scene);
-        batches
+        let (mut tinted, mut additive) = (Batches::new(), Batches::new());
+        add_end_portal(&mut tinted, &mut additive, &portal(), &scene);
+        (tinted, additive)
     }
 
     #[test]
     fn sixteen_quads_at_three_quarters_of_the_block() {
-        let batches = draw(glam::Vec3::new(4.5, 33.0, 9.5), 0.0);
-        assert_eq!(batches[&TextureSlot::EndSky].len(), 4);
-        assert_eq!(batches[&TextureSlot::EndPortal].len(), 15 * 4);
-        for vertex in batches.values().flatten() {
+        // Regression: the sky was added to the frame like the swirls, so the
+        // ground showed through the portal.
+        let (tinted, additive) = draw(glam::Vec3::new(4.5, 33.0, 9.5), 0.0);
+        assert_eq!(tinted[&TextureSlot::EndSky].len(), 6);
+        assert_eq!(additive[&TextureSlot::EndPortal].len(), 15 * 6);
+        assert_eq!((tinted.len(), additive.len()), (1, 1));
+        for vertex in tinted.values().chain(additive.values()).flatten() {
             assert_eq!(vertex.position[1], 30.75);
             assert!((4.0..=5.0).contains(&vertex.position[0]));
             assert!((9.0..=10.0).contains(&vertex.position[2]));
@@ -226,19 +230,20 @@ mod tests {
 
     #[test]
     fn nothing_is_drawn_from_below_the_surface() {
-        assert!(draw(glam::Vec3::new(4.5, 30.5, 9.5), 0.0).is_empty());
+        let (tinted, additive) = draw(glam::Vec3::new(4.5, 30.5, 9.5), 0.0);
+        assert!(tinted.is_empty() && additive.is_empty());
     }
 
     #[test]
     fn the_coordinates_are_deterministic_and_follow_the_camera() {
         let here = glam::Vec3::new(4.5, 33.0, 9.5);
-        let a = draw(here, 3.0);
-        let b = draw(here, 3.0);
+        let (_, a) = draw(here, 3.0);
+        let (_, b) = draw(here, 3.0);
         assert_eq!(
             a[&TextureSlot::EndPortal][5].uv,
             b[&TextureSlot::EndPortal][5].uv
         );
-        let moved = draw(here + glam::Vec3::X, 3.0);
+        let (_, moved) = draw(here + glam::Vec3::X, 3.0);
         assert_ne!(
             a[&TextureSlot::EndPortal][5].uv,
             moved[&TextureSlot::EndPortal][5].uv

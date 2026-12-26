@@ -720,7 +720,8 @@ pub enum TextureSlot {
     /// The beam of a guardian (`entity/guardian_beam.png`), which scrolls
     /// along it and is drawn opaque in the tinted pipeline.
     GuardianBeam,
-    /// The sky layer of an end portal (`environment/end_sky.png`).
+    /// The sky layer of an end portal (`environment/end_sky.png`), which is
+    /// drawn opaque in the tinted pipeline.
     EndSky,
     /// The swirl layers of an end portal (`entity/end_portal.png`).
     EndPortal,
@@ -906,16 +907,16 @@ impl TextureSlot {
                 | Self::DragonRay
                 | Self::DragonBeam
                 | Self::BeaconBeam
-                | Self::EndSky
                 | Self::EndPortal
         )
     }
 
-    /// Whether the texture repeats past its edge: the glowing layers and the
-    /// guardian beam, whose coordinates scroll (`GL_REPEAT`).
+    /// Whether the texture repeats past its edge: the glowing layers, the
+    /// guardian beam and the sky of the end portal, whose coordinates scroll
+    /// (`GL_REPEAT`).
     #[must_use]
     pub const fn repeats(self) -> bool {
-        self.is_additive() || matches!(self, Self::GuardianBeam)
+        self.is_additive() || matches!(self, Self::GuardianBeam | Self::EndSky)
     }
 
     /// Whether this is an armour texture, which stays visible on an invisible

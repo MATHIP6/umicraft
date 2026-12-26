@@ -412,8 +412,8 @@ impl EntityRenderer {
         self.draw_batches(pass, &self.ghost_pipeline, camera_bind_group, batches);
     }
 
-    /// Renders the guardian beams: opaque and unlit, each vertex coloured by
-    /// the tint in its light word, writing depth.
+    /// Renders the guardian beams and the sky of the end portals: opaque and
+    /// unlit, each vertex coloured by the tint in its light word, writing depth.
     pub fn render_tinted<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
