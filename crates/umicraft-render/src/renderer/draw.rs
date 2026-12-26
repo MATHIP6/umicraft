@@ -10,6 +10,7 @@ use super::Renderer;
 use crate::arena::{ArenaRange, VertexArena};
 use crate::gpu_timer::DrawCallStats;
 use crate::overlay::Overlay;
+use crate::post::PostChain;
 use crate::sky::SkyState;
 use crate::ui_pass::UiBatchKind;
 
@@ -53,6 +54,10 @@ impl Renderer {
         // With a motion blur, the world goes to the texture too, and the hand and
         // the HUD are drawn over the blurred picture, sharp.
         let motion = self.motion_blur.is_active();
+        // With a post effect, all of the game goes to its scene, and the HUD is
+        // drawn over the result.
+        let screen = view;
+        let view = self.post.as_ref().map_or(screen, PostChain::scene_view);
         let world_view = if blur || motion {
             self.scene_blur.scene_view()
         } else {
@@ -209,6 +214,19 @@ impl Renderer {
                 wgpu::LoadOp::Clear(1.0),
             );
             self.scene_blur.blit(&mut pass);
+        }
+
+        if let Some(post) = self.post.as_ref() {
+            drop(pass);
+            post.run(encoder);
+            pass = composite_pass(
+                encoder,
+                screen,
+                &self.depth_view,
+                "post effect pass",
+                wgpu::LoadOp::Clear(1.0),
+            );
+            post.present(&mut pass);
         }
 
         draw_stats.ui += self.draw_ui(&mut pass, overlay);

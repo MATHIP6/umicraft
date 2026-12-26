@@ -548,6 +548,7 @@ impl Renderer {
             region_through: false,
             scene_blur,
             motion_blur: MotionBlur::new(format),
+            post: None,
             background_blur: false,
             fullbright: false,
             entity_batches: BatchBuffer::default(),

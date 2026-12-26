@@ -258,6 +258,7 @@ impl App {
         self.advance_menus(Duration::from_secs_f32(elapsed));
         self.publish_input();
         self.sync_world(now);
+        self.sync_post_effect();
         let mut environment = self
             .world
             .as_ref()

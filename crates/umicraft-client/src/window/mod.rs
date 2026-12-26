@@ -65,6 +65,7 @@ mod menu_screens;
 mod mods_menu;
 mod options_control;
 mod player_input;
+mod post_effect;
 mod redraw;
 mod screen_state;
 mod server_pack;
@@ -133,6 +134,8 @@ struct App {
     cpu: CpuSplit,
     /// The slow frames, kept when `UMICRAFT_SPIKES` is set (perf 3, P3-0c).
     spikes: Option<SpikeRing>,
+    /// The post effect the game is drawn through.
+    post_effect: post_effect::PostEffectState,
     /// The cinematic camera, while its key has it on.
     smooth_camera: Option<crate::input::smooth_camera::SmoothCamera>,
     /// The zoom of the Zoom mod.

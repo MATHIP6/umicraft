@@ -259,6 +259,11 @@ impl SceneBlur {
         self.write_params(queue, size);
     }
 
+    /// The format of the screen, which the world is drawn in.
+    pub(crate) fn format(&self) -> wgpu::TextureFormat {
+        self.format
+    }
+
     /// The texture the world is drawn into while the blur is on.
     pub(crate) fn scene_view(&self) -> &wgpu::TextureView {
         &self.targets.scene.1

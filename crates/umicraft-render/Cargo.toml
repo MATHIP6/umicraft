@@ -11,7 +11,12 @@ publish = false
 umicraft-packext.workspace = true
 bytemuck.workspace = true
 glam = "0.34"
+naga = { version = "30.0.1", features = ["glsl-in"] }
 pollster = "1"
+# The GLSL preprocessor of naga, for the post effects (ADR-0115).
+pp-rs = "0.2.1"
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 umicraft-core.workspace = true
@@ -19,7 +24,7 @@ umicraft-game.workspace = true
 umicraft-mesh.workspace = true
 umicraft-ui.workspace = true
 umicraft-world.workspace = true
-wgpu = "30.0.1"
+wgpu = { version = "30.0.1", features = ["naga-ir"] }
 winit = "0.30.8"
 
 [dev-dependencies]

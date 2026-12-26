@@ -138,6 +138,7 @@ pub(super) fn publish_frame(game: &Game, frames: &SyncSender<RenderEvent>, tick_
     let _ = frames.try_send(RenderEvent::Frame(Box::new(Frame {
         world: game.world_id,
         perspective: game.perspective,
+        spectated: game.camera_entity().and_then(|id| game.entities.kind(id)),
         state: view,
         tick_time,
         world_time: game.clock.time(),

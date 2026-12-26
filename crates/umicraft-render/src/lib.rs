@@ -46,6 +46,7 @@ mod overlay;
 mod overlays;
 mod panorama;
 mod particles;
+mod post;
 mod renderer;
 mod scene_blur;
 mod sky;
@@ -89,6 +90,7 @@ pub use outline::{edge_vertices, DebugLine, OutlineBox, MAX_DEBUG_LINES, OUTLINE
 pub use overlay::{Overlay, OverlayVertex};
 pub use overlays::{Portal, ScreenOverlays, Underwater};
 pub use particles::{ParticleSheet, ParticleSprite, MAX_SPRITES};
+pub use post::{GlslError, PostEffect, PostError, PostFiles};
 pub use renderer::{Image, Renderer};
 pub use sky::{SkyImage, SkyState, SkyTextures};
 pub use texture::{fallback_texture_data, LAYER_BYTES, TEXTURE_SIZE};

@@ -19,6 +19,7 @@ use crate::nametag::Nametag;
 use crate::outline::{DebugLine, OutlineBox};
 use crate::overlays::{Pictures, ScreenOverlays};
 use crate::particles::ParticleSprite;
+use crate::post::{Gpu, PostChain, PostEffect, PostError};
 use crate::sky::{SkyImage, SkyTextures};
 use crate::weather::PrecipitationField;
 use umicraft_packext::colors::lightmap::DimensionLightmaps;
@@ -254,6 +255,30 @@ impl Renderer {
     /// nothing extra.
     pub fn set_motion_blur(&mut self, settings: Option<MotionBlurSettings>) {
         self.motion_blur.set_settings(&self.device, settings);
+    }
+
+    /// Draws the game through a post effect, or as it is with `None`. The HUD
+    /// and the menus stay out of it (`EntityRenderer.updateCameraAndRender`
+    /// runs the `ShaderGroup` before `renderGameOverlay`).
+    ///
+    /// Building an effect compiles its programs: call this when the effect
+    /// changes, not every frame.
+    ///
+    /// # Errors
+    ///
+    /// [`PostError`] when a program of the effect cannot be used; the game is
+    /// then drawn as it is.
+    pub fn set_post_effect(&mut self, effect: Option<&PostEffect>) -> Result<(), PostError> {
+        self.post = None;
+        if let Some(effect) = effect {
+            let gpu = Gpu {
+                device: &self.device,
+                queue: &self.queue,
+            };
+            let size = (self.width, self.height);
+            self.post = Some(PostChain::new(gpu, effect, size, self.scene_blur.format())?);
+        }
+        Ok(())
     }
 
     /// Tells the motion blur where the eye of the player is while the camera shows

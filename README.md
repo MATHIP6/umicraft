@@ -61,7 +61,7 @@ servers: no row of [`docs/parity.md`](docs/parity.md) is signed off yet.
 
 **Still missing**
 
-- [ ] Spectator Outlines and Super Secret Settings
+- [ ] Spectator Outlines
 - [ ] The modding API (developed on a branch, not merged)
 - [ ] Parity sign-off against vanilla (P13)
 

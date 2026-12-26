@@ -801,3 +801,12 @@ fn a_tiny_window_draws_every_page_without_panicking() {
         ui.end_frame();
     }
 }
+
+#[test]
+fn super_secret_settings_asks_for_the_next_effect_and_stays_on_the_page() {
+    let mut options = Options::default();
+    let mut screen = OptionsScreen::new();
+    let outcome = click_widget(&mut screen, &mut options, "shaders");
+    assert!(outcome.next_post_effect && !outcome.changed && !outcome.done);
+    assert!(click_widget(&mut screen, &mut options, "shaders").next_post_effect);
+}

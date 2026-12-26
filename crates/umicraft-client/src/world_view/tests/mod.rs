@@ -151,6 +151,7 @@ fn frame(position: glam::Vec3, tick_time: Instant, world_time: i64) -> Box<Frame
     Box::new(Frame {
         world: 0,
         perspective: Perspective::FirstPerson,
+        spectated: None,
         state: RenderState {
             position: position.as_dvec3(),
             eye: position.as_dvec3(),

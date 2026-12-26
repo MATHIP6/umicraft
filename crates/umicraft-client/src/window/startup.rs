@@ -411,6 +411,7 @@ impl App {
             screen_book: None,
             anvil_field: AnvilField::default(),
             smooth_camera: None,
+            post_effect: Default::default(),
             text_screens: TextScreens::default(),
             credits: None,
             server_pack: server_pack_control::ServerPackRuntime::default(),

@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use umicraft_game::entity::EntityKind;
 use umicraft_game::entity::{wrap_degrees, EntityId, EntityRenderSnapshot};
 use umicraft_game::gamemode::GameMode;
 use umicraft_game::piston::MovingBlocks;
@@ -13,6 +14,7 @@ use umicraft_game::server::block_entities::EntityTable;
 use umicraft_game::server::block_entities::SignTable;
 use umicraft_game::server::chest_lids::ChestLids;
 use umicraft_game::server::maps::MapStore;
+use umicraft_game::view::Perspective;
 use umicraft_render::{BorderView, FogMedium, OutlineBox, PrecipitationField, ScreenOverlays};
 use umicraft_world::LightLevel;
 
@@ -101,6 +103,13 @@ impl WorldView {
     #[must_use]
     pub fn compass_world(&self) -> (i8, Option<(i32, i32, i32)>) {
         (self.view.dimension, self.view.spawn)
+    }
+
+    /// The perspective of the newest frame, and the kind of the entity the view
+    /// follows if it is not the player.
+    #[must_use]
+    pub fn viewpoint(&self) -> (Perspective, Option<EntityKind>) {
+        (self.view.perspective, self.view.spectated)
     }
 
     /// The dimension and game mode of the newest frame, which pick the music.

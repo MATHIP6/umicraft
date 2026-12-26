@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use umicraft_game::entity::EntityFrameData;
+use umicraft_game::entity::EntityKind;
 use umicraft_game::gamemode::GameMode;
 use umicraft_game::raycast::look_direction;
 use umicraft_game::view::{Perspective, THIRD_PERSON_DISTANCE};
@@ -24,6 +25,8 @@ use crate::scene::weather::WeatherView;
 pub(super) struct View {
     /// Active camera perspective.
     pub(super) perspective: Perspective,
+    /// The kind of the entity the view follows, if it is not the player.
+    pub(super) spectated: Option<EntityKind>,
     /// Player's actual yaw in radians (Minecraft simulation convention).
     pub(super) player_yaw: f32,
     /// Player's actual pitch in radians (Minecraft simulation convention).
@@ -109,6 +112,7 @@ impl View {
     pub(super) fn push(&mut self, frame: Frame) {
         let perspective_changed = self.perspective != frame.perspective;
         self.perspective = frame.perspective;
+        self.spectated = frame.spectated;
 
         // Preserve previous state from the preceding tick so that eye interpolation
         // (moving, jumping, falling, knockback, strafing) remains continuous across

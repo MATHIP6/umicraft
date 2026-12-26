@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 use crate::resource_pack::ResourcePack;
 
 /// The path classes kept, relative to `assets/minecraft/`.
-pub const KEPT_PREFIXES: [&str; 9] = [
+pub const KEPT_PREFIXES: [&str; 11] = [
     "optifine/",
     "mcpatcher/",
     "textures/environment/",
@@ -38,6 +38,8 @@ pub const KEPT_PREFIXES: [&str; 9] = [
     "textures/map/",
     "textures/models/armor/",
     "textures/font/",
+    "textures/effect/",
+    "shaders/",
 ];
 
 /// Folders searched for a pack-feature file, in the order they are tried

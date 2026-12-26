@@ -7,6 +7,7 @@ use super::DEPTH_FORMAT;
 use crate::adapter::AdapterSummary;
 use crate::error::RenderError;
 use crate::gpu_timer::{self};
+use crate::post::Gpu;
 
 /// Frames the presentation queue may hold (F2-5e). When vsync is active, 1 keeps
 /// input latency minimal; when unconstrained without vsync, 2 lets the CPU pipeline
@@ -130,6 +131,13 @@ impl Renderer {
         self.scene_blur
             .resize(&self.device, &self.queue, (width, height));
         self.motion_blur.invalidate();
+        if let Some(post) = self.post.as_mut() {
+            let gpu = Gpu {
+                device: &self.device,
+                queue: &self.queue,
+            };
+            post.resize(gpu, (width, height));
+        }
         self.ui_pass.resize(width, height);
         if self.offscreen.is_some() {
             self.offscreen = Some(create_offscreen(&self.device, width, height));

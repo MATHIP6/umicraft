@@ -183,6 +183,9 @@ impl App {
         if outcome.language_changed {
             self.reload_language();
         }
+        if outcome.next_post_effect {
+            self.next_post_effect();
+        }
         if outcome.packs_changed {
             self.reload_resources();
         }
@@ -283,6 +286,7 @@ impl App {
             );
             self.send_event(GameEvent::ReMeshAll);
         }
+        self.reload_post_effect();
         tracing::info!("resource packs reloaded");
     }
 }
