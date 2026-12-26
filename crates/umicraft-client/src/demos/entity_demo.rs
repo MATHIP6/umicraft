@@ -466,6 +466,7 @@ pub(crate) fn make_snapshot(
         tied_to_hand: false,
         local: false,
         ghost_visible: false,
+        team_color: None,
         flags: EntityFlags::new(0, 0x7F),
     }
 }

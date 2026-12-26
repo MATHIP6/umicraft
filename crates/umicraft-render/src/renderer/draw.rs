@@ -47,6 +47,7 @@ impl Renderer {
         sky_state: &SkyState,
     ) {
         self.panorama.prepare(encoder);
+        self.draw_outlines(encoder);
         // The reference clears to the fog colour; the dome fades into it.
         let clear = sky_state.fog.color;
         // With a menu that blurs the game, the world goes to a texture first.
@@ -201,6 +202,10 @@ impl Renderer {
         // portal come before the hotbar.
         self.screen.draw(&mut pass, &self.terrain_bind_group);
 
+        if let Some(outlines) = self.outlines() {
+            outlines.present(&mut pass);
+        }
+
         if blur {
             // The world is done: smooth it, lay it over the screen, and draw
             // the HUD and the menu sharp on top.
@@ -232,6 +237,27 @@ impl Renderer {
         draw_stats.ui += self.draw_ui(&mut pass, overlay);
         self.last_draw_calls.set(draw_stats);
         self.stamp(&mut pass, 5);
+    }
+
+    /// Draws the silhouettes of the outlined players on nothing and turns them
+    /// into outlines, which [`Self::draw`] lays over the world: they show
+    /// through walls. The depth buffer is only there for the pipeline.
+    fn draw_outlines(&self, encoder: &mut wgpu::CommandEncoder) {
+        let Some(outlines) = self.outlines() else {
+            return;
+        };
+        let mut pass = composite_pass(
+            encoder,
+            outlines.scene_view(),
+            &self.depth_view,
+            "silhouette pass",
+            wgpu::LoadOp::Clear(1.0),
+        );
+        let batches = self.outline_batches.iter();
+        self.entity_renderer
+            .render_silhouettes(&mut pass, &self.local_camera_bind_group, batches);
+        drop(pass);
+        outlines.run(encoder);
     }
 
     /// The opaque terrain, nearest chunk first: the SOLID quads (no alpha
@@ -507,7 +533,7 @@ impl Renderer {
     }
 }
 
-/// A pass over the final `view` after a blur of the world: cleared to black,
+/// A pass over the final `view` after a blur of the world: cleared to nothing,
 /// on the depth buffer of the world (kept with `LoadOp::Load`).
 fn composite_pass<'a>(
     encoder: &'a mut wgpu::CommandEncoder,
@@ -523,7 +549,7 @@ fn composite_pass<'a>(
             depth_slice: None,
             resolve_target: None,
             ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                 store: wgpu::StoreOp::Store,
             },
         })],

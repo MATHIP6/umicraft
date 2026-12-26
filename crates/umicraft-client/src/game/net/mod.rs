@@ -8,7 +8,7 @@ use std::sync::mpsc::SyncSender;
 use umicraft_game::chat::Position;
 use umicraft_game::entity::nametag::mob_tag;
 use umicraft_game::entity::{EntityKind, EntityRecord};
-use umicraft_game::hud::team_names::{player_label, sees_team_ghost};
+use umicraft_game::hud::team_names::{player_label, sees_team_ghost, team_color};
 use umicraft_game::inventory::payload;
 use umicraft_game::scoreboard::Scoreboard;
 use umicraft_game::server::ServerState;
@@ -103,6 +103,10 @@ pub(super) fn handle_net(
             .refresh_name_tags(|entity| entity_tag(scoreboard, own_name, entity));
         game.entities
             .refresh_ghosts(|entity| is_team_ghost(scoreboard, own_name, entity));
+        game.entities.refresh_team_colors(|entity| {
+            let profile = entity.profile.as_ref()?;
+            team_color(scoreboard, &profile.name)
+        });
     }
 }
 

@@ -284,6 +284,14 @@ fn fs_tinted(in: AdditiveOut) -> @location(0) vec4<f32> {
     return vec4<f32>(mix(rgb, camera.fog_color, fog_at(in.world_position, in.clip_position.w)), 1.0);
 }
 
+// The silhouette of a player whose outline a spectator sees: the flat colour of
+// the team, without texture, light or fog
+// (`RendererLivingEntity.setScoreTeamColor`).
+@fragment
+fn fs_silhouette(in: AdditiveOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(in.tint, 1.0);
+}
+
 // The shadow under an entity (MCP `Render.renderShadow`): a texture of black
 // fading to nothing, whose opacity is computed per vertex by the client and
 // packed in the low byte of `light`.

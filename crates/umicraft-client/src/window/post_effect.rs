@@ -8,10 +8,12 @@
 //! them the button does nothing.
 
 use umicraft_game::entity::EntityKind;
+use umicraft_game::gamemode::GameMode;
 use umicraft_game::view::Perspective;
-use umicraft_render::{PostEffect, PostFiles, Renderer};
+use umicraft_render::{PostEffect, PostError, PostFiles};
 
 use super::App;
+use crate::options::Action;
 use crate::resources::game_files::GameFiles;
 use crate::world_view::WorldView;
 
@@ -44,6 +46,9 @@ const SECRET_EFFECTS: [&str; 24] = [
     "spider",
 ];
 
+/// The effect that outlines the players for a spectator.
+const OUTLINE_EFFECT: &str = "entity_outline";
+
 impl PostFiles for GameFiles {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
         Self::read(self, path).map(std::borrow::Cow::into_owned)
@@ -69,6 +74,10 @@ pub(super) struct PostEffectState {
     secret: Option<usize>,
     current: Option<&'static str>,
     viewpoint: Viewpoint,
+    /// Whether the players are outlined this frame.
+    pub(super) outlines: bool,
+    /// Whether the outline effect was asked of the files, found or not.
+    outlines_loaded: bool,
 }
 
 impl PostEffectState {
@@ -125,10 +134,15 @@ fn mob_effect(kind: EntityKind) -> Option<&'static str> {
     }
 }
 
-/// Loads the effect `name` into the renderer; `false` when it cannot be used.
-fn load(renderer: &mut Renderer, files: &GameFiles, name: Option<&str>) -> bool {
+/// Loads the effect `name` and hands it to `install`; `false` when it cannot be
+/// used.
+fn load(
+    files: &GameFiles,
+    name: Option<&str>,
+    install: impl FnOnce(Option<&PostEffect>) -> Result<(), PostError>,
+) -> bool {
     let effect = name.map(|name| PostEffect::load(name, files)).transpose();
-    let loaded = effect.and_then(|effect| renderer.set_post_effect(effect.as_ref()));
+    let loaded = effect.and_then(|effect| install(effect.as_ref()));
     if let Err(error) = &loaded {
         tracing::warn!(%error, effect = name, "could not load the post effect");
     }
@@ -151,6 +165,30 @@ impl App {
         if self.post_effect.current != before {
             self.install_post_effect();
         }
+        self.sync_outlines();
+    }
+
+    /// Whether the players are outlined: a spectator holds the key
+    /// (`RenderGlobal.isRenderEntityOutlines`). The first time loads the effect.
+    fn sync_outlines(&mut self) {
+        let spectator = self
+            .world
+            .as_ref()
+            .is_some_and(|world| world.music_world().1 == GameMode::Spectator);
+        let outlines = spectator && self.held_in_game(Action::SpectatorOutlines);
+        if outlines && !self.post_effect.outlines_loaded {
+            self.post_effect.outlines_loaded = true;
+            self.install_outline_effect(Some(OUTLINE_EFFECT));
+        }
+        self.post_effect.outlines = outlines;
+    }
+
+    fn install_outline_effect(&mut self, name: Option<&str>) {
+        if let Some(renderer) = self.renderer.as_mut() {
+            load(&self.assets.files, name, |effect| {
+                renderer.set_outline_effect(effect)
+            });
+        }
     }
 
     /// The "Super Secret Settings..." button.
@@ -165,21 +203,29 @@ impl App {
     pub(super) fn reload_post_effect(&mut self) {
         self.post_effect.reload();
         self.install_post_effect();
+        // The next use of the outlines reads the new files.
+        self.post_effect.outlines_loaded = false;
+        self.install_outline_effect(None);
     }
 
     fn install_post_effect(&mut self) {
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
-        if !load(renderer, &self.assets.files, self.post_effect.current) {
+        let name = self.post_effect.current;
+        if !load(&self.assets.files, name, |effect| {
+            renderer.set_post_effect(effect)
+        }) {
+            // The renderer dropped the effect before the one that failed.
             self.post_effect.clear();
-            load(renderer, &self.assets.files, None);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use umicraft_render::Renderer;
+
     use super::*;
 
     fn first_person(spectated: Option<EntityKind>) -> Viewpoint {
@@ -254,8 +300,15 @@ mod tests {
         let files = GameFiles::jar_only();
         let failed: Vec<_> = SECRET_EFFECTS
             .into_iter()
-            .filter(|name| !load(&mut renderer, &files, Some(name)))
+            .filter(|name| {
+                !load(&files, Some(name), |effect| {
+                    renderer.set_post_effect(effect)
+                })
+            })
             .collect();
         assert_eq!(failed, [""; 0]);
+        assert!(load(&files, Some(OUTLINE_EFFECT), |effect| {
+            renderer.set_outline_effect(effect)
+        }));
     }
 }

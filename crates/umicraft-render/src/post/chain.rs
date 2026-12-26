@@ -23,6 +23,52 @@ pub(crate) struct Gpu<'a> {
     pub(crate) queue: &'a wgpu::Queue,
 }
 
+/// What an effect works on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PostInput {
+    /// The picture of the game, which the result replaces.
+    Game,
+    /// Silhouettes on nothing, which the effect reads from its `final` target
+    /// and leaves there; the result is laid over the game
+    /// (`RenderGlobal.renderEntityOutlineFramebuffer`).
+    Outlines,
+}
+
+impl PostInput {
+    /// The target the scene goes to and the result comes from.
+    fn target(self) -> &'static str {
+        match self {
+            Self::Game => MAIN_TARGET,
+            Self::Outlines => "final",
+        }
+    }
+
+    /// The entry point of the copies: the game is opaque.
+    fn copy_entry(self) -> &'static str {
+        match self {
+            Self::Game => "fs_opaque",
+            Self::Outlines => "fs_copy",
+        }
+    }
+
+    /// How the result goes onto the screen
+    /// (`tryBlendFuncSeparate(770, 771, 0, 1)`).
+    fn blend(self) -> Option<wgpu::BlendState> {
+        (self == Self::Outlines).then_some(wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::SrcAlpha,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        })
+    }
+}
+
 /// A program and the parts of its pass that outlive a change of the size.
 struct Stage {
     pass: Pass,
@@ -50,17 +96,19 @@ struct Targets {
     size: (u32, u32),
     scene: wgpu::TextureView,
     scene_group: wgpu::BindGroup,
-    main: wgpu::TextureView,
-    main_group: wgpu::BindGroup,
+    /// The target of [`PostInput::target`].
+    entry: wgpu::TextureView,
+    entry_group: wgpu::BindGroup,
     steps: Vec<Step>,
 }
 
 /// A post effect ready to run.
 pub(crate) struct PostChain {
     effect: PostEffect,
+    input: PostInput,
     stages: Vec<Stage>,
     copy_layout: wgpu::BindGroupLayout,
-    /// Scene to the main target, and the main target to the screen.
+    /// Scene to the entry target, and the entry target to the screen.
     enter: wgpu::RenderPipeline,
     leave: wgpu::RenderPipeline,
     samplers: Samplers,
@@ -82,10 +130,12 @@ impl PostChain {
     ///
     /// # Errors
     ///
-    /// [`PostError`] when a program does not translate or the device refuses it.
+    /// [`PostError`] when a program does not translate, the device refuses it or
+    /// the effect does not have the target of `input`.
     pub(crate) fn new(
         gpu: Gpu<'_>,
         effect: &PostEffect,
+        input: PostInput,
         size: (u32, u32),
         format: wgpu::TextureFormat,
     ) -> Result<Self, PostError> {
@@ -97,10 +147,14 @@ impl PostChain {
                 return Err(PostError::TargetSize(name.clone()));
             }
         }
+        let entry = input.target();
+        if entry != MAIN_TARGET && !effect.targets.iter().any(|(name, _)| name == entry) {
+            return Err(PostError::UnknownTarget(entry.to_owned()));
+        }
         // A pack writes the programs: whatever naga let through and the device
         // refuses must be an error, not the panic of an uncaptured one.
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let built = Self::build(gpu, effect, size, format);
+        let built = Self::build(gpu, effect, input, size, format);
         match pollster::block_on(scope.pop()) {
             Some(error) => Err(PostError::Device(error.to_string())),
             None => built,
@@ -110,6 +164,7 @@ impl PostChain {
     fn build(
         gpu: Gpu<'_>,
         effect: &PostEffect,
+        input: PostInput,
         size: (u32, u32),
         format: wgpu::TextureFormat,
     ) -> Result<Self, PostError> {
@@ -127,12 +182,37 @@ impl PostChain {
             target: sampler(device, wgpu::AddressMode::ClampToEdge, false),
             image: [false, true].map(|b| sampler(device, wgpu::AddressMode::Repeat, b)),
         };
-        let targets = Targets::new(gpu, effect, &stages, &samplers, &copy_layout, size, format);
+        let targets = Targets::new(
+            gpu,
+            (effect, input),
+            &stages,
+            &samplers,
+            &copy_layout,
+            size,
+            format,
+        );
         Ok(Self {
             effect: effect.clone(),
+            input,
             stages,
-            enter: copy_pipeline(device, &copy_layout, TARGET_FORMAT, false),
-            leave: copy_pipeline(device, &copy_layout, format, true),
+            enter: copy_pipeline(
+                device,
+                &copy_layout,
+                input.copy_entry(),
+                TARGET_FORMAT.into(),
+                false,
+            ),
+            leave: copy_pipeline(
+                device,
+                &copy_layout,
+                input.copy_entry(),
+                wgpu::ColorTargetState {
+                    format,
+                    blend: input.blend(),
+                    write_mask: wgpu::ColorWrites::ALL,
+                },
+                true,
+            ),
             copy_layout,
             samplers,
             scene_format: format,
@@ -144,7 +224,7 @@ impl PostChain {
     pub(crate) fn resize(&mut self, gpu: Gpu<'_>, size: (u32, u32)) {
         self.targets = Targets::new(
             gpu,
-            &self.effect,
+            (&self.effect, self.input),
             &self.stages,
             &self.samplers,
             &self.copy_layout,
@@ -172,7 +252,7 @@ impl PostChain {
         let targets = &self.targets;
         draw(
             encoder,
-            &targets.main,
+            &targets.entry,
             &self.enter,
             &targets.scene_group,
             0..3,
@@ -185,7 +265,7 @@ impl PostChain {
     /// Draws the result over the target of `pass`, which has the depth buffer.
     pub(crate) fn present(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.leave);
-        pass.set_bind_group(0, &self.targets.main_group, &[]);
+        pass.set_bind_group(0, &self.targets.entry_group, &[]);
         pass.draw(0..3, 0..1);
     }
 }
@@ -352,7 +432,7 @@ impl Stage {
 impl Targets {
     fn new(
         gpu: Gpu<'_>,
-        effect: &PostEffect,
+        (effect, input): (&PostEffect, PostInput),
         stages: &[Stage],
         samplers: &Samplers,
         copy_layout: &wgpu::BindGroupLayout,
@@ -381,6 +461,7 @@ impl Targets {
                 .cloned()
                 .unwrap_or_else(|| (main.clone(), size))
         };
+        let entry = target(input.target()).0;
         let steps = stages
             .iter()
             .map(|stage| {
@@ -412,9 +493,9 @@ impl Targets {
         Self {
             size,
             scene_group: copy_group(&scene),
-            main_group: copy_group(&main),
+            entry_group: copy_group(&entry),
             scene,
-            main,
+            entry,
             steps,
         }
     }
@@ -498,7 +579,8 @@ fn upload(gpu: Gpu<'_>, rgba: &[u8], (width, height): (u32, u32)) -> wgpu::Textu
 fn copy_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    format: wgpu::TextureFormat,
+    entry: &str,
+    target: wgpu::ColorTargetState,
     in_main_pass: bool,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -509,9 +591,9 @@ fn copy_pipeline(
         device,
         layout,
         (&shader, "vs_full"),
-        (&shader, "fs_opaque"),
+        (&shader, entry),
         wgpu::PrimitiveTopology::TriangleList,
-        format.into(),
+        target,
         in_main_pass.then(|| wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: Some(false),

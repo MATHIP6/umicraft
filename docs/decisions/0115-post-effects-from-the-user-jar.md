@@ -23,6 +23,10 @@ compile GLSL 1.20.
 - A pack can hold any program. A file that is missing, does not parse, or that
   the device refuses is a typed `PostError`, logged, and the game is drawn as
   it is.
+- The spectator outlines use the same chain: the silhouettes of the players are
+  drawn on nothing, `entity_outline.json` turns them into outlines, and the
+  result is laid over the game. The effect is loaded the first time the key is
+  held.
 - The targets have their bottom row first, as in OpenGL, because the programs
   count on it. The scene is flipped on the way in and on the way out.
 

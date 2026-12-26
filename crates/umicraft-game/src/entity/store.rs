@@ -10,6 +10,7 @@ use std::sync::Arc;
 use glam::{DVec3, Vec3};
 use umicraft_protocol::packets::play::Metadata;
 
+use crate::chat::style::Color;
 use crate::particles::MobBody;
 use crate::physics::EYE_HEIGHT;
 use crate::shapes::BlockSource;
@@ -584,6 +585,13 @@ impl EntityStore {
     pub fn refresh_ghosts(&mut self, sees: impl Fn(&EntityRecord) -> bool) {
         for entity in self.entities.values_mut() {
             entity.ghost_visible = sees(entity);
+        }
+    }
+
+    /// Sets the team colour of every entity (`color` gets the entity).
+    pub fn refresh_team_colors(&mut self, color: impl Fn(&EntityRecord) -> Option<Color>) {
+        for entity in self.entities.values_mut() {
+            entity.team_color = color(entity);
         }
     }
 

@@ -432,6 +432,10 @@ pub struct Renderer {
     motion_blur: MotionBlur,
     /// The post effect of the game ("Super Secret Settings"), if any.
     post: Option<PostChain>,
+    /// The effect that turns silhouettes into outlines, once it is loaded.
+    outline_effect: Option<PostChain>,
+    /// The silhouettes of the players a spectator sees outlined.
+    outline_batches: BatchBuffer,
     background_blur: bool,
     /// Every light level is full: the Fullbright mod.
     fullbright: bool,

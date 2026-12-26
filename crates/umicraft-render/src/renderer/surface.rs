@@ -131,12 +131,12 @@ impl Renderer {
         self.scene_blur
             .resize(&self.device, &self.queue, (width, height));
         self.motion_blur.invalidate();
-        if let Some(post) = self.post.as_mut() {
-            let gpu = Gpu {
-                device: &self.device,
-                queue: &self.queue,
-            };
-            post.resize(gpu, (width, height));
+        let gpu = Gpu {
+            device: &self.device,
+            queue: &self.queue,
+        };
+        for chain in self.post.iter_mut().chain(&mut self.outline_effect) {
+            chain.resize(gpu, (width, height));
         }
         self.ui_pass.resize(width, height);
         if self.offscreen.is_some() {

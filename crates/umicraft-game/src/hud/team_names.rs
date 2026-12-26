@@ -8,6 +8,7 @@
 //! `Entity.isInvisibleToPlayer` (see also [`crate::entity::nametag`] for the
 //! visibility rules and the prefix and suffix).
 
+use crate::chat::style::{Color, SECTION};
 use crate::entity::nametag::player_tag;
 use crate::scoreboard::{Scoreboard, SLOT_BELOW_NAME};
 
@@ -58,6 +59,20 @@ pub fn sees_team_ghost(scoreboard: &Scoreboard, local: &str, player: &str) -> bo
         return false;
     };
     team.name == own.name && team.sees_friendly_invisibles()
+}
+
+/// The colour of the team of `player`: the last one in its prefix
+/// (`RendererLivingEntity.setScoreTeamColor` through
+/// `FontRenderer.getFormatFromString`, where a colour drops what is before it).
+/// `None` without a team or without a colour.
+#[must_use]
+pub fn team_color(scoreboard: &Scoreboard, player: &str) -> Option<Color> {
+    let prefix = &scoreboard.team_of(player)?.prefix;
+    prefix
+        .split(SECTION)
+        .skip(1)
+        .filter_map(|part| part.chars().next().and_then(Color::from_code))
+        .last()
 }
 
 #[cfg(test)]
@@ -157,5 +172,30 @@ mod tests {
         let board = board_with_team(0b10, &["Bob"]);
         let team = board.team_of("Bob").expect("member");
         assert!(!team.allows_friendly_fire() && team.sees_friendly_invisibles());
+    }
+
+    #[test]
+    fn the_team_colour_is_the_last_one_of_the_prefix() {
+        let color = |prefix: &str| {
+            let mut board = Scoreboard::new();
+            board.apply_teams(&Teams::Create {
+                name: "team".to_owned(),
+                info: TeamInfo {
+                    display_name: String::new(),
+                    prefix: prefix.to_owned(),
+                    suffix: "§a".to_owned(),
+                    friendly_flags: 0,
+                    name_tag_visibility: "always".to_owned(),
+                    color: -1,
+                },
+                players: vec!["Bob".to_owned()],
+            });
+            team_color(&board, "Bob").map(Color::index)
+        };
+        assert_eq!(color("§c"), Some(12));
+        assert_eq!(color("§7[§lRed§4] §l"), Some(4));
+        assert_eq!(color("§l[Red]"), None);
+        assert_eq!(color("cafe"), None);
+        assert_eq!(team_color(&Scoreboard::new(), "Bob"), None);
     }
 }

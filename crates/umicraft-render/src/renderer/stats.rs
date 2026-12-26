@@ -111,6 +111,7 @@ impl Renderer {
             + self.additive_batches.capacity_bytes()
             + self.glint_batches.capacity_bytes()
             + self.ghost_batches.capacity_bytes()
+            + self.outline_batches.capacity_bytes()
             + self.shadow_batches.capacity_bytes()
             + self.hand.capacity_bytes();
         let pixel_count = u64::from(self.width) * u64::from(self.height);

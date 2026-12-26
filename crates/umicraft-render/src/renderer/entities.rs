@@ -37,6 +37,13 @@ impl Renderer {
         self.ghost_batches.set(&self.device, &self.queue, batches);
     }
 
+    /// Uploads the silhouettes of the players to outline: unlit vertices whose
+    /// light word is their red, green and blue. They show once
+    /// [`Self::set_outline_effect`] gave an effect.
+    pub fn upload_outlined_entities(&mut self, batches: &[(&[EntityVertex], &wgpu::BindGroup)]) {
+        self.outline_batches.set(&self.device, &self.queue, batches);
+    }
+
     /// Uploads the guardian beams: opaque, unlit vertices whose light word
     /// is their red, green and blue.
     pub fn upload_tinted_entities(&mut self, batches: &[(&[EntityVertex], &wgpu::BindGroup)]) {
@@ -84,6 +91,7 @@ impl Renderer {
         self.additive_batches.clear();
         self.glint_batches.clear();
         self.ghost_batches.clear();
+        self.outline_batches.clear();
         self.apparition_batches.clear();
         self.tinted_batches.clear();
         self.shadow_batches.clear();

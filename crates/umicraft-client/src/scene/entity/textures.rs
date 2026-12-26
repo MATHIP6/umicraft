@@ -110,6 +110,7 @@ pub struct EntityTextures {
     view_pitch: Cell<f32>,
     /// Whether the local player is a spectator, who sees invisible entities.
     viewer_is_spectator: Cell<bool>,
+    outlines_players: Cell<bool>,
     /// The pose of the players, 1.8 or 1.7 (ADR-0079).
     biped_style: Cell<BipedStyle>,
     /// Whether the shadows under the entities are drawn ("Entity Shadows").
@@ -307,6 +308,7 @@ impl EntityTextures {
             view_yaw: Cell::new(0.0),
             view_pitch: Cell::new(0.0),
             viewer_is_spectator: Cell::new(false),
+            outlines_players: Cell::new(false),
             biped_style: Cell::new(BipedStyle::V1_8),
             shadows_enabled: Cell::new(true),
             camera: Cell::new(glam::Vec3::ZERO),
@@ -407,6 +409,11 @@ impl EntityTextures {
     /// entities as ghosts (MCP `isInvisibleToPlayer`).
     pub fn set_viewer_spectator(&self, spectator: bool) {
         self.viewer_is_spectator.set(spectator);
+    }
+
+    /// Outlines the players, or not (`RenderGlobal.isRenderEntityOutlines`).
+    pub fn set_player_outlines(&self, on: bool) {
+        self.outlines_players.set(on);
     }
 
     /// Sets the pose the players are drawn in: the 1.7 one while the
@@ -579,6 +586,7 @@ impl EntityTextures {
             eye,
             super::Viewer {
                 spectator: self.viewer_is_spectator.get(),
+                outlines: self.outlines_players.get(),
                 style: self.biped_style.get(),
                 camera: Some(self.camera.get()),
             },
@@ -605,6 +613,7 @@ impl EntityTextures {
         renderer.upload_glint_entities(&glint);
         let ghost = bound_batches(&meshed.ghost, &textures);
         renderer.upload_ghost_entities(&ghost);
+        renderer.upload_outlined_entities(&bound_batches(&meshed.outlined, &textures));
         renderer.upload_tinted_entities(&bound_batches(&meshed.tinted, &textures));
         let apparition = apparition
             .as_ref()

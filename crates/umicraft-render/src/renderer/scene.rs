@@ -19,7 +19,7 @@ use crate::nametag::Nametag;
 use crate::outline::{DebugLine, OutlineBox};
 use crate::overlays::{Pictures, ScreenOverlays};
 use crate::particles::ParticleSprite;
-use crate::post::{Gpu, PostChain, PostEffect, PostError};
+use crate::post::{Gpu, PostChain, PostEffect, PostError, PostInput};
 use crate::sky::{SkyImage, SkyTextures};
 use crate::weather::PrecipitationField;
 use umicraft_packext::colors::lightmap::DimensionLightmaps;
@@ -270,15 +270,43 @@ impl Renderer {
     /// then drawn as it is.
     pub fn set_post_effect(&mut self, effect: Option<&PostEffect>) -> Result<(), PostError> {
         self.post = None;
-        if let Some(effect) = effect {
-            let gpu = Gpu {
-                device: &self.device,
-                queue: &self.queue,
-            };
-            let size = (self.width, self.height);
-            self.post = Some(PostChain::new(gpu, effect, size, self.scene_blur.format())?);
-        }
+        self.post = self.post_chain(effect, PostInput::Game)?;
         Ok(())
+    }
+
+    /// Sets the effect that turns the silhouettes of
+    /// [`Self::upload_outlined_entities`] into outlines
+    /// (`shaders/post/entity_outline.json`), or none.
+    ///
+    /// # Errors
+    ///
+    /// [`PostError`] when the effect cannot be used; there are no outlines then.
+    pub fn set_outline_effect(&mut self, effect: Option<&PostEffect>) -> Result<(), PostError> {
+        self.outline_effect = None;
+        self.outline_effect = self.post_chain(effect, PostInput::Outlines)?;
+        Ok(())
+    }
+
+    fn post_chain(
+        &self,
+        effect: Option<&PostEffect>,
+        input: PostInput,
+    ) -> Result<Option<PostChain>, PostError> {
+        let gpu = Gpu {
+            device: &self.device,
+            queue: &self.queue,
+        };
+        let size = (self.width, self.height);
+        effect
+            .map(|effect| PostChain::new(gpu, effect, input, size, self.scene_blur.format()))
+            .transpose()
+    }
+
+    /// The outline effect, when a player is outlined this frame.
+    pub(super) fn outlines(&self) -> Option<&PostChain> {
+        self.outline_effect
+            .as_ref()
+            .filter(|_| !self.outline_batches.is_empty())
     }
 
     /// Tells the motion blur where the eye of the player is while the camera shows

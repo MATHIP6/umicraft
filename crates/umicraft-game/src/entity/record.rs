@@ -114,6 +114,8 @@ pub struct EntityRecord {
     /// Whether the local player sees this entity's invisible body as a ghost
     /// because they share a team that allows it (MCP `isInvisibleToPlayer`).
     pub ghost_visible: bool,
+    /// The colour of the player's team, which the outline a spectator sees has.
+    pub team_color: Option<crate::chat::style::Color>,
     /// Ticks the entity has lived since it was spawned.
     pub age_ticks: u32,
     /// Ticks an arrow has flown since it was spawned or last bounced off an
@@ -248,6 +250,7 @@ impl EntityRecord {
             tied_to_hand: false,
             local: self.local,
             ghost_visible: self.ghost_visible,
+            team_color: self.team_color,
             flight_alive: self.health.is_none_or(|health| health > 0.0),
             leash_holder: self.leash,
             leash: None,
@@ -304,6 +307,7 @@ impl EntityRecord {
             mob: MobState::for_kind(kind, id.0.unsigned_abs()),
             local: false,
             ghost_visible: false,
+            team_color: None,
             age_ticks: 0,
             air_ticks: 0,
             frame_direction: 0,

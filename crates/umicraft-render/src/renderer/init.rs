@@ -549,6 +549,8 @@ impl Renderer {
             scene_blur,
             motion_blur: MotionBlur::new(format),
             post: None,
+            outline_effect: None,
+            outline_batches: BatchBuffer::default(),
             background_blur: false,
             fullbright: false,
             entity_batches: BatchBuffer::default(),

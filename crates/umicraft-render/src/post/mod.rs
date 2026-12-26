@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The post effects of the game: chains of full-screen programs read from the
-//! user's own files (MCP `ShaderGroup`), used by "Super Secret Settings".
+//! user's own files (MCP `ShaderGroup`), used by "Super Secret Settings"
+//! and the outlines a spectator sees.
 //!
 //! | Module | Owns |
 //! |---|---|
@@ -17,7 +18,7 @@ mod uniforms;
 
 use thiserror::Error;
 
-pub(crate) use chain::{Gpu, PostChain};
+pub(crate) use chain::{Gpu, PostChain, PostInput};
 pub use effect::{PostEffect, PostFiles};
 pub use glsl::GlslError;
 
