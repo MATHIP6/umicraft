@@ -567,6 +567,20 @@ impl WindowManager {
             .set_slot(index, super::stack::normalize(rest));
     }
 
+    /// Puts one item of `item_id` in the selected hotbar slot, in place of what
+    /// it holds (MCP `PlayerControllerMP.sendUseItem` stores the stack
+    /// `onItemRightClick` returns, such as an emptied bucket).
+    pub fn replace_selected(&mut self, item_id: i16) {
+        let index = HOTBAR_START + usize::from(self.selected_slot);
+        let stack = ItemStack {
+            item_id,
+            stack_size: 1,
+            damage: 0,
+            nbt: None,
+        };
+        self.inventory.set_slot(index, Some(stack));
+    }
+
     /// The helmet in the armour slot (slot 5 of the player window).
     #[must_use]
     pub fn helmet(&self) -> Option<&ItemStack> {

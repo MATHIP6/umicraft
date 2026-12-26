@@ -14,7 +14,7 @@
 use glam::DVec3;
 use umicraft_world::BlockPos;
 
-use crate::shapes::{selection_shape, Aabb, BlockSource};
+use crate::shapes::{selection_shape, Aabb, BlockShape, BlockSource};
 
 /// The reach distance of a player in survival mode
 /// (MCP `net/minecraft/client/multiplayer/PlayerControllerMP.java:342`).
@@ -116,6 +116,51 @@ pub fn raycast_where<S: BlockSource + ?Sized>(
     world: &S,
     accept: impl Fn(umicraft_world::BlockState, BlockPos) -> bool,
 ) -> Option<RayHit> {
+    cast(origin, direction, max_distance, world, |state, cell| {
+        if accept(state, cell) {
+            selection_shape(state, world, cell)
+        } else {
+            BlockShape::EMPTY
+        }
+    })
+}
+
+/// [`raycast`] that also stops at the sources of water and lava, as an empty
+/// bucket and a lily pad aim.
+///
+/// MCP `Item.getMovingObjectPositionFromPlayer(.., useLiquids)`:
+/// `BlockLiquid.canCollideCheck` only takes the level 0, and a liquid keeps
+/// the full bounds of `Block`.
+pub fn raycast_liquids<S: BlockSource + ?Sized>(
+    origin: DVec3,
+    direction: DVec3,
+    max_distance: f64,
+    world: &S,
+) -> Option<RayHit> {
+    cast(
+        origin,
+        direction,
+        max_distance,
+        world,
+        |state, cell| match state.kind() {
+            umicraft_world::BlockKind::Liquid if state.metadata() == 0 => {
+                BlockShape::single(Aabb::new(DVec3::ZERO, DVec3::ONE))
+            }
+            umicraft_world::BlockKind::Liquid | umicraft_world::BlockKind::Air => BlockShape::EMPTY,
+            _ => selection_shape(state, world, cell),
+        },
+    )
+}
+
+/// The cell walk of every ray: `shape` gives the boxes a cell stops the ray
+/// with, none to look through it.
+fn cast<S: BlockSource + ?Sized>(
+    origin: DVec3,
+    direction: DVec3,
+    max_distance: f64,
+    world: &S,
+    shape: impl Fn(umicraft_world::BlockState, BlockPos) -> BlockShape,
+) -> Option<RayHit> {
     let direction = direction.normalize();
     if direction == DVec3::ZERO || max_distance <= 0.0 {
         return None;
@@ -141,19 +186,17 @@ pub fn raycast_where<S: BlockSource + ?Sized>(
 
     for _ in 0..MAX_VISITED_CELLS {
         let state = world.block(cell.x, cell.y, cell.z);
-        if accept(state, cell) {
-            let block_origin = DVec3::new(cell.x as f64, cell.y as f64, cell.z as f64);
-            for local in selection_shape(state, world, cell).boxes() {
-                let shape_box = Aabb::new(local.min + block_origin, local.max + block_origin);
-                if let Some((distance, face)) = intersect(origin, direction, &shape_box) {
-                    if distance <= max_distance {
-                        return Some(RayHit {
-                            block: cell,
-                            face,
-                            position: origin + direction * distance,
-                            distance,
-                        });
-                    }
+        let block_origin = DVec3::new(cell.x as f64, cell.y as f64, cell.z as f64);
+        for local in shape(state, cell).boxes() {
+            let shape_box = Aabb::new(local.min + block_origin, local.max + block_origin);
+            if let Some((distance, face)) = intersect(origin, direction, &shape_box) {
+                if distance <= max_distance {
+                    return Some(RayHit {
+                        block: cell,
+                        face,
+                        position: origin + direction * distance,
+                        distance,
+                    });
                 }
             }
         }

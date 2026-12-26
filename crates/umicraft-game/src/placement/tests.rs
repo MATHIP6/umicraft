@@ -7,10 +7,10 @@ use crate::raycast::Face;
 
 /// A block source backed by a hash map.
 #[derive(Default)]
-struct Blocks(HashMap<(i32, i32, i32), BlockState>);
+pub(super) struct Blocks(HashMap<(i32, i32, i32), BlockState>);
 
 impl Blocks {
-    fn with(blocks: &[(i32, i32, i32, u16, u8)]) -> Self {
+    pub(super) fn with(blocks: &[(i32, i32, i32, u16, u8)]) -> Self {
         Self(
             blocks
                 .iter()
@@ -33,14 +33,14 @@ fn floor() -> Vec<(i32, i32, i32, u16, u8)> {
         .collect()
 }
 
-fn floor_with(extra: &[(i32, i32, i32, u16, u8)]) -> Blocks {
+pub(super) fn floor_with(extra: &[(i32, i32, i32, u16, u8)]) -> Blocks {
     let mut blocks = floor();
     blocks.extend_from_slice(extra);
     Blocks::with(&blocks)
 }
 
 /// A click on `face` of `block` at the face point `(u, v)`-ish `cursor`.
-fn hit(block: (i32, i32, i32), face: Face, cursor: [f64; 3]) -> RayHit {
+pub(super) fn hit(block: (i32, i32, i32), face: Face, cursor: [f64; 3]) -> RayHit {
     RayHit {
         block: BlockPos::new(block.0, block.1, block.2),
         face,
@@ -54,11 +54,11 @@ fn hit(block: (i32, i32, i32), face: Face, cursor: [f64; 3]) -> RayHit {
 }
 
 /// The top face of the floor block at the origin.
-fn top_of_origin() -> RayHit {
+pub(super) fn top_of_origin() -> RayHit {
     hit((0, 0, 0), Face::Up, [0.5, 1.0, 0.5])
 }
 
-fn stack(id: i16, damage: i16) -> ItemStack {
+pub(super) fn stack(id: i16, damage: i16) -> ItemStack {
     ItemStack {
         item_id: id,
         stack_size: 5,
@@ -68,7 +68,7 @@ fn stack(id: i16, damage: i16) -> ItemStack {
 }
 
 /// A player standing two blocks south of the origin, looking with `yaw`.
-fn player(yaw: f32) -> Placer<'static> {
+pub(super) fn player(yaw: f32) -> Placer<'static> {
     let mut placer = Placer::alone(Aabb::new(
         DVec3::new(0.2, 1.0, 2.2),
         DVec3::new(0.8, 2.8, 2.8),
@@ -93,7 +93,7 @@ fn placed(
     .unwrap_or_default()
 }
 
-fn at(x: i32, y: i32, z: i32, id: u16, meta: u8) -> (BlockPos, BlockState) {
+pub(super) fn at(x: i32, y: i32, z: i32, id: u16, meta: u8) -> (BlockPos, BlockState) {
     (BlockPos::new(x, y, z), BlockState::new(id, meta))
 }
 
@@ -466,21 +466,178 @@ fn a_chest_beside_another_turns_both_along_the_pair() {
     assert!(!can_place_on_side(&click));
 }
 
+/// What the item places on the top of the block `(id, meta)` under the origin,
+/// with `extra` around.
+fn placed_on(
+    support: (u16, u8),
+    extra: &[(i32, i32, i32, u16, u8)],
+    item: &ItemStack,
+) -> Vec<(BlockPos, BlockState)> {
+    let mut blocks = vec![(0, 0, 0, support.0, support.1)];
+    blocks.extend_from_slice(extra);
+    placed(&Blocks::with(&blocks), &top_of_origin(), item, &player(0.0))
+}
+
 #[test]
-fn unmodelled_items_are_sent_but_not_predicted() {
+fn plants_only_stand_on_their_soil() {
+    // (item, damage, ground, the metadata when it holds)
+    let cases = [
+        (6, 5, (2, 0), Some(5)),
+        (31, 1, (3, 0), Some(1)),
+        (37, 0, (60, 7), Some(0)),
+        (38, 8, (2, 0), Some(8)),
+        (38, 0, (1, 0), None),
+        (32, 0, (12, 0), Some(0)),
+        (32, 0, (2, 0), None),
+        (39, 0, (110, 0), Some(0)),
+        // Dark enough on stone, but glass is no full block.
+        (40, 0, (1, 0), Some(0)),
+        (40, 0, (20, 0), None),
+        (81, 0, (12, 0), Some(0)),
+        (81, 0, (2, 0), None),
+    ];
+    for (id, damage, ground, expected) in cases {
+        let wanted: Vec<_> = expected
+            .map(|meta| at(0, 1, 0, id as u16, meta))
+            .into_iter()
+            .collect();
+        assert_eq!(
+            placed_on(ground, &[], &stack(id, damage)),
+            wanted,
+            "{id}:{damage} on {ground:?}"
+        );
+    }
+}
+
+#[test]
+fn a_mushroom_refuses_bright_stone_but_not_podzol() {
+    struct Lit(Blocks);
+    impl BlockSource for Lit {
+        fn block(&self, x: i32, y: i32, z: i32) -> BlockState {
+            self.0.block(x, y, z)
+        }
+        fn light(&self, _: i32, _: i32, _: i32) -> u8 {
+            15
+        }
+    }
+    let mushroom = stack(39, 0);
+    for (ground, holds) in [((1, 0), false), ((3, 0), false), ((3, 2), true)] {
+        let world = Lit(Blocks::with(&[(0, 0, 0, ground.0, ground.1)]));
+        let click = PlaceClick {
+            world: &world,
+            hit: &top_of_origin(),
+            item: &mushroom,
+            placer: None,
+        };
+        assert_eq!(predict(&click).is_some(), holds, "{ground:?}");
+    }
+}
+
+#[test]
+fn a_cactus_keeps_its_sides_free() {
+    let beside = [(1, 1, 0, 1, 0)];
+    assert!(placed_on((12, 0), &beside, &stack(81, 0)).is_empty());
+    let flower = [(1, 1, 0, 37, 0)];
+    assert_eq!(placed_on((12, 0), &flower, &stack(81, 0)).len(), 1);
+}
+
+#[test]
+fn a_double_plant_brings_its_upper_half() {
+    assert_eq!(
+        placed_on((2, 0), &[], &stack(175, 4)),
+        vec![at(0, 2, 0, 175, 10), at(0, 1, 0, 175, 4)]
+    );
+    // No room above.
+    assert!(placed_on((2, 0), &[(0, 2, 0, 1, 0)], &stack(175, 4)).is_empty());
+}
+
+#[test]
+fn rails_and_plates_need_a_solid_top() {
+    assert_eq!(
+        placed_on((1, 0), &[], &stack(66, 0)),
+        vec![at(0, 1, 0, 66, 0)]
+    );
+    assert!(placed_on((85, 0), &[], &stack(66, 0)).is_empty());
+    // A plate also stands on a fence.
+    assert_eq!(
+        placed_on((85, 0), &[], &stack(70, 0)),
+        vec![at(0, 1, 0, 70, 0)]
+    );
+    assert!(placed_on((20, 0), &[], &stack(70, 0)).is_empty());
+}
+
+#[test]
+fn buttons_levers_and_hooks_take_the_clicked_side() {
+    let world = floor_with(&[(0, 1, -1, 1, 0), (0, 3, 0, 1, 0)]);
+    let floor_click = top_of_origin();
+    let wall = hit((0, 1, -1), Face::South, [0.5, 0.5, 1.0]);
+    let ceiling = hit((0, 3, 0), Face::Down, [0.5, 0.0, 0.5]);
+    let meta = |click: &RayHit, id: i16, yaw: f32| {
+        placed(&world, click, &stack(id, 0), &player(yaw))
+            .first()
+            .map(|(_, state)| state.metadata())
+    };
+    assert_eq!(meta(&floor_click, 77, 0.0), Some(5));
+    assert_eq!(meta(&wall, 143, 0.0), Some(3));
+    assert_eq!(meta(&ceiling, 77, 0.0), Some(0));
+    // A lever on a floor or a ceiling lies along the view.
+    assert_eq!(meta(&floor_click, 69, 0.0), Some(5));
+    assert_eq!(meta(&floor_click, 69, 90.0), Some(6));
+    assert_eq!(meta(&wall, 69, 90.0), Some(3));
+    assert_eq!(meta(&ceiling, 69, 0.0), Some(7));
+    assert_eq!(meta(&ceiling, 69, 90.0), Some(0));
+    // A tripwire hook only hangs on a wall, facing out of it (south is 0).
+    assert_eq!(meta(&wall, 131, 90.0), Some(0));
+    assert_eq!(meta(&floor_click, 131, 0.0), None);
+}
+
+#[test]
+fn a_vine_hangs_on_the_wall_behind_the_clicked_side() {
+    let world = floor_with(&[(0, 1, -1, 1, 0), (0, 3, 0, 1, 0)]);
+    // Clicked on the south side of a wall: attached to the north (4).
+    let wall = hit((0, 1, -1), Face::South, [0.5, 0.5, 1.0]);
+    assert_eq!(
+        placed(&world, &wall, &stack(106, 0), &player(0.0)),
+        vec![at(0, 1, 0, 106, 4)]
+    );
+    let ceiling = hit((0, 3, 0), Face::Down, [0.5, 0.0, 0.5]);
+    assert!(placed(&world, &ceiling, &stack(106, 0), &player(0.0)).is_empty());
+}
+
+#[test]
+fn snow_piles_up_layer_by_layer() {
+    let snow = stack(78, 0);
+    assert_eq!(placed_on((1, 0), &[], &snow), vec![at(0, 1, 0, 78, 0)]);
+    assert!(placed_on((79, 0), &[], &snow).is_empty(), "ice refuses it");
+    let on_pile = hit((0, 1, 0), Face::Up, [0.5, 0.375, 0.5]);
+    let world = floor_with(&[(0, 1, 0, 78, 2)]);
+    assert_eq!(
+        placed(&world, &on_pile, &snow, &player(0.0)),
+        vec![at(0, 1, 0, 78, 3)]
+    );
+    // A full pile starts another one above.
+    let world = floor_with(&[(0, 1, 0, 78, 7)]);
+    assert_eq!(
+        placed(&world, &on_pile, &snow, &player(0.0)),
+        vec![at(0, 2, 0, 78, 0)]
+    );
+}
+
+#[test]
+fn an_id_without_block_item_is_not_predicted() {
     let world = floor_with(&[]);
-    let poppy = stack(38, 0);
+    // Fire has no item.
+    let fire = stack(51, 0);
     let click = PlaceClick {
         world: &world,
         hit: &top_of_origin(),
-        item: &poppy,
+        item: &fire,
         placer: None,
     };
     assert!(can_place_on_side(&click));
     assert_eq!(predict(&click), None);
     // A plain item is no block item at all.
-    let stick = stack(280, 0);
-    assert_eq!(rule_of(stick.item_id), None);
+    assert_eq!(rule_of(280), None);
 }
 
 #[test]
@@ -495,8 +652,14 @@ fn nothing_is_placed_from_an_empty_stack_or_above_the_world() {
         DVec3::new(5.0, 0.0, 5.0),
         DVec3::new(5.6, 1.8, 5.6),
     ));
-    assert!(placed(&roof, &top, &stack(4, 0), &high).is_empty());
-    // A torch is not solid: it may go in the top layer.
+    // The reference client fills the top layer; the server has its own limit.
+    assert_eq!(
+        placed(&roof, &top, &stack(4, 0), &high),
+        vec![at(0, 255, 0, 4, 0)]
+    );
+    let highest = Blocks::with(&[(0, 255, 0, 1, 0)]);
+    let above = hit((0, 255, 0), Face::Up, [0.5, 1.0, 0.5]);
+    assert!(placed(&highest, &above, &stack(4, 0), &high).is_empty());
     assert_eq!(
         placed(&roof, &top, &stack(50, 0), &high),
         vec![at(0, 255, 0, 50, 5)]

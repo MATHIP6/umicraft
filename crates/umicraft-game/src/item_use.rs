@@ -15,6 +15,7 @@
 //! item ids and the activatable blocks are tables taken from the reference
 //! classes cited on each.
 
+use glam::DVec3;
 use umicraft_protocol::packets::play::serverbound::DiggingStatus;
 use umicraft_protocol::packets::play::{Facing, ItemStack};
 use umicraft_world::{BlockPos, BlockState};
@@ -24,7 +25,7 @@ use crate::entity::EntityRecord;
 use crate::gamemode::GameMode;
 use crate::interaction::{Interaction, Outgoing};
 use crate::items::{self, ItemKind, ToolKind};
-use crate::placement::{self, PlaceClick, Placement, Placer};
+use crate::placement::{self, AirUse, HeldChange, PlaceClick, Placement, Placer, Used};
 use crate::raycast::RayHit;
 use crate::shapes::BlockSource;
 
@@ -192,13 +193,6 @@ pub fn door_toggle<W: BlockSource + ?Sized>(world: &W, clicked: BlockPos) -> Opt
     })
 }
 
-/// Whether the item is a block item: its id is the id of its block
-/// (MCP `ItemBlock`, ids below 256).
-#[must_use]
-pub fn is_block_item(item: &ItemStack) -> bool {
-    (1..256).contains(&item.item_id)
-}
-
 /// How the player drops what it holds (the `Q` key, `Ctrl+Q`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DropKind {
@@ -268,6 +262,12 @@ pub struct UseTick<'a, W: BlockSource + ?Sized> {
     /// The player, who decides how a block is turned and may not be in the
     /// way of the block it places.
     pub player: Option<Placer<'a>>,
+    /// The eye of the player.
+    pub eye: DVec3,
+    /// The unit vector the player looks along.
+    pub look: DVec3,
+    /// Whether poured water is lost: in the Nether.
+    pub water_vaporizes: bool,
     /// Whether the sneak key is held.
     pub sneaking: bool,
     /// The selected hotbar slot.
@@ -291,10 +291,19 @@ pub struct UseOutput {
     pub swing: bool,
     /// The wooden door the click swings, to apply and play at once.
     pub door: Option<DoorToggle>,
-    /// The blocks the client places itself (MCP `ItemBlock.onItemUse` runs
-    /// on the client), to write at once; the held stack loses one item
-    /// outside creative.
+    /// The blocks the client places itself (MCP `ItemStack.onItemUse` runs
+    /// on the client), to write at once.
     pub placed: Option<Placement>,
+    /// What becomes of the held stack outside creative.
+    pub held: HeldChange,
+}
+
+impl UseOutput {
+    /// Records what the item did.
+    fn apply(&mut self, used: Used) {
+        self.placed = used.placed;
+        self.held = used.held;
+    }
 }
 
 /// The use state of the local player (MCP `EntityPlayer.itemInUse`).
@@ -397,51 +406,9 @@ impl ItemUse {
             }
         }
         if let Some(hit) = tick.target.filter(|hit| is_solid(tick.world, hit)) {
-            let activated = tick.mode != GameMode::Spectator
-                && (!tick.sneaking || held.is_none())
-                && is_activatable(block_id(tick.world, &hit));
-            if activated {
-                output.door = door_toggle(tick.world, hit.block);
-            }
-            let item = held.cloned().unwrap_or(ItemStack::EMPTY);
-            let places = held.is_some_and(is_block_item) && tick.mode.can_place();
-            let place = PlaceClick {
-                world: tick.world,
-                hit: &hit,
-                item: &item,
-                placer: tick.player.as_ref(),
-            };
-            // MCP `PlayerControllerMP.onPlayerRightClick`:
-            // 1. If the block is activated, send the block placement packet and swing.
-            // 2. Else if holding an ItemBlock and mode can place, check `canPlaceBlockOnSide`:
-            //    if blocked by player collision, skip the block placement (falls through to sendUseItem).
-            // 3. Otherwise (non-block item or empty hand on non-activatable block),
-            //    always send the block placement packet (without setting expected placement).
-            let packet = if activated {
-                Some(Interaction::activate_block(&hit, item))
-            } else if places {
-                placement::can_place_on_side(&place).then(|| {
-                    // `onItemUse` runs after the packet went out; adventure
-                    // players may not edit (`canPlayerEdit`).
-                    let placed = (tick.mode != GameMode::Adventure)
-                        .then(|| placement::predict(&place))
-                        .flatten();
-                    let target = placed
-                        .as_ref()
-                        .and_then(Placement::position)
-                        .unwrap_or_else(|| placement::target(tick.world, &hit));
-                    output.placed = placed;
-                    interaction.place_block(tick.mode, &hit, target, item.clone())
-                })
-            } else {
-                Some(Interaction::activate_block(&hit, item))
-            };
-            if let Some(packet) = packet {
-                output.packets.push(packet);
-                if activated || places {
-                    output.swing = true;
-                    return;
-                }
+            if click_block(interaction, tick, &hit, held, output) {
+                output.swing = true;
+                return;
             }
         }
         if let Some(item) = held.filter(|_| tick.mode != GameMode::Spectator) {
@@ -452,6 +419,15 @@ impl ItemUse {
             // swings the arm at the cast and at the retrieve (no other item's
             // `onItemRightClick` does); the server only shows it to the others.
             output.swing |= item.item_id == FISHING_ROD;
+            let used = placement::use_in_air(&AirUse {
+                world: tick.world,
+                item,
+                eye: tick.eye,
+                look: tick.look,
+                allow_edit: tick.mode.can_edit(),
+                water_vaporizes: tick.water_vaporizes,
+            });
+            output.apply(used.unwrap_or_default());
             self.start(tick, item);
         }
     }
@@ -481,6 +457,52 @@ impl ItemUse {
     }
 }
 
+/// The click on a block (MCP `PlayerControllerMP.onPlayerRightClick`), `true`
+/// when it swings the arm and leaves the item alone.
+///
+/// The block goes first (a door, a chest). Else a block item that does not
+/// fit sends nothing at all, and any other item is used on the block, after
+/// the packet.
+fn click_block<W: BlockSource + ?Sized>(
+    interaction: &mut Interaction,
+    tick: &UseTick<'_, W>,
+    hit: &RayHit,
+    held: Option<&ItemStack>,
+    output: &mut UseOutput,
+) -> bool {
+    let item = held.unwrap_or(&ItemStack::EMPTY);
+    if tick.mode == GameMode::Spectator {
+        output
+            .packets
+            .push(Interaction::activate_block(hit, item.clone()));
+        return true;
+    }
+    if (!tick.sneaking || held.is_none()) && is_activatable(block_id(tick.world, hit)) {
+        output.door = door_toggle(tick.world, hit.block);
+        output
+            .packets
+            .push(Interaction::activate_block(hit, item.clone()));
+        return true;
+    }
+    let click = PlaceClick {
+        world: tick.world,
+        hit,
+        item,
+        placer: tick.player.as_ref(),
+    };
+    if !placement::can_place_on_side(&click) {
+        return false;
+    }
+    let used = placement::use_on_block(&click, tick.mode.can_edit());
+    let target = used.and_then(|used| used.placed?.position());
+    output.packets.push(match target {
+        Some(target) => interaction.place_block(tick.mode, hit, target, item.clone()),
+        None => Interaction::activate_block(hit, item.clone()),
+    });
+    output.apply(used.unwrap_or_default());
+    used.is_some()
+}
+
 /// `Player Digging` with the release status
 /// (MCP `PlayerControllerMP.onStoppedUsingItem`).
 fn release_packet() -> Outgoing {
@@ -505,7 +527,6 @@ mod tests {
     use super::*;
     use crate::entity::{EntityId, EntityKind};
     use crate::raycast::Face;
-    use glam::DVec3;
     use umicraft_world::BlockState;
 
     /// One stone block at the origin, air elsewhere.
@@ -548,6 +569,9 @@ mod tests {
             target: None,
             world: &Stone,
             player: None,
+            eye: DVec3::new(0.5, 10.0, 0.5),
+            look: DVec3::Y,
+            water_vaporizes: false,
             sneaking: false,
             slot: 0,
             item,
@@ -802,6 +826,50 @@ mod tests {
         );
     }
 
+    /// Regression test: a sign, a hoe or a seed also sent the use in the air
+    /// and never swung the arm.
+    #[test]
+    fn an_item_that_works_on_the_block_swings_and_is_not_used_in_the_air() {
+        let (mut state, mut interaction) = (ItemUse::new(), Interaction::new());
+        let sign = item(323, 0);
+        let mut click = tick(Some(&sign), true, true);
+        click.target = Some(hit());
+        let output = run(&mut state, &mut interaction, &click);
+        assert!(output.swing);
+        assert_eq!(output.packets.len(), 1);
+        assert!(matches!(output.packets[0], Outgoing::Place { .. }));
+        assert_eq!(output.held, HeldChange::Keep);
+    }
+
+    #[test]
+    fn a_bucket_clicked_on_a_block_pours_with_the_use_of_the_item() {
+        let (mut state, mut interaction) = (ItemUse::new(), Interaction::new());
+        let water = item(326, 0);
+        let mut click = tick(Some(&water), true, true);
+        click.target = Some(hit());
+        click.eye = DVec3::new(0.5, 3.0, 0.5);
+        click.look = DVec3::NEG_Y;
+        let output = run(&mut state, &mut interaction, &click);
+        assert_eq!(output.packets.len(), 2);
+        assert!(matches!(output.packets[1], Outgoing::UseItem { .. }));
+        assert!(!output.swing);
+        assert!(output.placed.is_some());
+        assert_eq!(output.held, HeldChange::Replace(325));
+    }
+
+    #[test]
+    fn a_spectator_swings_at_a_block_and_opens_nothing() {
+        let (mut state, mut interaction) = (ItemUse::new(), Interaction::new());
+        let cobble = item(4, 0);
+        let mut click = tick(Some(&cobble), true, true);
+        click.target = Some(hit());
+        click.mode = GameMode::Spectator;
+        let output = run(&mut state, &mut interaction, &click);
+        assert!(output.swing);
+        assert_eq!(output.packets.len(), 1);
+        assert_eq!(output.placed, None);
+    }
+
     #[test]
     fn an_adventure_player_sends_the_click_but_places_nothing() {
         let (mut state, mut interaction) = (ItemUse::new(), Interaction::new());
@@ -850,6 +918,9 @@ mod tests {
                 target: Some(hit()),
                 world: &Table,
                 player: None,
+                eye: DVec3::new(0.5, 10.0, 0.5),
+                look: DVec3::Y,
+                water_vaporizes: false,
                 sneaking,
                 slot: 0,
                 item: held,
@@ -962,6 +1033,9 @@ mod tests {
                 target: Some(hit()),
                 world: &world,
                 player: None,
+                eye: DVec3::new(0.5, 10.0, 0.5),
+                look: DVec3::Y,
+                water_vaporizes: false,
                 sneaking,
                 slot: 0,
                 item: held,
@@ -1007,6 +1081,9 @@ mod tests {
             target: Some(hit()),
             world,
             player: Some(player_in_the_way()),
+            eye: DVec3::new(0.5, 10.0, 0.5),
+            look: DVec3::Y,
+            water_vaporizes: false,
             sneaking: false,
             slot: 0,
             item: held,

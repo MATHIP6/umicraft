@@ -63,3 +63,24 @@ stands) and other entities count.
   exception of `canBlockBePlaced` is not ported; adventure mode never
   predicts (no `CanPlaceOn` support); `isBlockNormalCube` treats unloaded
   chunks like loaded ones.
+
+## Update (2026-12-25)
+
+All block items now have a rule, and `Rule::Unmodelled` only remains for ids
+without a block item. Two more entry points complete the port:
+
+- `placement::use_on_block` is `ItemStack.onItemUse` for every item. Its answer
+  also decides the arm swing and whether the use of the item is sent as a second
+  packet. Beds, signs, banners, skulls, hoes, bone meal and spawn eggs answer
+  `true` and set nothing: the reference returns before it touches a remote world,
+  so the context above was wrong to list beds, signs and skulls as predicted.
+- `placement::use_in_air` is `Item.onItemRightClick` for buckets and lily pads,
+  which aim with their own five-block ray.
+
+Adventure mode now reads `CanPlaceOn`. The solid-block limit at y = 255 was
+removed: the 1.8.8 reference has none on the client.
+
+What the client leaves to the server on purpose: the shape of a rail
+(`onBlockAdded` does not run on a remote world) and the line between two tripwire
+hooks, which the reference does compute; the server sends both a round trip
+later.
