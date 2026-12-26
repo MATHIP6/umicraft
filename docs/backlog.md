@@ -8,59 +8,28 @@ picked up, and delete it when it is done.
 
 ## Rendering
 
-### Item animations (clock, compass)
-- **Problem:** the block textures animate (ADR-0023) but the clock and the
-  compass item textures stay on their first frame. The reference drives them
-  by the world time and the heading (`TextureAtlasSpriteClock/Compass`), not by
-  the `.mcmeta` timeline, and no item is drawn before P3 anyway.
-- **Where:** `build_atlas` in `crates/umicraft-assets/src/client_resources.rs`
-  skips every key outside `blocks/`.
-- **Milestone:** P3 (item models).
-
-### UI vertex colours are not linearised for the sRGB target
-- **Problem:** `gui_overlay.wgsl` returns `texel * vertex_color` and the render
-  target is sRGB (`Rgba8UnormSrgb` headless, the adapter default on a window),
-  so a colour written for a plain 8-bit framebuffer comes out too light: the
-  vanilla tooltip background `0x100010` showed as a bright purple and the
-  blue `0x5555FF` text as periwinkle. White and black are unaffected. Only the
-  tooltip is fixed, on the CPU (`linear` / `vanilla` in
-  `crates/umicraft-client/src/screens/tooltip.rs`, commit f379d02); every other
-  coloured UI element (coloured chat and HUD text, button and slot fills, the
-  death screen, the debug screen) still has it.
-- **Also suspected:** every multiplicative brightness factor applied to a texel in the shaders (world face shade 0.6 / 0.8 / 0.5, entity shade, item lighting) is multiplied in linear space, so it darkens less than the vanilla factor does on 8-bit values. The GUI block icons are fixed by converting the factor (`gui_face_factor` in `crates/umicraft-mesh/src/item.rs`); check the terrain and entity shaders against the vanilla screenshots.
-- **Fix to investigate:** convert the vertex colour in the shader
-  (`pow(rgb, 2.4)` piecewise sRGB decode); tinting a texel by a colour is exact
-  in linear space. Then remove the CPU conversion of the tooltip, and re-tune any
-  colour that was adjusted by eye. Alpha blending also happens in linear space
-  while vanilla blends the sRGB values, so translucent fills (dimming
-  `0.55` black, drag highlight) differ slightly; decide whether to emulate the
-  vanilla blend or accept it. Compare with the vanilla screenshots
-  (owner's set, outside the repository, spec §3).
-- **Where:** `crates/umicraft-render/src/gui_overlay.wgsl`,
-  `crates/umicraft-render/src/ui_pass.rs`; the surface format is chosen in
-  `Renderer::new_windowed`.
-- **Milestone:** P9 / P10 (HUD, screens) or the screenshot comparison of P13.
+- **Barrier particle:** `ParticleKind::Barrier` is requested around a creative
+  player but `create` (`crates/umicraft-game/src/particles/behaviours/mod.rs`)
+  has no factory for it, so barrier blocks show no marker
+  (MCP `Barrier.Factory`, registered in `EffectRenderer`).
+- **Boss effects:** the boss-bar darkening of the sky, fog and lightmap is
+  missing, and so are the boss and end-credits music.
+- **Water fog:** Respiration and Aqua Affinity do not thin it
+  (`crates/umicraft-render/src/fog/mod.rs`).
+- **Boat splash particles** are left out (`crates/umicraft-game/src/entity/boat.rs`).
 
 ## Game logic
 
-### Item use and pick block gaps (ADR-0022)
-- **Problem:** the use and pick tables are hand-written (item ids for food,
-  drinks, swords and the bow; block-to-item redirects and variant masks). Items
-  whose `onItemUse` succeeds locally (hoes, seeds, signs, doors, bone meal)
-  still send the in-air use packet after the block one, and do not swing.
-  Picking an entity (creative) and the `Ctrl` + pick block-entity copy are
-  missing; the bow draw animation, its FOV zoom and the item models need P3.
-- **Milestone:** P3 (item registry) removes the tables; entity picking is P6.
+### Pick block and placement gaps
+
+- **Pick block:** picking an entity (creative) and `Ctrl` + pick block (copy of
+  the block entity NBT) are missing (`crates/umicraft-game/src/pick.rs`).
+- **Placement prediction:** plants, rails, buttons, levers, doors, beds, signs
+  and redstone wait for the server's answer (ADR-0077, `Rule::Unmodelled` in
+  `crates/umicraft-game/src/placement.rs`), which shows at a high ping.
 
 ## Performance (spec §7, ahead of M14)
 
-- **No frame-time benchmark:** the M6 acceptance measured the meshing time as
-  a proxy. Add a frame benchmark before any rendering optimisation.
-- **No frustum culling:** every uploaded chunk is drawn each frame, including
-  behind the camera.
-- **Mesh queue without priority:** the workers share one FIFO behind a
-  `Mutex` (`crates/umicraft-client/src/meshing/pool.rs`); spec §7.1 asks for a
-  priority by distance and view direction.
 - **Each column is meshed about twice while a world loads,** because a new
   column dirties its loaded neighbours. Delaying the mesh until the four
   neighbours are loaded would roughly halve the work.
@@ -69,11 +38,8 @@ picked up, and delete it when it is done.
 
 ## Robustness and tests
 
-- **Fuzzing:** the decoder is only exercised by a random-bytes test
-  (`crates/umicraft-testkit/tests/integration.rs`). Spec §11 and NET-13 ask for
-  `cargo fuzz` targets and `proptest` on the packet decoders and the chunk
-  parser.
-- **CI coverage:** CI runs on Linux only and does not run the GPU tests,
+- **CI coverage:** CI tests the client on Linux only (the launcher
+  also on Windows) and does not run the GPU tests,
   `cargo doc -D warnings` or a live Paper server.
 
 ## Architecture
@@ -84,22 +50,14 @@ picked up, and delete it when it is done.
 
 ## Chat, HUD and options (left by M10)
 
-- **Clicks and hover in the chat:** `clickEvent` and `show_text` are parsed and
-  kept on each run, but the chat has no pointer interaction. `open_url` must
-  stay unfollowed or ask for confirmation (ADR-0017 decision 2).
-- **Vsync option:** the renderer has no way to change the present mode.
 - **Not run against a live server:** the chat, the tab completion, the
   scoreboard, the titles and the options screen are covered by unit tests and
   `--hud-demo` only. Run a session on Paper or PandaSpigot 1.8.8, including a
   `/scoreboard`, a `/title` and a Wither.
-- **Head icons in the tab list:** 1.8 draws them on encrypted connections only,
-  so they arrive with M13.
 - **Two fallback fonts:** the HUD overlay font
   (`crates/umicraft-render/src/font.rs`) and the UI fallback font
   (`crates/umicraft-ui/src/text.rs`) have different glyph sets; the UI one still
   lacks `<` and `>`.
-- **Options screen on short windows:** the controls tab needs about 540 pixels
-  of height and is not scrollable.
 - **`--view-distance` has no "not given" state,** so a value of 8 cannot
   override a saved render distance.
 
@@ -112,8 +70,3 @@ picked up, and delete it when it is done.
   MIT/Apache-2.0 on `origin`.
 - **Needed before any public release:** a legal review (spec §3, rule 8), or a
   clean-room re-derivation of the derived parts.
-
-## Entities
-
-### Critical-hit particles
-- **Problem:** `Animation` 4 and 5 (crits) need the particle system (P8).

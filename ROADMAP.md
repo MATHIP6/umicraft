@@ -54,9 +54,9 @@ First assessed on `main` at `27838a4` (details in `docs/roadmap-review.md`
 | M7 First-run assets & resource packs | **Done** (confirmed by the owner); language files used since P9/P10, animated texture timeline checked in P7h | P7 |
 | M8 Entities | P5 code complete (2026-11-24); owner comparison with vanilla open | P5 |
 | M9 Inventory & containers | **Done** in P3 and P4 (validated by the owner on 2026-11-22) | — |
-| M10 Chat, scoreboard, settings, keybinds | P9 code complete; not compared with vanilla on screen yet. Settings, keybinds and every options page done in P10 (code complete, owner validation open; Smooth Camera, Super Secret Settings, Force Unicode Font and pack icons are out) | P9, P10 |
+| M10 Chat, scoreboard, settings, keybinds | P9 code complete; not compared with vanilla on screen yet. Settings, keybinds and every options page done in P10 (code complete, owner validation open; Smooth Camera, Super Secret Settings and Force Unicode Font are out) | P9, P10 |
 | M11 Audio | Partial — code complete (index, engine, cues, packets, GUI clicks, volumes, music, non-blocking measured); owner validation by ear open | P11 |
-| M12 Accounts & main menu | Title, server list, connecting, disconnected, statistics and achievements screens done in P10 (code complete, owner validation open; Realms, LAN and SRV are out); account manager and chooser code complete in F1 (ADR-0067/0068) | P10 (rest of menus), F1 (accounts) |
+| M12 Accounts & main menu | Title, server list, connecting, disconnected, statistics and achievements screens done in P10 (code complete, owner validation open; Realms and LAN are out; SRV lookup done in ADR-0110); account manager and chooser code complete in F1 (ADR-0067/0068) | P10 (rest of menus), F1 (accounts) |
 | M13 Premium authentication | Session join and encryption done in P12 (launcher session, ADR-0053/0054; tested against a fake server, owner check with a real token open); Microsoft login, keychain and isolation code complete in F1, not tried against real Microsoft servers | P12, F1 |
 | M14 Performance pass | Started early as F2 (ADR-0058): phases 0 to 5 done (`docs/tasks/f2/README.md`, numbers in `docs/perf-log.md`) | F2 |
 | M15 Modding API v1 | F3.0–F3.9 done on `feat/modding-api` (ADR-0086/0087, `docs/tasks/f3/README.md`), API frozen as 1.0; a manual pass in a real window is pending | F3 |
@@ -603,9 +603,9 @@ and mouse-button rebinding, chat, skin, sounds, resource packs, language,
 Snooper) persisted in `options.toml`; language system.
 
 **Deliberately out or inert** (see `docs/parity.md`): Singleplayer, Minecraft
-Realms (no row, owner decision), Open to LAN and LAN entries, SRV lookup,
+Realms (no row, owner decision), Open to LAN and LAN entries,
 Super Secret Settings, Broadcast Settings (Twitch), 3D Anaglyph, Use VBOs,
-Force Unicode Font and right-to-left text, resource pack icons (`pack.png`),
+Force Unicode Font and right-to-left text,
 Smooth Camera, Spectator Outlines and the streaming keys, the title logo
 easter egg, premium login (F1; P12 accepts a launcher session), sound playback (P11; volumes are stored).
 
@@ -640,7 +640,7 @@ volumes, `--no-audio`, `--audio-probe`) and the 20 Hz music driver. Music
 tracks decode on a worker thread (ADR-0052). Measured: with a loader and a
 device that stall 40 ms per operation, calls from the 20 Hz game thread and the
 60 fps render thread take p99 9 us, max 27 us (`tests/stall_latency.rs`,
-`docs/perf-log.md`). Out: jukebox/record playback, end-boss and credits music,
+`docs/perf-log.md`). Out: end-boss and credits music,
 HRTF, pack-aware sounds.
 
 **Owner validation checklist** (needs the assets from `--setup-assets` and a

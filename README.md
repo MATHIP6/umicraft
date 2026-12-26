@@ -33,33 +33,48 @@ An independent Rust client for Minecraft: Java Edition 1.8.x servers
 ## Status
 
 The project follows [`ROADMAP.md`](ROADMAP.md), whose goal is parity with the
-vanilla 1.8.8 client. We are roughly at **F2**, the performance pass (started
-early, see ADR-0058 and `docs/tasks/f2/README.md`), while the remaining parity
-phases (P-series) are still being completed.
+vanilla 1.8.8 client. The parity phases P0 to P12 are code complete. What
+remains is mostly checking them against vanilla, in a real window and on real
+servers: no row of [`docs/parity.md`](docs/parity.md) is signed off yet.
 
 **Already working**
 
-- [x] Offline-mode login and a streaming play session
-- [x] Chunk and block decoding, with chunk meshing on worker threads
-- [x] Real 1.8 block models, textures, smooth lighting and ambient occlusion
-- [x] Sky, sun, moon, clouds, fog and translucent water, glass and leaves
-- [x] Official asset setup with SHA-1 verification, plus resource pack layering
-      and hot reloading
-- [x] Player simulation, block breaking and placing, and chat
-- [x] Entities: every 1.8 mob, object and vehicle with its layers, skins,
-      capes and name tags (P5, awaiting comparison with vanilla)
-- [x] A custom UI layer with a title screen and a server list
+- [x] Offline-mode login, and online-mode login with a launcher session or a
+      Microsoft account
+- [x] Chunks, real 1.8 block models, smooth lighting, sky, weather, fog and
+      translucent blocks
+- [x] Player simulation, block breaking and placing, vehicles
+- [x] Items and inventory: item models, tooltips, every container screen and the
+      creative inventory
+- [x] Entities: every 1.8 mob, object and vehicle, with skins, capes and name
+      tags
+- [x] Combat: attack, knockback, critical hits, bow, death and respawn
+- [x] Particles and screen overlays
+- [x] HUD: hotbar, health, chat, tab list, scoreboard, titles, boss bar and F3
+- [x] Title screen, server list, pause menu, statistics, achievements and
+      persisted options with key rebinding
+- [x] Audio: sound effects, music and volumes
+- [x] Official asset setup with SHA-1 verification, resource packs with hot
+      reloading, server resource packs and OptiFine-style pack features
+- [x] Built-in mods (Right Shift in game) and client themes
+- [x] A launcher with automatic updates
 
-**Still to come**
+**Still missing**
 
-- [ ] Items and inventory
-- [ ] Full entity support and combat
-- [ ] Particles
-- [ ] HUD and options screens
-- [ ] Audio
-- [ ] Online-mode login
+- [ ] Client-side placement of plants, rails, buttons, levers, doors, beds,
+      signs and redstone (they appear when the server answers)
+- [ ] Picking an entity, and `Ctrl` + pick block, in creative mode
+- [ ] Barrier block markers and boat splash particles
+- [ ] Boss effects: darker sky and fog, boss and end-credits music
+- [ ] Respiration and Aqua Affinity in the underwater fog
+- [ ] Smooth Camera, Force Unicode Font, Spectator Outlines and Super Secret
+      Settings
+- [ ] The modding API (developed on a branch, not merged)
+- [ ] Parity sign-off against vanilla (P13)
 
-See the roadmap for the full list.
+Singleplayer, Open to LAN and Realms are out of scope for now.
+
+See the roadmap and [`docs/backlog.md`](docs/backlog.md) for the details.
 
 ## Workspace
 
@@ -71,10 +86,16 @@ See the roadmap for the full list.
 | `umicraft-assets` | Official asset transport, verified cache, client jar and atlas |
 | `umicraft-model` | 1.8 blockstates/models, parent chains, block registry, baked quads |
 | `umicraft-world` | Block states, paletted chunk columns, world updates |
+| `umicraft-game` | Game logic: movement, collision, items, inventory, combat, entities, particles |
 | `umicraft-mesh` | Cube/model chunk mesher and texture-layer mapping |
 | `umicraft-render` | wgpu renderer, camera, textures, HUD and UI draw-list pass |
+| `umicraft-packext` | Resource-pack feature formats: custom sky, entity models, connected textures |
 | `umicraft-ui` | Immediate-mode UI: layout, focus, widgets, font atlas, draw list |
+| `umicraft-audio` | Sound index, decoding, attenuation, music and the audio thread |
+| `umicraft-auth` | Launcher sessions, Microsoft and offline accounts, session join |
+| `umicraft-builtin-mods` | Built-in mods: registry, settings and HUD placement |
 | `umicraft-client` | Windowed play, headless session, screenshots and demos |
+| `umicraft-launcher` | Installs, updates and starts the client |
 | `umicraft-testkit` | Fake server, packet capture/replay, test utilities |
 
 ## Getting started
@@ -147,11 +168,23 @@ start. Always use `--release`: a debug build is several times slower.
 | `Space` | Jump |
 | `Shift` | Sneak |
 | `Ctrl` | Sprint |
-| Left click | Capture the mouse, then break a block |
-| Right click | Place a block |
-| `1`–`9` | Select the hotbar slot |
-| `T` | Open the chat |
-| `Esc` | Release the mouse, or quit when the mouse is not captured |
+| Left click | Attack, or break a block |
+| Right click | Use the item, or place a block |
+| Middle click | Pick the targeted block |
+| `1`–`9`, mouse wheel | Select the hotbar slot |
+| `E` | Open the inventory |
+| `Q` | Drop the held item |
+| `T`, `/` | Open the chat, or start a command |
+| `Tab` | Show the player list |
+| `F2` | Take a screenshot |
+| `F3` | Show the debug screen |
+| `F5` | Change the perspective |
+| `F11` | Toggle fullscreen |
+| `C` | Zoom (Zoom mod) |
+| Right `Shift` | Open the mods menu |
+| `Esc` | Open the pause menu, or close the current screen |
+
+Most of them can be changed in Options > Controls.
 
 #### Other modes
 

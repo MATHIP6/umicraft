@@ -49,8 +49,6 @@ checks beyond what `Weather` answers.
   fragments (`blockcrack`, `blockdust`) use white like `getRenderColor` would for
   untinted blocks.
 - Opaque particles do not write depth (see `umicraft_render::particles`).
-- `Effect` 2002 (potion splash) passes no potion colour yet (the item tables of
-  `ItemPotion.getColorFromDamage` are not ported), so its spell sparks are black.
 - The ambient rain splashes assume fancy graphics (the video options live on
   the render thread). `Weather` approximates the biome with the climate table
   (precipitation and a temperature of at least 0.15).
