@@ -348,7 +348,7 @@ fn row_corner(gui: &Gui, index: usize, offset: f32) -> [f32; 2] {
 fn row_at(gui: &Gui, pointer: [f32; 2], offset: f32) -> Option<usize> {
     let inside_x = (pointer[0] - gui.cx()).abs() <= ENTRY_WIDTH / 2.0;
     let relative = pointer[1] - LIST_TOP - LIST_PADDING + offset;
-    (inside_x && relative >= 0.0).then(|| (relative / SLOT_HEIGHT) as usize)
+    (inside_x && relative >= 0.0).then_some((relative / SLOT_HEIGHT) as usize)
 }
 
 #[cfg(test)]

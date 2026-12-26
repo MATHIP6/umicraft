@@ -140,7 +140,7 @@ pub fn large_explode_quad(particle: &Particle, partial_ticks: f32) -> Option<Lar
     let progress =
         (particle.age as f32 + partial_ticks) * LARGE_EXPLODE_LAST_FRAME / particle.max_age as f32;
     let frame = progress as u32;
-    (frame <= 15).then(|| LargeExplodeQuad {
+    (frame <= 15).then_some(LargeExplodeQuad {
         u: (frame % 4) as f32 / 4.0,
         v: (frame / 4) as f32 / 4.0,
         half_extent: 2.0 * size,
