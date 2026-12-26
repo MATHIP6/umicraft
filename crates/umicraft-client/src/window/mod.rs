@@ -133,6 +133,8 @@ struct App {
     cpu: CpuSplit,
     /// The slow frames, kept when `UMICRAFT_SPIKES` is set (perf 3, P3-0c).
     spikes: Option<SpikeRing>,
+    /// The cinematic camera, while its key has it on.
+    smooth_camera: Option<crate::input::smooth_camera::SmoothCamera>,
     /// The zoom of the Zoom mod.
     zoom: Zoom,
     /// The item tooltip of the Item Inspector mod.

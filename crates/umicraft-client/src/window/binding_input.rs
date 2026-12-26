@@ -6,6 +6,7 @@
 //! way for keys and mouse buttons).
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use umicraft_core::lang::Lang;
 use umicraft_render::RenderError;
@@ -14,6 +15,7 @@ use winit::keyboard::KeyCode;
 
 use super::App;
 use crate::game::GameEvent;
+use crate::input::smooth_camera::SmoothCamera;
 use crate::options::{Action, Binding};
 use crate::screenshot::file;
 
@@ -83,6 +85,12 @@ impl App {
                 self.presses.drop_item = Some(self.drop_kind())
             }
             Action::TogglePerspective => self.presses.toggle_perspective = true,
+            Action::SmoothCamera => {
+                self.smooth_camera = match self.smooth_camera {
+                    Some(_) => None,
+                    None => Some(SmoothCamera::new(Instant::now())),
+                };
+            }
             Action::ToggleSelection if self.mods.worldedit_cui().is_some() => {
                 self.hide_selection = !self.hide_selection;
             }

@@ -16,6 +16,7 @@ use umicraft_game::item_use::DropKind;
 
 pub(crate) mod clipboard;
 pub(crate) mod mouse_look;
+pub(crate) mod smooth_camera;
 pub(crate) mod ui;
 
 /// The movement key state, sampled by an input source.
