@@ -30,6 +30,8 @@ const MAX_TICKS_PER_CALL: u32 = 4;
 pub enum MusicWorld {
     /// No world is loaded: title, server list, connecting.
     Menu,
+    /// The credits roll.
+    Credits,
     /// In a world, in `dimension` (`0` overworld, `-1` Nether, `1` End).
     Playing {
         /// The dimension id.
@@ -49,6 +51,7 @@ impl MusicWorld {
     pub fn situation(self) -> MusicSituation {
         match self {
             Self::Menu => MusicSituation::Menu,
+            Self::Credits => MusicSituation::Credits,
             Self::Playing { dimension: -1, .. } => MusicSituation::Nether,
             Self::Playing {
                 dimension: 1, boss, ..
@@ -195,6 +198,7 @@ mod tests {
             .situation()
         };
         assert_eq!(MusicWorld::Menu.situation(), MusicSituation::Menu);
+        assert_eq!(MusicWorld::Credits.situation(), MusicSituation::Credits);
         assert_eq!(in_world(0, GameMode::Survival), MusicSituation::Game);
         assert_eq!(in_world(0, GameMode::Adventure), MusicSituation::Game);
         assert_eq!(in_world(0, GameMode::Spectator), MusicSituation::Game);

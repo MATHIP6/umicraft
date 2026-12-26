@@ -132,6 +132,7 @@ impl App {
         let in_world = self.session.is_some()
             && !matches!(self.screen, Screen::Connecting | Screen::Disconnected);
         let world = match self.world.as_ref() {
+            Some(_) if self.screen == Screen::Credits => MusicWorld::Credits,
             Some(world) if in_world => {
                 let (dimension, gamemode) = world.music_world();
                 let boss = world.hud().boss.is_some();

@@ -20,6 +20,7 @@ pub(crate) mod achievements;
 pub(crate) mod anvil_field;
 pub(crate) mod connection_end;
 pub(crate) mod creative;
+pub(crate) mod credits;
 pub(crate) mod effect_list;
 pub(crate) mod enchant_book;
 pub(crate) mod inventory;
@@ -70,6 +71,8 @@ pub enum Screen {
     Connecting,
     /// The session ended; the reason is shown with a way back to the list.
     Disconnected,
+    /// The end poem and the credits, after leaving the End.
+    Credits,
     /// The statistics, opened from the game menu.
     Stats,
     /// The achievements, opened from the game menu.
@@ -99,8 +102,8 @@ impl Screen {
     }
 
     /// Whether this is a full-screen menu that replaces the world view: the
-    /// title screen, the server list with its dialogs, connecting and
-    /// disconnected. They draw the dirt or panorama background themselves.
+    /// title screen, the server list with its dialogs, connecting,
+    /// disconnected and the credits. They draw the dirt or panorama background themselves.
     #[must_use]
     pub const fn is_menu(self) -> bool {
         matches!(
@@ -113,6 +116,7 @@ impl Screen {
                 | Self::Connecting
                 | Self::Disconnected
                 | Self::Loading
+                | Self::Credits
         )
     }
 
@@ -145,6 +149,8 @@ impl Screen {
             Self::Options => options_origin,
             Self::Loading => Self::Loading,
             Self::Title => Self::Title,
+            // The roll closes itself: the server waits for an answer.
+            Self::Credits => Self::Credits,
             Self::ServerList => Self::Title,
             Self::ServerEdit
             | Self::ConfirmDelete
@@ -181,6 +187,7 @@ mod tests {
             Screen::Achievements,
             Screen::Mods,
             Screen::Loading,
+            Screen::Credits,
         ] {
             assert!(screen.blocks_game_input(), "{screen:?} must own the input");
         }

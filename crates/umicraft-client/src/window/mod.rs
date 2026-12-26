@@ -53,6 +53,7 @@ use state::{Assets, ChatUi, FrameClock, FrameScratch, InputTracking, OptionsMenu
 mod binding_input;
 mod chat_control;
 mod creative_window;
+mod credits;
 mod death;
 mod debug_chords;
 mod font_sync;
@@ -227,6 +228,8 @@ struct App {
     anvil_field: AnvilField,
     /// The open book or sign screen.
     text_screens: TextScreens,
+    /// The credits, while [`Screen::Credits`] is current.
+    credits: Option<crate::screens::credits::Credits>,
     /// The resource pack the connected server offered (NET-11).
     server_pack: server_pack_control::ServerPackRuntime,
     /// The timing of the displayed frames.

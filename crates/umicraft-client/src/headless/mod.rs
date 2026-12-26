@@ -144,6 +144,7 @@ pub fn run(args: &Args) -> Result<(), ClientError> {
                 | RenderEvent::Creative(_)
                 | RenderEvent::TextScreen(_)
                 | RenderEvent::ServerPack(_)
+                | RenderEvent::Credits(_)
                 | RenderEvent::Sounds(_)
                 | RenderEvent::LookSlot(_)
                 | RenderEvent::Stats(_)

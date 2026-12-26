@@ -8,9 +8,8 @@ picked up, and delete it when it is done.
 
 ## Rendering
 
-- **End credits:** `Change Game State` 4 (the player leaves the End) is ignored,
-  so there is no credits screen or music and the respawn request the server
-  waits for is never sent.
+- **Credits screen:** the vignette over its edges and the vertical mirroring of
+  its dirt tiles are left out (`crates/umicraft-ui/src/menus/credits.rs`).
 
 ## Game logic
 

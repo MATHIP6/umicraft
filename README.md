@@ -61,7 +61,6 @@ servers: no row of [`docs/parity.md`](docs/parity.md) is signed off yet.
 
 **Still missing**
 
-- [ ] The end credits, shown when leaving the End
 - [ ] Smooth Camera, Force Unicode Font, Spectator Outlines and Super Secret
       Settings
 - [ ] The modding API (developed on a branch, not merged)

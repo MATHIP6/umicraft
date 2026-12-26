@@ -116,7 +116,7 @@ pub enum GameEvent {
     BookEdited(BookPacket),
     /// An interaction with the creative inventory screen.
     Creative(CreativeEvent),
-    /// The player pressed "Respawn" on the death screen.
+    /// The player pressed "Respawn" on the death screen or left the credits.
     Respawn,
     /// The statistics screen opened: ask the server for the counters.
     RequestStats,
@@ -279,6 +279,9 @@ pub enum RenderEvent {
     Creative(Box<CreativeView>),
     /// The server or the held item asks for a book or sign screen.
     TextScreen(Box<TextScreenRequest>),
+    /// The player left the End: the window shows the end poem and the credits
+    /// to the player of this name, then sends [`GameEvent::Respawn`].
+    Credits(String),
     /// The server offers a resource pack (`Resource Pack Send`).
     ServerPack(Box<ServerPackRequest>),
     /// The statistics changed.

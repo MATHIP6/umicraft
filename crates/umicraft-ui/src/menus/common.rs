@@ -29,6 +29,19 @@ pub(crate) const DIM_GRAY: Color = [0.5, 0.5, 0.5, 1.0];
 pub(crate) const LIGHT_GRAY: Color = [0.667, 0.667, 0.667, 1.0];
 /// The height of one text line in GUI units (`FontRenderer.FONT_HEIGHT`).
 pub(crate) const LINE_HEIGHT: f32 = 9.0;
+/// The product name drawn as the logo.
+pub const LOGO_TEXT: &str = "Umicraft";
+/// The warm colour of the logo.
+const LOGO_COLOR: Color = [0.96, 0.78, 0.28, 1.0];
+/// The logo text is this many times the GUI scale (the vanilla logo is 44
+/// units high, 32 units fit its band).
+const LOGO_FACTOR: f32 = 4.0;
+/// Width of one half of the logo texture, in texels and GUI units.
+const LOGO_HALF_WIDTH: f32 = 155.0;
+/// Height of the logo, in texels and GUI units.
+const LOGO_HEIGHT: f32 = 44.0;
+/// The row of the second half in `minecraft.png`.
+const LOGO_HALF_ROW: u32 = 45;
 
 /// The vanilla GUI space of one frame: the viewport divided by the GUI scale.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -169,6 +182,31 @@ impl Gui {
             shadow,
             obfuscation_tick(Instant::now()),
         ) / self.scale
+    }
+
+    /// Draws the vanilla logo with its top at GUI `top`: two 155x44 blits of
+    /// `minecraft.png`, the left half at `(0, 0)` and the right half at
+    /// `(0, 45)`, side by side from `x = width / 2 - 137`
+    /// (`GuiMainMenu.drawScreen`). The rare easter-egg variant that reorders
+    /// the left half is not reproduced. Without the texture the product name
+    /// takes its place.
+    pub(crate) fn logo(&self, ui: &mut Ui, atlas: &FontAtlas, top: f32) {
+        let Some(sheet) = ui.menu_art().logo else {
+            let name = TextPlacement {
+                at: [self.cx(), top + 6.0],
+                color: LOGO_COLOR,
+                factor: LOGO_FACTOR,
+                centered: true,
+            };
+            self.text(ui, atlas, LOGO_TEXT, name);
+            return;
+        };
+        let left = self.cx() - 137.0;
+        for (x, v) in [(left, 0), (left + LOGO_HALF_WIDTH, LOGO_HALF_ROW)] {
+            let src = sheet.sub(0, v, LOGO_HALF_WIDTH as u32, LOGO_HEIGHT as u32);
+            let dst = self.rect(x, top, LOGO_HALF_WIDTH, LOGO_HEIGHT);
+            ui.draw().image(src, dst, WHITE);
+        }
     }
 
     /// Draws white text centred on GUI x `x` at GUI y `y`.

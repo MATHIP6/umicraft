@@ -17,6 +17,7 @@ pub mod background;
 mod common;
 pub mod confirm;
 pub mod connecting;
+pub mod credits;
 pub mod disconnected;
 mod hover_arrows;
 pub mod loading;
@@ -43,9 +44,10 @@ pub use achievements::{draw_toast, toast_offset};
 pub use background::{
     draw_dirt, draw_list_background, draw_list_overlay, draw_menu_background, BrandArt, MenuArt,
 };
-pub use common::ScrollbarDrag;
+pub use common::{ScrollbarDrag, LOGO_TEXT};
 pub use confirm::{confirm_layout, ConfirmLayout, ConfirmOutcome, ConfirmScreen};
 pub use connecting::{connecting_cancel_rect, ConnectStage, ConnectingOutcome, ConnectingScreen};
+pub use credits::CreditsRoll;
 pub use disconnected::{DisconnectedOutcome, DisconnectedScreen};
 pub use loading::LoadingScreen;
 pub use mods::{
@@ -71,5 +73,5 @@ pub use stats::{
 };
 pub use title::{
     modern_title_layout, title_layout, ModernTitleLayout, TitleInfo, TitleLayout, TitleOutcome,
-    TitleScreen, TitleStyle, LOGO_TEXT, SPLASHES, WORDMARK,
+    TitleScreen, TitleStyle, SPLASHES, WORDMARK,
 };

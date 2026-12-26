@@ -26,7 +26,7 @@ use umicraft_world::{BlockPos, ChunkPos, LightLevel, World};
 
 use super::look::Look;
 use super::messages::{ChunkEvent, Frame, RenderEvent, TextScreenRequest};
-use super::state::Game;
+use super::state::{EndCredits, Game};
 use super::view::{biome_at, debug_world, player_view, sky_temperature};
 use crate::pack_offer::ServerPackRequest;
 use crate::scene::fog::fog_context;
@@ -229,6 +229,18 @@ pub(super) fn publish_text_screens(game: &mut Game, frames: &SyncSender<RenderEv
     }
     for request in requests {
         let _ = frames.try_send(RenderEvent::TextScreen(Box::new(request)));
+    }
+}
+
+/// Asks the window for the credits; a full queue is tried again next tick,
+/// since the player is stuck until they end.
+pub(super) fn publish_credits(game: &mut Game, frames: &SyncSender<RenderEvent>) {
+    if game.end_credits == EndCredits::Requested
+        && frames
+            .try_send(RenderEvent::Credits(game.own_name.clone()))
+            .is_ok()
+    {
+        game.end_credits = EndCredits::Shown;
     }
 }
 

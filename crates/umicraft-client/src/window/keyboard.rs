@@ -99,6 +99,7 @@ impl App {
             | Screen::Accounts
             | Screen::Connecting
             | Screen::Disconnected
+            | Screen::Credits
             | Screen::Stats
             | Screen::Achievements => {
                 self.handle_menu_screen_key(&event);

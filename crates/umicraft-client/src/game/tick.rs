@@ -33,7 +33,8 @@ use super::particles::{
     spawn_spawner_particles,
 };
 use super::publish::{
-    publish_chunks, publish_frame, publish_sounds, publish_status, publish_text_screens,
+    publish_chunks, publish_credits, publish_frame, publish_sounds, publish_status,
+    publish_text_screens,
 };
 use super::state::Game;
 use crate::hud::social as social_view;
@@ -159,6 +160,7 @@ pub(super) fn tick(
     sync_held_item_before_click(game, queue, since);
     run_pick_blocks(game, queue);
     publish_text_screens(game, frames);
+    publish_credits(game, frames);
     tick_hand(game);
     let sneaking = game
         .state

@@ -23,7 +23,7 @@ use super::messages::{GameEvent, RenderEvent};
 use super::net::handle_net;
 use super::publish::{publish_chunks, publish_inventory, publish_look, publish_status};
 use super::session::GameChannels;
-use super::state::Game;
+use super::state::{EndCredits, Game};
 use super::tick::tick;
 use super::TICK;
 use crate::input::InputUpdate;
@@ -500,7 +500,10 @@ pub(super) fn handle_event(
             // MCP `GuiGameOver.actionPerformed`: `respawnPlayer` sends
             // `Client Status` (PERFORM_RESPAWN); the server answers with
             // `Respawn` and a new health.
-            if game.dead() {
+            // `GuiWinGame.sendRespawnPacket` asks the same after the credits.
+            let left_the_end = game.end_credits != EndCredits::None;
+            if game.dead() || left_the_end {
+                game.end_credits = EndCredits::None;
                 queue.push(ClientCommand::Respawn);
             }
             false

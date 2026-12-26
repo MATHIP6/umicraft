@@ -16,7 +16,7 @@
 mod classic;
 pub mod modern;
 
-pub use classic::{title_layout, TitleLayout, LOGO_TEXT, SPLASHES};
+pub use classic::{title_layout, TitleLayout, SPLASHES};
 pub use modern::{modern_title_layout, ModernTitleLayout, WORDMARK};
 
 use umicraft_core::lang::Lang;
