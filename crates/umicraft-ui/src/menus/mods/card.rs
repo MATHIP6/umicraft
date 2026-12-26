@@ -68,6 +68,7 @@ pub(super) fn mod_icon(id: &str) -> Icon {
         "direction_hud" => Icon::Compass,
         "capes" => Icon::Cape,
         "scoreboard" => Icon::Scoreboard,
+        "item_inspector" => Icon::Inspector,
         _ => Icon::Grid,
     }
 }
@@ -204,8 +205,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_scoreboard_mod_has_its_own_icon_and_an_unknown_mod_the_grid() {
+    fn some_mods_have_their_own_icon_and_an_unknown_mod_the_grid() {
         assert_eq!(mod_icon("scoreboard"), Icon::Scoreboard);
+        assert_eq!(mod_icon("item_inspector"), Icon::Inspector);
         assert_eq!(mod_icon("not_a_mod"), Icon::Grid);
     }
 }

@@ -17,6 +17,7 @@ mod cps;
 mod direction_hud;
 mod fps;
 mod fullbright;
+mod item_inspector;
 mod keystrokes;
 mod legacy_animations;
 mod motion_blur;
@@ -53,6 +54,7 @@ pub fn all() -> Vec<Box<dyn BuiltinMod>> {
         Box::new(zoom::Zoom),
         Box::new(no_hurt_cam::NoHurtCam),
         Box::new(scoreboard::Scoreboard),
+        Box::new(item_inspector::ItemInspector),
         Box::new(legacy_animations::LegacyAnimations),
         Box::new(capes::Capes),
         Box::new(skin_layers_3d::SkinLayers3d),
