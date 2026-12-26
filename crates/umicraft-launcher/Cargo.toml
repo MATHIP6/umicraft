@@ -39,7 +39,7 @@ winresource = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 # Renders the window off screen to check every state (tests/window.rs).
-egui_kittest = { version = "0.37", features = ["wgpu"] }
+egui_kittest = { version = "0.38", features = ["wgpu"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [[bin]]
