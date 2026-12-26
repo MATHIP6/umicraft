@@ -21,6 +21,7 @@ use umicraft_ui::menus::{HudEditorOutcome, ModsOutcome};
 use crate::debug::better_f3::BetterF3;
 use crate::game::CuiPaint;
 use crate::input::InputState;
+use crate::mods::item_inspector::ItemInspectorSettings;
 use crate::mods::zoom::ZoomSettings;
 use crate::options::ModsOptions;
 use crate::scene::entity::{CapeSettings, OwnCape, SkinLayerSettings};
@@ -39,6 +40,10 @@ const NO_HURT_CAM_ID: &str = "no_hurt_cam";
 
 /// The id of the Scoreboard mod, whose settings the HUD draws the sidebar with.
 const SCOREBOARD_ID: &str = "scoreboard";
+
+/// The id of the Item Inspector mod, whose settings the item tooltips are drawn
+/// with.
+const ITEM_INSPECTOR_ID: &str = "item_inspector";
 
 /// The id of the 1.7 Animations mod, whose toggles the game thread is given.
 const LEGACY_ANIMATIONS_ID: &str = "legacy_animations";
@@ -262,6 +267,19 @@ impl ModsRuntime {
             .map_or_else(SidebarStyle::default, |view| SidebarStyle {
                 show_scores: view.settings.bool("show_scores"),
                 scale: view.settings.number("scale"),
+            })
+    }
+
+    /// The Item Inspector settings while it is on, `None` while it is off and
+    /// the item tooltips are the vanilla ones (ADR-0114).
+    #[must_use]
+    pub(crate) fn item_inspector(&self) -> Option<ItemInspectorSettings> {
+        self.registry
+            .mods()
+            .find(|view| view.meta.id.as_str() == ITEM_INSPECTOR_ID && view.enabled)
+            .map(|view| ItemInspectorSettings {
+                scroll_speed: view.settings.number("scroll_speed"),
+                show_nbt: view.settings.bool("show_nbt"),
             })
     }
 
@@ -792,6 +810,21 @@ mod tests {
             .set_enabled(SCOREBOARD_ID, false)
             .expect("the mod exists");
         assert_eq!(runtime.scoreboard(), SidebarStyle::default());
+    }
+
+    #[test]
+    fn the_item_inspector_is_on_by_default_and_gone_when_switched_off() {
+        let mut runtime = ModsRuntime::new(&ModsOptions::default());
+        let defaults = ItemInspectorSettings {
+            scroll_speed: 3.0,
+            show_nbt: true,
+        };
+        assert_eq!(runtime.item_inspector(), Some(defaults));
+        runtime
+            .registry_mut()
+            .set_enabled(ITEM_INSPECTOR_ID, false)
+            .expect("the mod exists");
+        assert_eq!(runtime.item_inspector(), None);
     }
 
     #[test]

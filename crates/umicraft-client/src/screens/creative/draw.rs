@@ -34,6 +34,7 @@ use umicraft_render::PORTRAIT_KEY;
 use umicraft_ui::widgets::slot;
 use umicraft_ui::{draw_item, FontAtlas, Rect, TextStyle, Ui};
 
+use crate::mods::item_inspector::{HoverSpot, ItemInspector, TooltipPlace};
 use crate::resources::item_icons::{slot_item, ItemView};
 use crate::screens::creative::layout::CreativeLayout;
 use crate::screens::creative::view::CreativeView;
@@ -306,22 +307,27 @@ fn key_line(key: &str) -> TooltipLine {
     }
 }
 
-/// The tooltip under the pointer: a tab name, the delete slot or the hovered
-/// item (the item only while the cursor is empty, like `GuiContainer`).
-fn hover_lines(scene: &CreativeScene<'_>, point: (i32, i32)) -> Vec<TooltipLine> {
+/// The text of what is under a point relative to the window besides the items:
+/// the name of a tab or of the delete slot, which hide the item tooltip.
+fn hover_line(scene: &CreativeScene<'_>, point: (i32, i32)) -> Option<TooltipLine> {
     if let Some(tab) = hovered_tab(point.0, point.1) {
-        return vec![key_line(&tab.translation_key())];
+        return Some(key_line(&tab.translation_key()));
     }
-    if scene.creative.tab.shows_player_inventory() && over_bin(point.0, point.1) {
-        return vec![key_line(BIN_SLOT_KEY)];
-    }
+    (scene.creative.tab.shows_player_inventory() && over_bin(point.0, point.1))
+        .then(|| key_line(BIN_SLOT_KEY))
+}
+
+/// The item under a point relative to the window and its slot (only while the
+/// cursor is empty, like `GuiContainer`).
+fn hovered_item<'a>(
+    scene: &'a CreativeScene<'_>,
+    point: (i32, i32),
+) -> Option<(HoverSpot, &'a ItemStack)> {
     if scene.window.cursor.is_some() {
-        return Vec::new();
+        return None;
     }
-    umicraft_game::inventory::creative::slot_at(scene.creative.tab, point.0, point.1)
-        .and_then(|slot| stack_in(scene, slot))
-        .map(|stack| item_lines(scene.creative.tab, stack, scene.maps))
-        .unwrap_or_default()
+    let slot = umicraft_game::inventory::creative::slot_at(scene.creative.tab, point.0, point.1)?;
+    Some((HoverSpot::Creative(slot), stack_in(scene, slot)?))
 }
 
 /// The tooltip of a hovered item. On the search tab vanilla inserts the name
@@ -343,12 +349,14 @@ fn item_lines(tab: CreativeTab, stack: &ItemStack, maps: Option<&MapStore>) -> V
 /// Draws the creative inventory as a modal overlay: the window, its slots,
 /// the stack on the cursor and the tooltip under the pointer. Returns where
 /// the player model of the Inventory tab goes, like the survival screen.
+/// `inspector` draws the tooltip of a hovered item.
 pub fn draw_creative_overlay(
     ui: &mut Ui,
     atlas: &FontAtlas,
     viewport: Rect,
     layout: &CreativeLayout,
     scene: &CreativeScene<'_>,
+    inspector: &mut ItemInspector,
 ) -> Option<Spot> {
     ui.draw().rect(viewport, DIMMING);
     let tabs = scene.gui_atlas.and_then(|atlas| atlas.region(TABS_TEXTURE));
@@ -396,8 +404,20 @@ pub fn draw_creative_overlay(
         scene.items,
     );
     if let Some(pointer) = ui.pointer() {
-        let lines = hover_lines(scene, layout.local((pointer[0], pointer[1])));
-        draw_tooltip(ui, atlas, viewport, layout.scale() as f32, pointer, &lines);
+        let point = layout.local((pointer[0], pointer[1]));
+        let scale = layout.scale() as f32;
+        if let Some(line) = hover_line(scene, point) {
+            draw_tooltip(ui, atlas, viewport, scale, pointer, &[line]);
+        } else if let Some(hovered) = hovered_item(scene, point) {
+            let place = TooltipPlace {
+                viewport,
+                scale,
+                pointer,
+            };
+            inspector.draw(ui, atlas, place, hovered, || {
+                item_lines(scene.creative.tab, hovered.1, scene.maps)
+            });
+        }
     }
     // Drawn last, over the tooltip, like `InventoryEffectRenderer.drawScreen`.
     let window = layout.rect(0, 0, 0, 0);
@@ -551,12 +571,18 @@ mod tests {
     fn hover_text_names_tabs_and_the_bin_and_items_only_with_an_empty_cursor() {
         let mut window = window();
         let creative = view(CreativeTab::Inventory);
-        let hover = |window: &WindowView, point| hover_lines(&scene_of(window, &creative), point);
-        assert_eq!(hover(&window, (180, 120)).len(), 1);
-        let (x, y) = CreativeSlot::Player(9).position().unwrap_or_default();
-        assert!(!hover(&window, (x + 2, y + 2)).is_empty());
+        let line = |window: &WindowView, point| hover_line(&scene_of(window, &creative), point);
+        let item = |window: &WindowView, point| {
+            hovered_item(&scene_of(window, &creative), point).map(|(spot, _)| spot)
+        };
+        assert!(line(&window, (180, 120)).is_some());
+        let slot = CreativeSlot::Player(9);
+        let (x, y) = slot.position().unwrap_or_default();
+        let over_item = (x + 2, y + 2);
+        assert!(line(&window, over_item).is_none());
+        assert_eq!(item(&window, over_item), Some(HoverSpot::Creative(slot)));
         window.cursor = Some(stack(3));
-        assert!(hover(&window, (x + 2, y + 2)).is_empty());
-        assert_eq!(hover(&window, (5, -20)).len(), 1);
+        assert_eq!(item(&window, over_item), None);
+        assert!(line(&window, (5, -20)).is_some());
     }
 }

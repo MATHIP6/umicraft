@@ -110,6 +110,8 @@ impl App {
             draw_tags_into(atlas, &self.frame.placed_tags, &mut self.frame.nametags);
         }
 
+        self.item_inspector
+            .begin_frame(self.mods.item_inspector(), self.input.ctrl_held);
         if self.death_screen_visible() {
             let score = self.world.as_ref().map_or(0, |world| world.hud().score);
             let enabled = self.death_buttons_enabled(Instant::now());
@@ -388,8 +390,14 @@ impl App {
                     };
                     let layout =
                         CreativeLayout::for_effects(width, height, !scene.effects.is_empty());
-                    self.portrait =
-                        draw_creative_overlay(&mut self.ui, atlas, viewport, &layout, &scene);
+                    self.portrait = draw_creative_overlay(
+                        &mut self.ui,
+                        atlas,
+                        viewport,
+                        &layout,
+                        &scene,
+                        &mut self.item_inspector,
+                    );
                 }
             }
             Screen::Inventory => {
@@ -406,7 +414,7 @@ impl App {
                         &wv,
                         self.assets.gui_atlas.as_ref(),
                         ItemView::new(self.assets.items.as_deref(), self.dials.frames()),
-                        &facts,
+                        (&facts, &mut self.item_inspector),
                     );
                 }
             }

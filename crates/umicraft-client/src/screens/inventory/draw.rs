@@ -31,6 +31,7 @@ use umicraft_ui::styled_text::{draw_styled, obfuscation_tick, styled_width, Styl
 use umicraft_ui::widgets::slot;
 use umicraft_ui::{draw_item, FontAtlas, Rect, TextStyle, Ui};
 
+use crate::mods::item_inspector::{HoverSpot, ItemInspector, TooltipPlace};
 use crate::resources::item_icons::{slot_item, ItemView};
 use crate::screens::anvil_field::FieldView;
 use crate::screens::effect_list::draw_effect_list;
@@ -38,7 +39,7 @@ use crate::screens::enchant_book;
 use crate::screens::inventory::galactic::draw_enchant_names;
 use crate::screens::inventory::input::Context;
 use crate::screens::portrait::{self, Spot, Subject};
-use crate::screens::tooltip::draw_tooltip;
+use crate::screens::tooltip::{draw_tooltip, item_lines};
 
 /// Number of backpack and hotbar slots after a container's own slots.
 const PLAYER_PART_LEN: usize = 36;
@@ -458,7 +459,8 @@ pub(crate) fn slot_has_stack(view: &WindowView, layout: &ScreenLayout, index: us
 /// Draws the inventory or container screen as a modal overlay, including the
 /// stack on the cursor. Returns where the player model of the survival
 /// inventory goes: the caller draws it into the portrait block of the icon
-/// atlas before rendering the frame.
+/// atlas before rendering the frame. `inspector` draws the tooltip of the
+/// hovered item.
 pub(crate) fn draw_inventory_overlay(
     ui: &mut Ui,
     atlas: &FontAtlas,
@@ -466,7 +468,7 @@ pub(crate) fn draw_inventory_overlay(
     view: &WindowView,
     gui_atlas: Option<&GuiAtlas>,
     items: ItemView<'_>,
-    facts: &ScreenFacts,
+    (facts, inspector): (&ScreenFacts, &mut ItemInspector),
 ) -> Option<Spot> {
     let drag = facts.drag.as_ref();
     ui.draw().rect(viewport, DIMMING);
@@ -536,14 +538,18 @@ pub(crate) fn draw_inventory_overlay(
     let cursor = drag.map_or(view.cursor.as_ref(), |d| d.cursor.as_ref());
     draw_cursor_item(ui, atlas, layout.scale, cursor, items);
     if view.cursor.is_none() {
-        let hovered = hovered_stack(ui, &layout, view, own_len).or(offer);
-        draw_hovered_tooltip(
-            ui,
-            atlas,
-            viewport,
-            &layout,
-            (hovered, facts.maps.as_deref()),
-        );
+        let hovered = hovered_stack(ui, &layout, view, own_len)
+            .or(offer.map(|stack| (HoverSpot::Offer, stack)));
+        if let (Some(hovered), Some(pointer)) = (hovered, ui.pointer()) {
+            let place = TooltipPlace {
+                viewport,
+                scale: layout.scale as f32,
+                pointer,
+            };
+            inspector.draw(ui, atlas, place, hovered, || {
+                item_lines(hovered.1, facts.maps.as_deref())
+            });
+        }
     }
     if offer.is_none() && state.trade_disabled {
         draw_deprecated_tooltip(ui, atlas, viewport, &layout);
@@ -601,30 +607,16 @@ fn draw_trade_offer<'a>(
     hovered
 }
 
-/// The stack under the pointer, if any.
+/// The stack under the pointer and its slot, if any.
 fn hovered_stack<'a>(
     ui: &Ui,
     layout: &ScreenLayout,
     view: &'a WindowView,
     own_len: usize,
-) -> Option<&'a ItemStack> {
+) -> Option<(HoverSpot, &'a ItemStack)> {
     let [x, y] = ui.pointer()?;
-    stack_at(view, own_len, layout.slot_at((x, y))?)
-}
-
-/// Draws the tooltip of `stack` next to the pointer.
-fn draw_hovered_tooltip(
-    ui: &mut Ui,
-    atlas: &FontAtlas,
-    viewport: Rect,
-    layout: &ScreenLayout,
-    (stack, maps): (Option<&ItemStack>, Option<&MapStore>),
-) {
-    let (Some(stack), Some(pointer)) = (stack, ui.pointer()) else {
-        return;
-    };
-    let lines = crate::screens::tooltip::item_lines(stack, maps);
-    draw_tooltip(ui, atlas, viewport, layout.scale as f32, pointer, &lines);
+    let slot = layout.slot_at((x, y))?;
+    Some((HoverSpot::Window(slot), stack_at(view, own_len, slot)?))
 }
 
 /// Shows `merchant.deprecated` over the crosses of a used-up offer

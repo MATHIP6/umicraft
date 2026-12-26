@@ -31,6 +31,7 @@ use crate::hud::cache::HudCache;
 use crate::hud::dials::DialAnimator;
 use crate::input::ui::UiInputTranslator;
 use crate::language;
+use crate::mods::item_inspector::ItemInspector;
 use crate::mods::runtime::ModsRuntime;
 use crate::mods::zoom::Zoom;
 use crate::options::{self, Options};
@@ -133,6 +134,8 @@ struct App {
     spikes: Option<SpikeRing>,
     /// The zoom of the Zoom mod.
     zoom: Zoom,
+    /// The item tooltip of the Item Inspector mod.
+    item_inspector: ItemInspector,
     /// Whether the window has the focus; without it the frame rate is capped low.
     focused: bool,
     /// The built HUD, kept while it does not change.

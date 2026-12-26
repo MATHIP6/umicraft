@@ -17,7 +17,7 @@ mods already active.
 - **Title screen.** Unchanged: `Modern` was already the default (ADR-0056).
 - **Mods on by default.** `zoom`, `scoreboard`, `legacy_animations` and
   `toggle_sprint` join `fps` and `capes`. Their `default_enabled` flips to `true`;
-  every other mod stays off.
+  every other mod stays off. Amended: `item_inspector` is on too (ADR-0114).
 
 ## Consequences
 
