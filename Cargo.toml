@@ -22,7 +22,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 authors = ["Umicraft contributors"]
 license = "MIT OR Apache-2.0"
@@ -48,20 +48,20 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", 
 toml = "1.1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "std", "tracing-log"] }
-umicraft-assets = { path = "crates/umicraft-assets", version = "0.1.0" }
-umicraft-core = { path = "crates/umicraft-core", version = "0.1.0" }
-umicraft-model = { path = "crates/umicraft-model", version = "0.1.0" }
-umicraft-net = { path = "crates/umicraft-net", version = "0.1.0" }
-umicraft-protocol = { path = "crates/umicraft-protocol", version = "0.1.0" }
-umicraft-world = { path = "crates/umicraft-world", version = "0.1.0" }
-umicraft-mesh = { path = "crates/umicraft-mesh", version = "0.1.0" }
-umicraft-render = { path = "crates/umicraft-render", version = "0.1.0" }
-umicraft-game = { path = "crates/umicraft-game", version = "0.1.0" }
-umicraft-ui = { path = "crates/umicraft-ui", version = "0.1.0" }
-umicraft-audio = { path = "crates/umicraft-audio", version = "0.1.0" }
-umicraft-auth = { path = "crates/umicraft-auth", version = "0.1.0" }
-umicraft-builtin-mods = { path = "crates/umicraft-builtin-mods", version = "0.1.0" }
-umicraft-packext = { path = "crates/umicraft-packext", version = "0.1.0" }
+umicraft-assets = { path = "crates/umicraft-assets", version = "0.1.1" }
+umicraft-core = { path = "crates/umicraft-core", version = "0.1.1" }
+umicraft-model = { path = "crates/umicraft-model", version = "0.1.1" }
+umicraft-net = { path = "crates/umicraft-net", version = "0.1.1" }
+umicraft-protocol = { path = "crates/umicraft-protocol", version = "0.1.1" }
+umicraft-world = { path = "crates/umicraft-world", version = "0.1.1" }
+umicraft-mesh = { path = "crates/umicraft-mesh", version = "0.1.1" }
+umicraft-render = { path = "crates/umicraft-render", version = "0.1.1" }
+umicraft-game = { path = "crates/umicraft-game", version = "0.1.1" }
+umicraft-ui = { path = "crates/umicraft-ui", version = "0.1.1" }
+umicraft-audio = { path = "crates/umicraft-audio", version = "0.1.1" }
+umicraft-auth = { path = "crates/umicraft-auth", version = "0.1.1" }
+umicraft-builtin-mods = { path = "crates/umicraft-builtin-mods", version = "0.1.1" }
+umicraft-packext = { path = "crates/umicraft-packext", version = "0.1.1" }
 
 [workspace.lints.rust]
 missing_docs = "deny"
