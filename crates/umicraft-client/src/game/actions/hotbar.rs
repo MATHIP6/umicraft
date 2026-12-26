@@ -2,48 +2,92 @@
 
 //! The hotbar: slot selection, its sync with the server and pick-block.
 
+use umicraft_game::combat::Pointed;
+use umicraft_game::entity::EntityId;
 use umicraft_game::gamemode::GameMode;
-use umicraft_game::pick::{pick_block as pick_in, picked_item};
+use umicraft_game::nbt::Nbt;
+use umicraft_game::pick::{
+    block_entity_nbt, pick_block as pick_in, picked_entity, picked_item, stack_with_block_entity,
+    PickedItem,
+};
+use umicraft_protocol::packets::play::ItemStack;
+use umicraft_world::BlockPos;
 
+use crate::game::combat;
 use crate::game::commands::CommandQueue;
 use crate::game::state::Game;
+use crate::input::PickKind;
 use crate::network::ClientCommand;
 
-/// Picks the targeted block into the hotbar (the middle button).
+/// Picks the targeted block or entity into the hotbar (the middle button).
 ///
 /// MCP `Minecraft.middleClickMouse`: the hotbar slot that holds the item is
-/// selected; a creative player gets the item in the first free slot and
-/// tells the server about the slot.
-pub(in crate::game) fn pick_block(game: &mut Game, queue: &mut CommandQueue) {
+/// selected; a creative player gets the item in the first free slot, or in
+/// the held one with its block entity, and always tells the server what the
+/// held slot contains. Only a creative player picks entities.
+pub(in crate::game) fn pick_block(game: &mut Game, queue: &mut CommandQueue, kind: PickKind) {
     if game.dead() {
         return;
     }
-    let (Some(hit), Some(world)) = (game.target(), game.world.as_ref()) else {
-        return;
-    };
-    let Some(picked) = picked_item(world.block(hit.block)) else {
-        return;
-    };
     let creative = game.gamemode == GameMode::Creative;
-    let pick = pick_in(
-        &game.windows.main_inventory(),
-        game.hotbar.selected,
-        picked,
-        creative,
-    );
-    for (index, stack) in pick.changed {
-        game.windows
-            .apply_set_slot(0, window_slot(index), stack.clone());
-        if creative && index == usize::from(pick.select.unwrap_or(game.hotbar.selected)) {
-            queue.push(ClientCommand::CreativeSlot {
-                slot: window_slot(index),
-                item: stack,
-            });
+    let copy_block_entity = creative && kind == PickKind::WithBlockEntity;
+    let picked = match combat::pointed(game) {
+        Pointed::Block(hit) => pointed_block(game, hit.block, copy_block_entity),
+        Pointed::Entity(hit) if creative => {
+            pointed_entity(game, hit.id).map(|picked| (picked, None))
+        }
+        Pointed::Entity(_) | Pointed::Miss => None,
+    };
+    let Some((picked, block_entity)) = picked else {
+        return;
+    };
+    if let Some(tag) = block_entity {
+        let held = window_slot(usize::from(game.hotbar.selected));
+        let stack = stack_with_block_entity(picked, tag);
+        game.windows.apply_set_slot(0, held, stack);
+        game.hud_dirty = true;
+    } else {
+        let slots = game.windows.main_inventory();
+        let pick = pick_in(&slots, game.hotbar.selected, picked, creative);
+        for (index, stack) in pick.changed {
+            game.windows.apply_set_slot(0, window_slot(index), stack);
+        }
+        if let Some(slot) = pick.select {
+            select_slot(game, slot);
         }
     }
-    if let Some(slot) = pick.select {
-        select_slot(game, slot);
+    if creative {
+        let item = game.windows.selected_item().cloned();
+        queue.push(ClientCommand::CreativeSlot {
+            slot: window_slot(usize::from(game.hotbar.selected)),
+            item: item.unwrap_or(ItemStack::EMPTY),
+        });
     }
+}
+
+/// The item of the block at `pos`, with its block entity when asked for one.
+fn pointed_block(
+    game: &Game,
+    pos: BlockPos,
+    copy_block_entity: bool,
+) -> Option<(PickedItem, Option<Nbt>)> {
+    let world = game.world.as_ref()?;
+    let store = game.server.block_entities();
+    let at = (pos.x, pos.y, pos.z);
+    // The server wrote these bytes: a malformed compound counts as none.
+    let contents = store
+        .block_entity(at)
+        .and_then(|data| Nbt::parse(data.nbt.as_deref()?).ok());
+    let picked = picked_item(world, pos, contents.as_ref())?;
+    let block_entity = copy_block_entity
+        .then(|| block_entity_nbt(world.block(pos), pos, contents.as_ref(), store.sign(at)))
+        .flatten();
+    Some((picked, block_entity))
+}
+
+/// The item of an entity; a part of a dragon has none, like the dragon.
+fn pointed_entity(game: &Game, id: EntityId) -> Option<PickedItem> {
+    picked_entity(game.entities.entities().get(&id)?)
 }
 
 /// The pick-block presses of the tick (MCP `Minecraft.runTick`, after the
@@ -54,8 +98,8 @@ pub(in crate::game) fn run_pick_blocks(game: &mut Game, queue: &mut CommandQueue
     if game.item_use.is_using() {
         return;
     }
-    for _ in 0..presses {
-        pick_block(game, queue);
+    for kind in presses {
+        pick_block(game, queue, kind);
     }
     // `setCurrentItem` changes the slot at once; the server hears of it at
     // the next sync.

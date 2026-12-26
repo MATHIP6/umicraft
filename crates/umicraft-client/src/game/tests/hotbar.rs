@@ -3,6 +3,7 @@
 //! The hotbar: slot keys, wheel, drop and pick-block, and their order on the wire.
 
 use super::*;
+use crate::input::PickKind;
 
 #[test]
 fn the_selected_slot_is_announced_once() {
@@ -71,7 +72,7 @@ fn a_creative_pick_fills_a_free_slot_and_tells_the_server() {
     game.gamemode = GameMode::Creative;
     game.pitch = 90.0;
     let mut queue = CommandQueue::default();
-    pick_block(&mut game, &mut queue);
+    pick_block(&mut game, &mut queue, PickKind::Item);
     let given = game.windows.selected_item().expect("an item was given");
     assert_eq!(given.item_id, 2);
     assert!(commands(&queue).iter().any(|command| matches!(
@@ -81,11 +82,43 @@ fn a_creative_pick_fills_a_free_slot_and_tells_the_server() {
 }
 
 #[test]
+fn a_ctrl_pick_puts_the_block_entity_in_the_held_slot() {
+    // A sign the player looks straight down at.
+    let mut game = game_on_floor_with(BlockState::new(63, 0));
+    game.gamemode = GameMode::Creative;
+    game.pitch = 90.0;
+    game.windows.apply_set_slot(0, 36, wire_item(1, 0));
+    let mut queue = CommandQueue::default();
+    pick_block(&mut game, &mut queue, PickKind::WithBlockEntity);
+    let given = game.windows.selected_item().expect("an item was given");
+    assert_eq!(given.item_id, 323);
+    assert!(given.nbt.is_some());
+    assert_eq!(game.hotbar.selected, 0, "the held slot is replaced");
+}
+
+/// Regression test: the server was not told about a slot that was only
+/// selected.
+#[test]
+fn a_creative_pick_of_a_held_item_still_sends_the_slot() {
+    let mut game = game_on_floor_with(BlockState::AIR);
+    game.gamemode = GameMode::Creative;
+    game.pitch = 90.0;
+    game.windows.apply_set_slot(0, 38, wire_item(2, 0));
+    let mut queue = CommandQueue::default();
+    pick_block(&mut game, &mut queue, PickKind::Item);
+    assert_eq!(game.hotbar.selected, 2);
+    assert!(commands(&queue).iter().any(|command| matches!(
+        command,
+        ClientCommand::CreativeSlot { slot: 38, item } if item.item_id == 2
+    )));
+}
+
+#[test]
 fn a_survival_pick_without_the_item_changes_nothing() {
     let mut game = game_on_floor_with(BlockState::AIR);
     game.pitch = 90.0;
     let mut queue = CommandQueue::default();
-    pick_block(&mut game, &mut queue);
+    pick_block(&mut game, &mut queue, PickKind::Item);
     assert!(queue.ordered.is_empty());
 }
 
@@ -109,7 +142,7 @@ fn press_drop(game: &mut Game, queue: &mut CommandQueue, kind: DropKind) {
 
 fn press_pick(game: &mut Game, queue: &mut CommandQueue) {
     let update = InputUpdate {
-        pick_block: true,
+        pick_block: Some(PickKind::Item),
         ..InputUpdate::default()
     };
     handle_input(game, update, queue);

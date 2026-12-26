@@ -61,9 +61,6 @@ servers: no row of [`docs/parity.md`](docs/parity.md) is signed off yet.
 
 **Still missing**
 
-- [ ] Client-side placement of plants, rails, buttons, levers, doors, beds,
-      signs and redstone (they appear when the server answers)
-- [ ] Picking an entity, and `Ctrl` + pick block, in creative mode
 - [ ] Barrier block markers and boat splash particles
 - [ ] Boss effects: darker sky and fog, boss and end-credits music
 - [ ] Respiration and Aqua Affinity in the underwater fog
@@ -170,7 +167,7 @@ start. Always use `--release`: a debug build is several times slower.
 | `Ctrl` | Sprint |
 | Left click | Attack, or break a block |
 | Right click | Use the item, or place a block |
-| Middle click | Pick the targeted block |
+| Middle click | Pick the targeted block, or entity in creative (`Ctrl`: with its block entity) |
 | `1`–`9`, mouse wheel | Select the hotbar slot |
 | `E` | Open the inventory |
 | `Q` | Drop the held item |

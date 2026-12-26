@@ -70,8 +70,8 @@ pub(super) fn handle_input(game: &mut Game, update: InputUpdate, _queue: &mut Co
         game.controls.attack_presses = game.controls.attack_presses.saturating_add(1);
     }
     game.controls.use_pressed |= update.place_block;
-    if update.pick_block {
-        game.hotbar.picks = game.hotbar.picks.saturating_add(1);
+    if let Some(kind) = update.pick_block {
+        game.hotbar.picks.push(kind);
     }
     if let Some(kind) = update.drop_item {
         game.hotbar.drops.push(kind);

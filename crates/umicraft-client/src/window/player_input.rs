@@ -107,7 +107,7 @@ impl App {
             || self.presses.hotbar_keys != [0; 9]
             || self.presses.break_block
             || self.presses.place_block
-            || self.presses.pick_block
+            || self.presses.pick_block.is_some()
             || self.presses.drop_item.is_some()
             || self.presses.toggle_perspective;
         if !changed {
@@ -145,7 +145,7 @@ impl App {
             self.presses.hotbar_keys = [0; 9];
             self.presses.break_block = false;
             self.presses.place_block = false;
-            self.presses.pick_block = false;
+            self.presses.pick_block = None;
             self.presses.drop_item = None;
             self.presses.toggle_perspective = false;
         }

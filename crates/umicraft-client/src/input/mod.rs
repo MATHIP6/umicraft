@@ -61,6 +61,15 @@ impl InputState {
     }
 }
 
+/// What the pick block button copies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickKind {
+    /// The item alone.
+    Item,
+    /// In creative, the item with its block entity (`Ctrl` held).
+    WithBlockEntity,
+}
+
 /// One input update sent from an input source to the game thread.
 ///
 /// The message is plain data: the game thread owns the player state and
@@ -88,8 +97,9 @@ pub struct InputUpdate {
     pub break_block: bool,
     /// Whether the use (right) button went down since the last update.
     pub place_block: bool,
-    /// Whether the pick block (middle) button went down.
-    pub pick_block: bool,
+    /// The pick the player asked for with the pick block (middle) button, if
+    /// any.
+    pub pick_block: Option<PickKind>,
     /// The drop the player asked for with the drop key, if any.
     pub drop_item: Option<DropKind>,
     /// Whether the player pressed the perspective key (`F5`).
@@ -107,7 +117,7 @@ impl Default for InputUpdate {
             hotbar_keys: [0; 9],
             break_block: false,
             place_block: false,
-            pick_block: false,
+            pick_block: None,
             drop_item: None,
             toggle_perspective: false,
         }

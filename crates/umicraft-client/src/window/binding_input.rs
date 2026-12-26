@@ -53,7 +53,7 @@ impl App {
         self.input.buttons.clear();
         self.presses.break_block = false;
         self.presses.place_block = false;
-        self.presses.pick_block = false;
+        self.presses.pick_block = None;
         self.presses.hotbar_keys = [0; 9];
     }
 
@@ -76,7 +76,9 @@ impl App {
             Action::Inventory => self.open_inventory(),
             Action::Attack => self.presses.break_block |= self.input.mouse_captured,
             Action::Use => self.presses.place_block |= self.input.mouse_captured,
-            Action::PickBlock => self.presses.pick_block |= self.input.mouse_captured,
+            Action::PickBlock if self.input.mouse_captured => {
+                self.presses.pick_block = Some(self.pick_kind());
+            }
             Action::Drop if self.input.mouse_captured => {
                 self.presses.drop_item = Some(self.drop_kind())
             }

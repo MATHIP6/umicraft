@@ -244,7 +244,7 @@ fn bench_input_queue(criterion: &mut Criterion) {
         hotbar_keys: [0; 9],
         break_block: true,
         place_block: false,
-        pick_block: false,
+        pick_block: None,
         drop_item: None,
         toggle_perspective: false,
     };

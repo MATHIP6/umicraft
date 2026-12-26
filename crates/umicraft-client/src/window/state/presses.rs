@@ -5,6 +5,8 @@
 
 use umicraft_game::item_use::DropKind;
 
+use crate::input::PickKind;
+
 /// The presses not handed to the game thread yet.
 pub(in crate::window) struct PendingPresses {
     pub(in crate::window) select_slot: Option<u8>,
@@ -14,7 +16,7 @@ pub(in crate::window) struct PendingPresses {
     /// The use button went down since the last input update.
     pub(in crate::window) place_block: bool,
     /// The pick block binding went down since the last input update.
-    pub(in crate::window) pick_block: bool,
+    pub(in crate::window) pick_block: Option<PickKind>,
     /// The drop key was pressed since the last input update.
     pub(in crate::window) drop_item: Option<DropKind>,
     /// The perspective key was pressed since the last input update.

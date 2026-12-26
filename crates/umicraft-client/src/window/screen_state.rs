@@ -41,7 +41,7 @@ impl App {
         self.presses.select_slot = None;
         self.presses.break_block = false;
         self.presses.place_block = false;
-        self.presses.pick_block = false;
+        self.presses.pick_block = None;
         self.presses.drop_item = None;
         self.input.mouse.clear();
         if screen.blocks_game_input() {

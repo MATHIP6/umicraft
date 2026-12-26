@@ -20,13 +20,11 @@ picked up, and delete it when it is done.
 
 ## Game logic
 
-### Pick block and placement gaps
+### Clicks outside the world border
 
-- **Pick block:** picking an entity (creative) and `Ctrl` + pick block (copy of
-  the block entity NBT) are missing (`crates/umicraft-game/src/pick.rs`).
-- **Placement prediction:** plants, rails, buttons, levers, doors, beds, signs
-  and redstone wait for the server's answer (ADR-0077, `Rule::Unmodelled` in
-  `crates/umicraft-game/src/placement.rs`), which shows at a high ping.
+- A right click on a block outside the world border still sends its packet and
+  predicts the placement; `PlayerControllerMP.onPlayerRightClick` ignores it
+  (`click_block` in `crates/umicraft-game/src/item_use.rs`).
 
 ## Performance (spec §7, ahead of M14)
 
