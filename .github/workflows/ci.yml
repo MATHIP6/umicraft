@@ -23,7 +23,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - uses: taiki-e/install-action@cargo-deny
-      - run: cargo deny check licenses bans
+      - run: cargo deny check advisories licenses bans
 
   # The launcher ships for Windows (ADR-0099, ADR-0101): it must build, pass
   # clippy and its tests there too, not only when a release is cut.
