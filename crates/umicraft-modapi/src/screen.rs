@@ -17,10 +17,10 @@ pub enum ScreenSlot {
     MenuAchievements,
     /// Replaces the statistics button of the game menu.
     MenuStats,
-    /// The cosmetics button of the player's inventory, first of its column.
+    /// The cosmetics button of the player's inventory, inside its window.
     InventoryCosmetics,
-    /// One of the seven free buttons of the player's inventory, `0..7`, below the
-    /// cosmetics one.
+    /// One of the seven free buttons of the player's inventory, `0..7`, a row
+    /// each on the right of its window.
     Inventory(u8),
 }
 

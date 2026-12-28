@@ -19,16 +19,16 @@ use umicraft_game::inventory::{
     resolve_container_slot, ContainerView, DragPreview, SlotTarget, WindowKind, WindowView,
 };
 use umicraft_game::server::maps::MapStore;
+use umicraft_modhost::ScreenSlot;
 use umicraft_protocol::packets::play::ItemStack;
 use umicraft_render::PORTRAIT_KEY;
-use umicraft_ui::legacy_text::button_label;
 use umicraft_ui::screens::{
     anvil_cost_line, beacon_tooltip, BeaconTooltip, CostText, Hotspot, Label, ScreenKind,
     ScreenLayout, ScreenState, Sheet, SpriteRect, COST_RIGHT, COST_Y, TRADE_DISABLED_CROSSES,
     TRADE_OFFER_ITEMS,
 };
 use umicraft_ui::styled_text::{draw_styled, styled_width, StyledRun};
-use umicraft_ui::widgets::{button_tinted, slot};
+use umicraft_ui::widgets::slot;
 use umicraft_ui::{draw_item, FontAtlas, Rect, TextStyle, Ui};
 
 use crate::resources::item_icons::{slot_item, ItemView};
@@ -37,6 +37,7 @@ use crate::screens::effect_list::draw_effect_list;
 use crate::screens::enchant_book;
 use crate::screens::inventory::galactic::draw_enchant_names;
 use crate::screens::inventory::input::Context;
+use crate::screens::mod_buttons::{draw_mod_buttons, Panel};
 use crate::screens::portrait::{self, Spot, Subject};
 use crate::screens::tooltip::draw_tooltip;
 
@@ -131,51 +132,9 @@ pub(crate) struct ScreenFacts {
     /// The atlas region a pack replaces the picture of the screen with
     /// (Custom GUIs), `None` for the vanilla picture.
     pub custom_texture: Option<String>,
-    /// The labels of the mods' inventory buttons (API 1.8), legacy `§` text,
-    /// cosmetics first; drawn on the player's own inventory only.
-    pub mod_buttons: Vec<Arc<str>>,
-}
-
-/// Height of a mod button and the step between two, in GUI pixels.
-const MOD_BUTTON: (f32, f32) = (20.0, 22.0);
-/// Width of a mod button and its gap to the window, in GUI pixels.
-const MOD_BUTTON_WIDTH: (f32, f32) = (80.0, 2.0);
-
-/// Where the `count` mod buttons go on the player's inventory (API 1.8,
-/// ADR-0111): a column on the right of the window, from its top down. Empty for
-/// any other screen.
-pub(crate) fn mod_button_rects(layout: &ScreenLayout, kind: ScreenKind, count: usize) -> Vec<Rect> {
-    if kind != ScreenKind::Player {
-        return Vec::new();
-    }
-    let scale = layout.scale as f32;
-    let x = layout.background.x + layout.background.width + MOD_BUTTON_WIDTH.1 * scale;
-    (0..count)
-        .map(|i| {
-            Rect::new(
-                x,
-                layout.background.y + i as f32 * MOD_BUTTON.1 * scale,
-                MOD_BUTTON_WIDTH.0 * scale,
-                MOD_BUTTON.0 * scale,
-            )
-        })
-        .collect()
-}
-
-/// Draws the mods' buttons of the player's inventory; their clicks are handled by
-/// the input, before the slots.
-fn draw_mod_buttons(
-    ui: &mut Ui,
-    atlas: &FontAtlas,
-    (layout, kind): (&ScreenLayout, ScreenKind),
-    labels: &[Arc<str>],
-) {
-    let rects = mod_button_rects(layout, kind, labels.len());
-    for (index, (rect, label)) in rects.into_iter().zip(labels).enumerate() {
-        let id = ui.id(&format!("mod-button{index}"));
-        let (text, tint) = button_label(label);
-        button_tinted(ui, id, rect, atlas, &text, true, tint);
-    }
+    /// The mods' inventory buttons (API 1.8) and their labels, legacy `§`
+    /// text; drawn on the player's own inventory only.
+    pub mod_buttons: Vec<(ScreenSlot, Arc<str>)>,
 }
 
 /// Left edge, top edge and caret height of the anvil name text, in GUI pixels
@@ -535,6 +494,11 @@ pub(crate) fn draw_inventory_overlay(
         }
         None => ui.draw().rect(layout.background, FALLBACK_BACKGROUND),
     }
+    // `GuiContainer.drawScreen`: over the picture, under the stacks and tooltips.
+    if kind == ScreenKind::Player {
+        let window = (layout.background, layout.scale as f32);
+        draw_mod_buttons(ui, atlas, window, Panel::Survival, &facts.mod_buttons);
+    }
     if kind == ScreenKind::EnchantingTable {
         draw_enchant_names(ui, &layout, gui_atlas, &state);
     }
@@ -592,7 +556,6 @@ pub(crate) fn draw_inventory_overlay(
     }
     // `InventoryEffectRenderer.drawScreen` draws the list after the rest of
     // the screen, the held stack and the tooltip included.
-    draw_mod_buttons(ui, atlas, (&layout, kind), &facts.mod_buttons);
     if kind == ScreenKind::Player {
         let window = (layout.background.x, layout.background.y);
         draw_effect_list(ui, (window, layout.scale), gui_atlas, &facts.effects);
@@ -863,20 +826,6 @@ mod tests {
             cursor: None,
             selected_slot: 0,
         }
-    }
-
-    #[test]
-    fn mod_buttons_stack_on_the_right_of_the_player_inventory_only() {
-        let viewport = Rect::new(0.0, 0.0, 1280.0, 720.0);
-        let layout = screen_layout(viewport, ScreenKind::Player, false);
-        let rects = mod_button_rects(&layout, ScreenKind::Player, 3);
-        assert_eq!(rects.len(), 3);
-        let right = layout.background.x + layout.background.width;
-        assert!(rects.iter().all(|rect| rect.x > right));
-        assert_eq!(rects[0].y, layout.background.y);
-        assert!(rects[1].y >= rects[0].y + rects[0].height);
-        let chest = screen_layout(viewport, ScreenKind::Chest { rows: 3 }, false);
-        assert!(mod_button_rects(&chest, ScreenKind::Chest { rows: 3 }, 3).is_empty());
     }
 
     #[test]

@@ -423,6 +423,7 @@ impl App {
                 );
             }
             Screen::Creative => {
+                let mod_buttons = self.mod_button_labels();
                 if let Some((world, creative)) = self
                     .world
                     .as_ref()
@@ -438,6 +439,7 @@ impl App {
                             .is_multiple_of(2),
                         effects: &world.hud().effects,
                         maps: Some(world.maps()),
+                        mod_buttons: &mod_buttons,
                     };
                     let layout =
                         CreativeLayout::for_effects(width, height, !scene.effects.is_empty());

@@ -25,6 +25,7 @@ pub(crate) mod enchant_book;
 pub(crate) mod inventory;
 pub(crate) mod menu_flow;
 pub(crate) mod menu_rows;
+pub(crate) mod mod_buttons;
 pub(crate) mod options;
 pub(crate) mod portrait;
 pub(crate) mod splash;

@@ -34,8 +34,15 @@ API **1.8**, append-only as in ADR-0087. The exact types are frozen in
 
 The game menu shows a replaced button in its place, with the mod's label, and a click
 no longer opens the vanilla screen. The inventory buttons are drawn only on the
-player's own inventory, in a column on the right of its window, 20 pixels high, from
-the cosmetics slot down, without gaps for the empty slots.
+player's own inventory, where AZ Launcher has them (measured 2026-12-28; the first
+version stacked them all in one column of the UI theme's buttons). In GUI pixels from
+the window's corner: the cosmetics one 60×20 at (111, 62), inside the window
+(AZ's is at 60, which would cover the edge of the 1.8 crafting grid); the seven
+others 120×20, 4 to the right of the window, one every 24 from 1 down. The creative window has
+them too: the column on every tab, centred on the window, the cosmetics one at (111, 18)
+of the Inventory tab. Each slot has its
+own row, so an empty one leaves a gap. They use the resource packs' `widgets.png` under
+every UI theme, as the inventory's own picture does.
 
 ### Rules
 

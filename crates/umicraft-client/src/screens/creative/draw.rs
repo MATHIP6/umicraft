@@ -17,6 +17,8 @@
 //! 43, 45 needs the 3D player render, the area stays empty), the search box
 //! caret.
 
+use std::sync::Arc;
+
 use umicraft_assets::{GuiAtlas, GuiRegion};
 use umicraft_game::inventory::creative::scroll::{
     HANDLE_HEIGHT, HANDLE_U_ACTIVE, SCROLLBAR_X, SCROLLBAR_Y,
@@ -29,6 +31,7 @@ use umicraft_game::inventory::effect_list::EffectLine;
 use umicraft_game::inventory::tooltip::{TooltipColor, TooltipLine, TooltipText};
 use umicraft_game::inventory::{WindowView, HOTBAR_START};
 use umicraft_game::server::maps::MapStore;
+use umicraft_modhost::ScreenSlot;
 use umicraft_protocol::packets::play::ItemStack;
 use umicraft_render::PORTRAIT_KEY;
 use umicraft_ui::widgets::slot;
@@ -39,6 +42,7 @@ use crate::screens::creative::layout::CreativeLayout;
 use crate::screens::creative::view::CreativeView;
 use crate::screens::effect_list::draw_effect_list;
 use crate::screens::inventory::draw::{draw_cursor_item, DIMMING, FALLBACK_BACKGROUND, WHITE};
+use crate::screens::mod_buttons::{draw_mod_buttons, Panel};
 use crate::screens::portrait::{self, Spot};
 use crate::screens::tooltip::{draw_tooltip, resolve, text_color};
 
@@ -87,6 +91,8 @@ pub struct CreativeScene<'a> {
     pub effects: &'a [EffectLine],
     /// The maps the server sent, for the advanced tooltip of a filled map.
     pub maps: Option<&'a MapStore>,
+    /// The mods' inventory buttons (API 1.8): their slots and labels.
+    pub mod_buttons: &'a [(ScreenSlot, Arc<str>)],
 }
 
 /// Where the tab button of `tab` is drawn, as scaled pixels relative to the
@@ -340,6 +346,15 @@ fn item_lines(tab: CreativeTab, stack: &ItemStack, maps: Option<&MapStore>) -> V
     lines
 }
 
+/// Where the mods' buttons go while `tab` is selected.
+pub(crate) fn mod_panel(tab: CreativeTab) -> Panel {
+    if tab == CreativeTab::Inventory {
+        Panel::CreativeInventory
+    } else {
+        Panel::CreativeItems
+    }
+}
+
 /// Draws the creative inventory as a modal overlay: the window, its slots,
 /// the stack on the cursor and the tooltip under the pointer. Returns where
 /// the player model of the Inventory tab goes, like the survival screen.
@@ -380,6 +395,13 @@ pub fn draw_creative_overlay(
             draw_caret(ui, layout, caret_x, full);
         }
     }
+    draw_mod_buttons(
+        ui,
+        atlas,
+        layout.window(),
+        mod_panel(selected),
+        scene.mod_buttons,
+    );
     draw_slots(ui, atlas, layout, scene, textured);
     if scene.creative.tab.shows_title() {
         let title = resolve(&TooltipText::Translation {
@@ -471,6 +493,7 @@ mod tests {
             caret_visible: false,
             effects: &[],
             maps: None,
+            mod_buttons: &[],
         }
     }
 
@@ -489,6 +512,7 @@ mod tests {
             caret_visible: false,
             effects: &[],
             maps: None,
+            mod_buttons: &[],
         };
         assert_eq!(id_in(&scene, CreativeSlot::Grid(4)), Some(7));
         assert_eq!(id_in(&scene, CreativeSlot::Grid(5)), None);

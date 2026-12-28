@@ -74,12 +74,12 @@ impl ScreenTable {
         self.buttons.get(slot.index()).and_then(Option::as_ref)
     }
 
-    /// The buttons of the player's inventory, cosmetics first, without the
-    /// empty slots.
-    pub fn inventory_buttons(&self) -> impl Iterator<Item = &ScreenButton> {
-        self.buttons[ScreenSlot::InventoryCosmetics.index()..]
-            .iter()
-            .flatten()
+    /// The buttons of the player's inventory with their slots, cosmetics first,
+    /// without the empty slots.
+    pub fn inventory_buttons(&self) -> impl Iterator<Item = (ScreenSlot, &ScreenButton)> {
+        std::iter::once(ScreenSlot::InventoryCosmetics)
+            .chain((0..7).map(ScreenSlot::Inventory))
+            .filter_map(|slot| Some((slot, self.button(slot)?)))
     }
 
     pub(crate) fn clear(&mut self) {
@@ -203,11 +203,11 @@ mod tests {
         let menu = table.button(ScreenSlot::MenuAchievements).unwrap();
         assert_eq!((menu.owner.as_str(), &*menu.label), ("second", "B"));
         assert_eq!(table.world_env, Some(-1));
-        let inventory: Vec<&str> = table
+        let inventory: Vec<(ScreenSlot, &str)> = table
             .inventory_buttons()
-            .map(|button| &*button.label)
+            .map(|(slot, button)| (slot, &*button.label))
             .collect();
-        assert_eq!(inventory, ["X"]);
+        assert_eq!(inventory, [(ScreenSlot::Inventory(1), "X")]);
         assert_eq!(
             table.button(ScreenSlot::Inventory(1)).map(|b| &*b.key),
             Some("x")

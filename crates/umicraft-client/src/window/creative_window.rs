@@ -16,6 +16,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 
 use super::App;
 use crate::game::GameEvent;
+use crate::screens::creative::draw::mod_panel;
 use crate::screens::creative::input::{Context, CreativeEvent, Key, KeyKind, KeyOutcome};
 use crate::screens::creative::layout::CreativeLayout;
 use crate::screens::inventory::draw::CREATIVE_GAMEMODE;
@@ -97,6 +98,15 @@ impl App {
         else {
             return;
         };
+        if state == ElementState::Pressed && button == CreativeButton::Left {
+            let pressed = self
+                .creative_layout()
+                .and_then(|layout| self.mod_button_at(layout.window(), mod_panel(context.tab)));
+            if let Some(pressed) = pressed {
+                self.press_screen_button(&pressed);
+                return;
+            }
+        }
         let event = match state {
             ElementState::Pressed => {
                 self.creative_input

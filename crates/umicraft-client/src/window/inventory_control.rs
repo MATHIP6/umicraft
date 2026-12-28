@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use umicraft_game::inventory::{drag_preview, DragPreview, WindowKind, WindowView};
-use umicraft_modhost::ScreenButton;
+use umicraft_modhost::{ScreenButton, ScreenSlot};
+use umicraft_ui::screens::ScreenKind;
 use umicraft_ui::{Rect, ScreenLayout};
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, KeyEvent, MouseButton};
@@ -23,13 +24,12 @@ use crate::game::GameEvent;
 use crate::options::{Action, Binding};
 use crate::screens::anvil_field::Edit;
 use crate::screens::inventory::custom_gui::custom_region;
-use crate::screens::inventory::draw::{
-    mod_button_rects, screen_input, screen_kind, slot_has_stack, ScreenFacts,
-};
+use crate::screens::inventory::draw::{screen_input, screen_kind, slot_has_stack, ScreenFacts};
 use crate::screens::inventory::input::{
     Button, ContainerAction, Context, InventoryAction, InventoryKey,
 };
 use crate::screens::inventory::winit_keys;
+use crate::screens::mod_buttons::{mod_button_rect, Panel};
 use crate::screens::text::{Done, Key, TextScreens};
 use crate::screens::Screen;
 
@@ -91,13 +91,7 @@ impl App {
                 view,
                 self.camera.position().y.floor() as i32,
             ),
-            mod_buttons: self
-                .mod_world
-                .looks
-                .screen
-                .inventory_buttons()
-                .map(|button| Arc::clone(&button.label))
-                .collect(),
+            mod_buttons: self.mod_button_labels(),
         }
     }
     /// The facts of the open inventory screen; the default when none is open.
@@ -193,15 +187,32 @@ impl App {
             self.inventory_input.pointer_moved(&layout, point, context);
         }
     }
-    /// The mod button of the player's inventory under the pointer (API 1.8).
+    /// The slots and labels of the mods' inventory buttons (API 1.8).
+    pub(super) fn mod_button_labels(&self) -> Vec<(ScreenSlot, Arc<str>)> {
+        self.mod_world
+            .looks
+            .screen
+            .inventory_buttons()
+            .map(|(slot, button)| (slot, Arc::clone(&button.label)))
+            .collect()
+    }
+    /// The mod button under the pointer around `window` (API 1.8).
+    pub(super) fn mod_button_at(&self, window: (Rect, f32), panel: Panel) -> Option<ScreenButton> {
+        let (x, y) = self.input.pointer;
+        let mut buttons = self.mod_world.looks.screen.inventory_buttons();
+        buttons
+            .find(|&(slot, _)| {
+                mod_button_rect(window, panel, slot).is_some_and(|rect| rect.contains([x, y]))
+            })
+            .map(|(_, button)| button.clone())
+    }
+    /// The mod button of the survival inventory under the pointer.
     fn mod_inventory_button(&self, layout: &ScreenLayout) -> Option<ScreenButton> {
         let kind = screen_kind(self.world.as_ref()?.window_view().container.as_ref());
-        let buttons: Vec<&ScreenButton> = self.mod_world.looks.screen.inventory_buttons().collect();
-        let (x, y) = self.input.pointer;
-        mod_button_rects(layout, kind, buttons.len())
-            .iter()
-            .position(|rect| rect.contains([x, y]))
-            .map(|index| buttons[index].clone())
+        if kind != ScreenKind::Player {
+            return None;
+        }
+        self.mod_button_at((layout.background, layout.scale as f32), Panel::Survival)
     }
     /// Feeds a mouse button to the inventory input.
     pub(super) fn inventory_button(&mut self, state: ElementState, button: MouseButton) {

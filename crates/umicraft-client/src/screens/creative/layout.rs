@@ -98,6 +98,13 @@ impl CreativeLayout {
         )
     }
 
+    /// The window in physical pixels and the pixels per GUI pixel.
+    #[must_use]
+    pub fn window(&self) -> (Rect, f32) {
+        let window = self.rect(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT);
+        (window, self.scale as f32)
+    }
+
     /// The physical top-left of a point given relative to the window.
     #[must_use]
     pub fn position(&self, x: i32, y: i32) -> [f32; 2] {
