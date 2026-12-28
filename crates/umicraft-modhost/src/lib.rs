@@ -105,7 +105,9 @@ pub use screen::{
 };
 pub use sentinel::{Arming, CrashSentinel, SentinelGuard};
 pub use snapshot::{with_entity_snapshot, EntitySnapshot, MAX_SNAPSHOT_ENTITIES};
-pub use tag_frames::{TagFrame, TagFrameParts, MAX_TAG_FRAME_ANCHOR, MAX_TAG_FRAME_SCALE};
+pub use tag_frames::{
+    TagFrame, TagFrameParts, MAX_TAG_FRAME_ANCHOR, MAX_TAG_FRAME_OUTLINE, MAX_TAG_FRAME_SCALE,
+};
 pub use trust::{sha256_file, TrustList};
 pub use ui::commands::{CommandOutcome, CommandTable};
 pub use ui::config::ExternalModConfig;

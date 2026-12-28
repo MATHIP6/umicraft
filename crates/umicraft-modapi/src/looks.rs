@@ -199,6 +199,20 @@ pub struct TagFrame<'a> {
     /// edge, the row laid on its top edge, the column laid on its right edge
     /// and the row laid on its bottom edge.
     pub anchor: [f32; 4],
+    /// One-unit lines around the tag, under the image.
+    pub outline: Option<TagOutline>,
+}
+
+/// A rectangle of one-unit lines around a framed tag, in the frame's tint. It
+/// stretches with the tag, and the tag's background reaches it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TagOutline {
+    /// Tag units from the box to the outside of the lines, 1 to 16.
+    pub outset: f32,
+    /// Opacity of the top line, `0..=1`; the sides fade to the bottom one's.
+    pub top: f32,
+    /// Opacity of the bottom line, `0..=1`.
+    pub bottom: f32,
 }
 
 /// The slot of an item.
@@ -311,6 +325,10 @@ impl Looks {
                 top: frame.top,
                 scale: frame.scale,
                 anchor: frame.anchor,
+                outline: frame.outline.map_or(0.0, |outline| outline.outset),
+                outline_opacity: frame
+                    .outline
+                    .map_or([0.0; 2], |outline| [outline.top, outline.bottom]),
             })
             .collect();
         let frames = if raw.is_empty() {

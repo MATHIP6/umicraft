@@ -66,6 +66,11 @@ units (the font's pixels at the tag's scale) an image pixel takes, in `(0, 4]`. 
 frame is drawn with the box, over it and under the text, and through walls when the
 box is.
 
+`outline` draws one-unit lines around the tag, under the image and in its tint: 0 for
+none, else how many tag units (1 to 16) their outside is from the box. The lines stretch
+with the tag and its background grows to reach them. `outline_opacity` is the opacity of
+the top and of the bottom line; the sides fade from one to the other.
+
 A 1.7 to 1.9 mod's `UmiTagLook` (88 bytes) has neither field and keeps the one-pixel
 frame.
 
@@ -91,6 +96,7 @@ looks.tag_frames(&[TagFrame {
     rgba: &pixels, width: 64, height: 32,
     left: 8, right: 8, top: 16,
     scale: 0.5, anchor: [2.0, 9.0, 62.0, 23.0],
+    outline: Some(TagOutline { outset: 3.0, top: 1.0, bottom: 0.25 }),
 }])?;
 looks.tag(target, TagSlot::Main, Some(&TagLook {
     frame: Some(0xFF55_FF55),

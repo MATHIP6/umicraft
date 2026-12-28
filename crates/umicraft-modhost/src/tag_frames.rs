@@ -15,6 +15,8 @@ use crate::context::ModContext;
 pub const MAX_TAG_FRAME_SCALE: f32 = 4.0;
 /// Largest anchor, in image pixels either way.
 pub const MAX_TAG_FRAME_ANCHOR: f32 = 1024.0;
+/// Farthest outline from the box, in tag units.
+pub const MAX_TAG_FRAME_OUTLINE: f32 = 16.0;
 
 /// Gives every frame its own id, so the renderer can key its texture.
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -39,6 +41,11 @@ pub struct TagFrame {
     /// The columns and rows laid on the box's left, top, right and bottom
     /// edges, in image pixels.
     pub anchor: [f32; 4],
+    /// Tag units from the box to the outside of the one-unit outline; 0 for
+    /// no outline.
+    pub outline: f32,
+    /// Opacity of the outline's top and bottom lines.
+    pub outline_opacity: [f32; 2],
     /// `width * height * 4` bytes of straight-alpha RGBA.
     pub rgba: Box<[u8]>,
 }
@@ -57,6 +64,7 @@ impl fmt::Debug for TagFrame {
             .field("cut", &(self.left, self.right, self.top))
             .field("scale", &self.scale)
             .field("anchor", &self.anchor)
+            .field("outline", &(self.outline, self.outline_opacity))
             .finish_non_exhaustive()
     }
 }
@@ -78,12 +86,17 @@ pub struct TagFrameParts {
     pub scale: f32,
     /// See [`TagFrame::anchor`].
     pub anchor: [f32; 4],
+    /// See [`TagFrame::outline`].
+    pub outline: f32,
+    /// See [`TagFrame::outline_opacity`].
+    pub outline_opacity: [f32; 2],
     /// See [`TagFrame::rgba`].
     pub rgba: Box<[u8]>,
 }
 
 impl TagFrameParts {
-    /// The frame, with a fresh id; `None` for a bad size, cut, scale or anchor.
+    /// The frame, with a fresh id; `None` for a bad size, cut, scale,
+    /// anchor or outline.
     #[must_use]
     pub fn validate(self) -> Option<TagFrame> {
         let side = 1..=UMI_TAG_FRAME_MAX_SIDE;
@@ -97,7 +110,12 @@ impl TagFrameParts {
             && self
                 .anchor
                 .iter()
-                .all(|a| (-MAX_TAG_FRAME_ANCHOR..=MAX_TAG_FRAME_ANCHOR).contains(a));
+                .all(|a| (-MAX_TAG_FRAME_ANCHOR..=MAX_TAG_FRAME_ANCHOR).contains(a))
+            && (self.outline == 0.0 || (1.0..=MAX_TAG_FRAME_OUTLINE).contains(&self.outline))
+            && self
+                .outline_opacity
+                .iter()
+                .all(|opacity| (0.0..=1.0).contains(opacity));
         ok.then(|| TagFrame {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             width: self.width,
@@ -107,6 +125,8 @@ impl TagFrameParts {
             top: self.top,
             scale: self.scale,
             anchor: self.anchor,
+            outline: self.outline,
+            outline_opacity: self.outline_opacity,
             rgba: self.rgba,
         })
     }
@@ -167,6 +187,8 @@ mod tests {
             top: 16,
             scale: 0.5,
             anchor: [2.0, 9.0, 62.0, 23.0],
+            outline: 3.0,
+            outline_opacity: [1.0, 0.25],
             rgba: vec![0; 64 * 32 * 4].into(),
         }
     }
@@ -181,8 +203,8 @@ mod tests {
     }
 
     #[test]
-    fn bad_sizes_cuts_scales_and_anchors_are_refused() {
-        let bad: [fn(&mut TagFrameParts); 8] = [
+    fn bad_sizes_cuts_scales_anchors_and_outlines_are_refused() {
+        let bad: [fn(&mut TagFrameParts); 12] = [
             |p| p.width = 0,
             |p| p.height = 513,
             |p| p.rgba = vec![0; 4].into(),
@@ -191,6 +213,10 @@ mod tests {
             |p| p.scale = 0.0,
             |p| p.scale = 4.5,
             |p| p.anchor[3] = f32::NAN,
+            |p| p.outline = 0.5,
+            |p| p.outline = 17.0,
+            |p| p.outline = f32::NAN,
+            |p| p.outline_opacity[1] = 1.5,
         ];
         for (n, change) in bad.iter().enumerate() {
             let mut p = parts();

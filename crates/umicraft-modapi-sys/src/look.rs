@@ -150,6 +150,13 @@ pub struct UmiTagFrame {
     /// box's left edge, the row laid on its top edge, the column laid on its
     /// right edge, the row laid on its bottom edge.
     pub anchor: [f32; 4],
+    /// 0 for no outline, else the tag units, 1 to 16, from the box to the
+    /// outside of a rectangle of one-unit lines drawn under the image and
+    /// stretched with the tag; the tag's background then reaches the lines.
+    pub outline: f32,
+    /// Opacity of the outline's top and bottom lines, each `0..=1`, times the
+    /// tint's; the sides fade from one to the other.
+    pub outline_opacity: [f32; 2],
 }
 
 /// `look_item` slot: the held item.

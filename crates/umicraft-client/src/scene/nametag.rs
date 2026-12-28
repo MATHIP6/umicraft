@@ -422,6 +422,35 @@ fn draw_frame(list: &mut DrawList, frame: &TagFrame, around: Rect, scale: f32, t
     }
 }
 
+/// Draws the outline of `frame` around `around` (the tag's box): one-unit lines
+/// whose outside is `frame.outline` units away, the sides fading from the top
+/// line's opacity to the bottom one's. The lines do not overlap.
+fn draw_outline(list: &mut DrawList, frame: &TagFrame, around: Rect, scale: f32, tint: Color) {
+    let outer = grown(around, frame.outline * scale);
+    let [top, bottom] = frame
+        .outline_opacity
+        .map(|opacity| [tint[0], tint[1], tint[2], tint[3] * opacity]);
+    let side = outer.height - 2.0 * scale;
+    list.rect(Rect::new(outer.x, outer.y, outer.width, scale), top);
+    list.rect(
+        Rect::new(outer.x, outer.bottom() - scale, outer.width, scale),
+        bottom,
+    );
+    for x in [outer.x, outer.right() - scale] {
+        list.vertical_gradient(Rect::new(x, outer.y + scale, scale, side), top, bottom);
+    }
+}
+
+/// `rect` with every side moved out by `by`.
+fn grown(rect: Rect, by: f32) -> Rect {
+    Rect::new(
+        rect.x - by,
+        rect.y - by,
+        rect.width + 2.0 * by,
+        rect.height + 2.0 * by,
+    )
+}
+
 /// Every frame image the looks of `looks` use, once each, for the renderer.
 #[must_use]
 pub fn tag_frames(looks: &LookTable) -> Vec<Arc<TagFrame>> {
@@ -462,9 +491,15 @@ pub fn draw_tags_into(font: &FontAtlas, tags: &[PlacedTag], seconds: f32, out: &
             width + 2.0 * tag.scale,
             FONT_HEIGHT * tag.scale,
         );
-        backdrop.rect(frame_box, BOX_COLOR);
+        let outline = tag.frame_image.as_ref().map_or(0.0, |frame| frame.outline);
+        // An outlined tag's background reaches the inside of the lines.
+        let filled = grown(frame_box, (outline - 1.0).max(0.0) * tag.scale);
+        backdrop.rect(filled, BOX_COLOR);
         if let Some(frame) = &tag.frame_image {
             let tint = frame_tint(tag.frame, tag.chromatic, seconds);
+            if outline > 0.0 {
+                draw_outline(&mut backdrop, frame, frame_box, tag.scale, tint);
+            }
             draw_frame(&mut backdrop, frame, frame_box, tag.scale, tint);
         } else if let Some(color) = tag.frame {
             // One font pixel wide, around the box.
@@ -605,6 +640,10 @@ mod tests {
     }
 
     fn frame() -> Arc<TagFrame> {
+        frame_with(0.0)
+    }
+
+    fn frame_with(outline: f32) -> Arc<TagFrame> {
         let frame = umicraft_modhost::TagFrameParts {
             width: 64,
             height: 32,
@@ -613,6 +652,8 @@ mod tests {
             top: 16,
             scale: 0.5,
             anchor: [2.0, 9.0, 62.0, 23.0],
+            outline,
+            outline_opacity: [1.0, 0.25],
             rgba: vec![255; 64 * 32 * 4].into(),
         };
         Arc::new(frame.validate().unwrap())
@@ -666,6 +707,65 @@ mod tests {
             .filter(|command| matches!(command, umicraft_ui::DrawCommand::Rect { .. }))
             .count();
         assert_eq!(rects, 1);
+    }
+
+    #[test]
+    fn an_outline_stretches_with_the_box_and_the_background_reaches_it() {
+        let mut tag = placed(false);
+        tag.frame = Some([0.0, 1.0, 0.0, 1.0]);
+        tag.frame_image = Some(frame_with(3.0));
+        let font = FontAtlas::fallback();
+        let width = font.measure("Bob", 2.0);
+        let tags = draw_tags(&font, &[tag]);
+        let commands = tags[0].always.commands();
+        // The box: one unit (2 screen pixels) around the text, 9 units high.
+        let (box_x, box_y, box_w) = (100.0 - width / 2.0 - 2.0, 48.0, width + 4.0);
+        let rects: Vec<(Rect, Color)> = commands
+            .iter()
+            .filter_map(|command| match *command {
+                umicraft_ui::DrawCommand::Rect { rect, color } => Some((rect, color)),
+                _ => None,
+            })
+            .collect();
+        let (top, bottom) = ([0.0, 1.0, 0.0, 1.0], [0.0, 1.0, 0.0, 0.25]);
+        let (x, w) = (box_x - 6.0, box_w + 12.0);
+        assert_eq!(
+            rects,
+            [
+                (
+                    Rect::new(box_x - 4.0, box_y - 4.0, box_w + 8.0, 26.0),
+                    BOX_COLOR
+                ),
+                (Rect::new(x, box_y - 6.0, w, 2.0), top),
+                (Rect::new(x, box_y + 22.0, w, 2.0), bottom),
+            ]
+        );
+        let sides: Vec<Rect> = commands
+            .iter()
+            .filter_map(|command| match *command {
+                umicraft_ui::DrawCommand::VerticalGradient {
+                    rect,
+                    top: from,
+                    bottom: to,
+                } if from == top && to == bottom => Some(rect),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            sides,
+            [
+                Rect::new(x, box_y - 4.0, 2.0, 26.0),
+                Rect::new(x + w - 2.0, box_y - 4.0, 2.0, 26.0),
+            ]
+        );
+        // Under the image.
+        let position = |wanted: fn(&umicraft_ui::DrawCommand) -> bool| {
+            commands.iter().position(wanted).unwrap()
+        };
+        assert!(
+            position(|c| matches!(c, umicraft_ui::DrawCommand::VerticalGradient { .. }))
+                < position(|c| matches!(c, umicraft_ui::DrawCommand::Texture { .. }))
+        );
     }
 
     #[test]

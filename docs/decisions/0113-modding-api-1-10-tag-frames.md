@@ -35,12 +35,18 @@ One host function after `glyph_set`, callable from **any thread**, also during
     pixel, in `(0, 4]`;
   - four **anchors**, in image pixels: the image column laid on the left edge of
     the tag's box, the row laid on its top edge, the column laid on its right
-    edge and the row laid on its bottom edge.
+    edge and the row laid on its bottom edge;
+  - an optional **outline** (added 2026-12-28, before 1.10 was released): a
+    rectangle of one-unit lines, its outside 1 to 16 tag units from the box, with
+    an opacity for the top and one for the bottom line; the sides fade between
+    them. 0 draws none.
 
   The left pieces follow the box's left edge, the right pieces its right edge,
   and the centre pieces stay centred on the box; the top pieces follow its top
-  edge and the bottom pieces its bottom edge. Nothing is stretched: a wide tag
-  moves the corners apart, a narrow one lets the pieces overlap.
+  edge and the bottom pieces its bottom edge. No piece is stretched: a wide tag
+  moves the corners apart, a narrow one lets the pieces overlap. The outline is
+  what joins them: it stretches with the tag, takes the frame's tint and lies
+  under the image, and the tag's background grows to the inside of its lines.
 
 ### Tag looks
 
@@ -64,7 +70,7 @@ set afterwards.
   permission (it draws nothing by itself), the looks that use the frames need
   `appearance` and are held off by server-compatible mode with it.
 - `DENIED` once the mod has failed; `INVALID_ARGUMENT` for more than 8 frames, a
-  bad image size, cut, scale or anchor, or a look naming a frame the mod does
+  bad image size, cut, scale, anchor or outline, or a look naming a frame the mod does
   not have.
 - The frame is drawn over the tag's box and under its text, with the box, so
   it shows through walls as the box does. Images are sampled without

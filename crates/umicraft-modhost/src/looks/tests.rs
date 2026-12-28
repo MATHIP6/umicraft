@@ -380,6 +380,8 @@ fn a_tag_look_holds_its_mods_frame_and_an_older_struct_has_none() {
         top: 16,
         scale: 0.5,
         anchor: [2.0, 9.0, 62.0, 23.0],
+        outline: 3.0,
+        outline_opacity: [1.0, 0.25],
     };
     // A look naming a frame the mod has not given.
     let mut framed = tag("", 0xFF55_FF55);
@@ -400,6 +402,7 @@ fn a_tag_look_holds_its_mods_frame_and_an_older_struct_has_none() {
     let main = look.tags[0].as_ref().unwrap();
     let held = main.frame_image.as_ref().unwrap();
     assert_eq!((held.width, held.left, held.top), (64, 8, 16));
+    assert_eq!((held.outline, held.outline_opacity), (3.0, [1.0, 0.25]));
     assert_eq!(&*held.rgba, &pixels[..]);
     assert!(main.chromatic);
 

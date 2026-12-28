@@ -9,6 +9,7 @@ Status: **done** (2026-12-16). Design: ADR-0113.
 | 1.10.3 | UI and renderer: `DrawCommand::Texture`, textures by key, UI pass and name tags | done |
 | 1.10.4 | Client: tags draw their frame, chromatic tint, frames reach the renderer | done |
 | 1.10.5 | `umicraft-modapi`: `Looks::tag_frames`, `TagLook` frame fields, docs, template | done |
+| 1.10.6 | Outline of a frame: ABI, host, Rust API, client, docs (2026-12-28) | done |
 
 ## Frozen interface
 
@@ -26,7 +27,9 @@ typedef struct UmiTagFrame {
   uint32_t top;             /* height of the top band; the bottom band is the rest */
   float scale;              /* tag units per image pixel, (0, 4] */
   float anchor[4];          /* left, top, right, bottom, in image pixels */
-} UmiTagFrame;              /* 48 bytes */
+  float outline;            /* 0 none, else tag units from the box, 1 to 16 */
+  float outline_opacity[2]; /* top and bottom lines, 0 to 1 */
+} UmiTagFrame;              /* 64 bytes */
 ```
 
 `UmiTagLook` gains, after `pointed`:
@@ -38,4 +41,4 @@ typedef struct UmiTagFrame {
 
 growing it from 88 bytes (`UMI_TAG_LOOK_SIZE_1_7`) to 96. Limits:
 `UMI_TAG_FRAMES_MAX` 8, `UMI_TAG_FRAME_MAX_SIDE` 512, `left + right <= width`,
-`top <= height`, each anchor finite and within 1024.
+`top <= height`, each anchor finite and within 1024, `outline` 0 or 1 to 16.

@@ -29,6 +29,8 @@ fn frame_of(raw: &UmiTagFrame) -> Option<TagFrame> {
         top: raw.top,
         scale: raw.scale,
         anchor: raw.anchor,
+        outline: raw.outline,
+        outline_opacity: raw.outline_opacity,
         rgba: rgba.into(),
     }
     .validate()

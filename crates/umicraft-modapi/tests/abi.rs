@@ -18,7 +18,8 @@ use umicraft_modapi::{
     Handshake, InitCx, InputAction, ItemLook, ItemSlot, KeyPressed, Looks, Mod, ModError, Model,
     Module, ModuleSpec, ModuleToggled, PacketReceived, PacketSend, Packets, Physics, Placement,
     PlayerInput, Pointed, PostPass, PostTick, PreTick, Screen, ScreenClosed, ScreenOpened,
-    ScreenSlot, Setting, TagFrame, TagLook, TagSlot, TagState, TagTeams, Target, UseAction, World,
+    ScreenSlot, Setting, TagFrame, TagLook, TagOutline, TagSlot, TagState, TagTeams, Target,
+    UseAction, World,
 };
 use umicraft_modapi_sys::*;
 
@@ -1185,8 +1186,16 @@ extern "C" fn fake_tag_frames(
         .iter()
         .map(|f| {
             format!(
-                "{}x{} cut={},{},{} scale={} anchor={:?}",
-                f.width, f.height, f.left, f.right, f.top, f.scale, f.anchor
+                "{}x{} cut={},{},{} scale={} anchor={:?} outline={} {:?}",
+                f.width,
+                f.height,
+                f.left,
+                f.right,
+                f.top,
+                f.scale,
+                f.anchor,
+                f.outline,
+                f.outline_opacity
             )
         })
         .collect();
@@ -2858,8 +2867,19 @@ fn tag_frames_and_a_framed_tag_reach_the_host() {
         top: 16,
         scale: 0.5,
         anchor: [2.0, 9.0, 62.0, 23.0],
+        outline: Some(TagOutline {
+            outset: 3.0,
+            top: 1.0,
+            bottom: 0.25,
+        }),
     };
     Looks.tag_frames(&[frame]).unwrap();
+    Looks
+        .tag_frames(&[TagFrame {
+            outline: None,
+            ..frame
+        }])
+        .unwrap();
     Looks.tag_frames(&[]).unwrap();
     assert_eq!(
         Looks.tag_frames(&[TagFrame {
@@ -2881,15 +2901,16 @@ fn tag_frames_and_a_framed_tag_reach_the_host() {
         .unwrap();
     let calls = LOOK_CALLS.lock().unwrap();
     assert_eq!(
-        calls[..2],
+        calls[..3],
         [
-            "frames 64x32 cut=8,8,16 scale=0.5 anchor=[2.0, 9.0, 62.0, 23.0]",
+            "frames 64x32 cut=8,8,16 scale=0.5 anchor=[2.0, 9.0, 62.0, 23.0] outline=3 [1.0, 0.25]",
+            "frames 64x32 cut=8,8,16 scale=0.5 anchor=[2.0, 9.0, 62.0, 23.0] outline=0 [0.0, 0.0]",
             "frames none null=true",
         ]
     );
     assert!(
-        calls[2].starts_with("tag entity 1 0 \"\" frame=ffffffff image=3 flags=1 size=96"),
+        calls[3].starts_with("tag entity 1 0 \"\" frame=ffffffff image=3 flags=1 size=96"),
         "{}",
-        calls[2]
+        calls[3]
     );
 }

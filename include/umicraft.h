@@ -1661,6 +1661,17 @@ typedef struct UmiTagFrame {
    * right edge, the row laid on its bottom edge.
    */
   float anchor[4];
+  /**
+   * 0 for no outline, else the tag units, 1 to 16, from the box to the
+   * outside of a rectangle of one-unit lines drawn under the image and
+   * stretched with the tag; the tag's background then reaches the lines.
+   */
+  float outline;
+  /**
+   * Opacity of the outline's top and bottom lines, each `0..=1`, times the
+   * tint's; the sides fade from one to the other.
+   */
+  float outline_opacity[2];
 } UmiTagFrame;
 
 /**

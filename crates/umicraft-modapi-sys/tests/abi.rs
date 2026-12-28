@@ -724,7 +724,7 @@ fn api_1_10_layouts() {
     assert_eq!(offset_of!(UmiHost, tag_frames), 440);
     assert_eq!(
         (size_of::<UmiTagFrame>(), align_of::<UmiTagFrame>()),
-        (48, 8)
+        (64, 8)
     );
     for (offset, expected) in [
         (offset_of!(UmiTagFrame, rgba), 0),
@@ -735,6 +735,8 @@ fn api_1_10_layouts() {
         (offset_of!(UmiTagFrame, top), 24),
         (offset_of!(UmiTagFrame, scale), 28),
         (offset_of!(UmiTagFrame, anchor), 32),
+        (offset_of!(UmiTagFrame, outline), 48),
+        (offset_of!(UmiTagFrame, outline_opacity), 52),
         (offset_of!(UmiTagLook, frame_image), 84),
         (offset_of!(UmiTagLook, frame_flags), 88),
     ] {
