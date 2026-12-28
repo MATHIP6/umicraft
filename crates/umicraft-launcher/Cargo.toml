@@ -15,7 +15,7 @@ crossbeam-channel.workspace = true
 # No default features: `default_fonts` ships fonts under licences deny.toml does
 # not allow (ADR-0099); the window uses the project's brand font instead. wgpu
 # is the renderer the client already builds.
-eframe = { version = "0.37", default-features = false, features = ["wgpu", "x11", "wayland", "links"] }
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "x11", "wayland", "links"] }
 # The SVG loader for the logo and the icons (resvg).
 egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
 ed25519-dalek = "3"
