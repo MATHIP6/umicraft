@@ -1,20 +1,20 @@
 {
   "channel": "nightly",
-  "version": "0.1.1-nightly.20261226+g4790155",
-  "commit": "4790155021c2041b36db4ca08ab38444386f45a3",
-  "date": "2026-12-26",
+  "version": "0.1.1-nightly.20261228+g13efefd",
+  "commit": "13efefd3266f656ff45dadbd0f93b0cda87d17d2",
+  "date": "2026-12-28",
   "min_launcher": "0.1.0",
   "notes_url": "https://github.com/MATHIP6/umicraft/releases/tag/nightly",
   "platforms": {
     "linux-x86_64": {
-      "url": "https://github.com/MATHIP6/umicraft/releases/download/nightly/umicraft-0.1.1-nightly.20261226-linux-x86_64.zip",
-      "sha256": "e7c4b1b712e429b5269fb2cfe8c05933cae202e99522c45a0c2bf3ca5143cc1b",
-      "size": 17129679
+      "url": "https://github.com/MATHIP6/umicraft/releases/download/nightly/umicraft-0.1.1-nightly.20261228-linux-x86_64.zip",
+      "sha256": "e4cc89b3963ee161fe1eb9d02572a9787433b290a8450bbfa1c55ca802f15651",
+      "size": 17106615
     },
     "windows-x86_64": {
-      "url": "https://github.com/MATHIP6/umicraft/releases/download/nightly/umicraft-0.1.1-nightly.20261226-windows-x86_64.zip",
-      "sha256": "65206b19d0cb0d1cc3e2bc9edb81e4dd94668f0421fe3a8911455ed979bfc1cc",
-      "size": 15785379
+      "url": "https://github.com/MATHIP6/umicraft/releases/download/nightly/umicraft-0.1.1-nightly.20261228-windows-x86_64.zip",
+      "sha256": "2751880f9e7c51ef643bbd4be976810b5aa6afc3a19bb0eb759f5b310e057427",
+      "size": 15805025
     }
   }
 }
